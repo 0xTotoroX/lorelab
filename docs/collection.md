@@ -13,6 +13,7 @@ lorelab knowledge collection feedback JOB --file /private/materials/feedback.jso
 lorelab knowledge collection authorize JOB --file /private/materials/authorization.json
 lorelab knowledge collection cleanup JOB
 lorelab knowledge collection cleanup JOB --execute
+lorelab knowledge collection preservation JOB
 ```
 
 `submit` 是 `review` 的别名，`ready` 是 `verify` 的别名。源码环境在仓库根目录使用 `.venv/bin/python -m lorelab.cli ...`，或 `uv run python -m lorelab.cli ...`；前者要求已有依赖，后者可能同步环境。未更新的安装版不会自动使用工作区改动。
@@ -136,5 +137,13 @@ lorelab knowledge collection cleanup JOB --execute --resume --batch-size 100
 全局 `cleanup-intent.json` 保持不可变，`cleanup-baseline.json` 冻结清理前人工字段。每次显式执行在 `cleanup-attempts/` 留下独立请求，每批单独保存 dry-run、执行前快照、文件夹树、fsync 意图、CLI 回执和执行后快照；同一批意图只派发一次。写前再次核对原授权、审阅指纹、文章字节、真实 GitHub 输出和当前保护目录；比较上一批回读与本批快照，人工元数据变化会停止。写后检查本批 ID 从活动/归档列表消失，其他收藏和人工元数据保全，再继续下一批。CLI 的成功 count 不是逐项删除证明。
 
 完整列表使用 `card list --all --limit 500` 和 `--archived`，CLI 自动分页至空页，保留无 URL 文本收藏；不以旧 URL 查无代替 ID 不存在。列表不是服务端原子快照，观察到缺失、重复、身份或人工字段变化立即停止，不能声称排除了所有并发移动。超时、错误、部分成功或读回失败立即停批并保留 `cleanup_uncertain`；失败后只读回查，不自动重发或继续下一批。子命令非 JSON/超时诊断见[运行时错误](knowledge.md#配置独立组件与兼容入口)。
+
+### 首批派发前的非目标变化
+
+若首次执行在派发前因非目标字段变化而停止，不回退人工修改、不忽略 `article_title` 等字段，也不另建 JOB 绕过保全。先用 `collection preservation JOB` 只读取得精确 proposal：绑定原 JOB、基线和意图指纹，列出完整 before/after 元数据。该命令不写 JOB 或派发删除；字段变化的来源无法确认时如实标未知。
+
+取得人类对保留变化并恢复原清理的明确确认后，在 proposal 填写 `reason`、`human_authorization_ref`，保存为私有文件，再运行 `collection preservation JOB --file FILE`。仅 `cleanup_blocked`、`preflight`、尚无任何批次意图或派发痕迹的任务支持此通道；必须精确枚举当前全部非目标变化，确认前再次实时回读。删除目标有任何变化或缺失、遗漏/多报变化、after 再次变化均拒绝。确认以不可变记录追加，原 baseline、intent、review、授权及状态不改，不自动恢复；之后仍须显式 `cleanup JOB --execute --resume`，继续全部原有门禁。
+
+非目标已被另一个授权任务清理时，不能仅凭查无接受缺失。proposal 中该项的 `other_job_id` 须填写同状态根下真实 collection ID；程序核对其 cleaned 状态、冻结授权/意图、唯一成功批次、执行回执及前后完整快照，并保存指纹。缺失无此证明、已有不确定派发、回执不符或证据后来变化仍阻塞。有效基线只应用这份确认，原基线不覆盖；其他字段的新变化继续停止清理。
 
 重复 cleanup（包括只有 `--execute`）仍只读。用户明确要求恢复时，`--execute --resume` 重新读取两类列表并检查交付、保护和原冻结名单，仅为原名单仍存在的 ID 建立新的批次意图；已查无的 ID 不再发送。旧版本一次派发的任务可原地恢复，原授权、review、策略、意图和历史回执不重写。预检拒绝持久化为 `cleanup_blocked`、`ok:false`，已派发后失败为 `cleanup_uncertain`；两者不能继续显示成功暂停。普通对账和空剩余恢复也须通过已保存基线的保全校验，不能仅因目标查无解除其他收藏缺失的异常。`--resume` 是执行者对本次授权的显式声明，不会自行取得人类授权。`cleaned` 只表示固定名单在活动/归档中全部查无，不表示所有来源被删除或回收站已清空。

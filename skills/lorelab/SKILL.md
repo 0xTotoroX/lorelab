@@ -45,6 +45,8 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 collection 的 `reviewed-no-yield` 仅用于来源与关键媒体已实读、文字充分却无新知识的项目：指纹一致、complete=true、gaps=[]、outputs=[]，填 no_yield_reason 并在 coverage 说明文字/媒体核对，不编空文章。未读媒体或来源不可得不能这样标。清理须另列精确 no_yield_ids，旧授权缺省为空，不静默扩大；feedback 继续只基于有真实输出的 processed。完整字段见[集合契约](../../docs/collection.md)。
 
+首次清理在派发前因非目标变化而阻塞时，用 `collection preservation JOB` 只读定位；经人类明确确认保留变化并恢复后，才按[保全确认](../../docs/collection.md#首批派发前的非目标变化)追加精确记录，原基线/意图不改，再明确 resume。目标变化、无真实他批清理证据的缺失和未知派发不走此通道，不为通过校验忽略字段或新建任务。
+
 ## 旧命令与任务
 
 `lorelab content` 是语义内容与导出的正式入口，旧 `soota ingest` 的语义目标/导出参数、旧语义或交付任务的 `soota jobs resume` 和 `soota render` 仅作隐藏兼容转发，动态调用同一 Python 环境的 LoreLab，不从 PATH 另选产品。未安装 LoreLab 时明确报需要安装，在修改任务、预算或产物前停止；采集与原文包不依赖 LoreLab。详情见[内容兼容契约](../../docs/content.md#旧入口与恢复)。
