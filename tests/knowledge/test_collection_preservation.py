@@ -183,3 +183,49 @@ def test_absence_requires_another_real_verified_cleanup(setup, monkeypatch, dama
 def test_preservation_cli_file_is_optional():
     args = parser().parse_args(["knowledge", "collection", "preservation", "existing-job"])
     assert args.collection_action == "preservation" and args.file is None
+
+
+@pytest.mark.parametrize("change", [None, "replace_body", "bad_snapshot", "outside_snapshot"])
+def test_frozen_delivery_only_accepts_proven_append(setup, monkeypatch, change):
+    result, fake, target = blocked(setup, monkeypatch)
+    article = target / "article.md"
+    original = article.read_bytes()
+    snapshot = setup[3] / "article-before.md"
+    snapshot.write_bytes(original)
+    article.write_bytes(original + b"\nAdditional independently reviewed contribution.\n")
+    if change == "replace_body":
+        article.write_text("Replaced original source coverage")
+    elif change == "bad_snapshot":
+        snapshot.write_text("Not the frozen original")
+    elif change == "outside_snapshot":
+        snapshot = target / "outside.md"
+        snapshot.write_bytes(original)
+    proposal = c.preservation(result["job"])
+    assert len(proposal["article_updates"]) == 1
+    proposal["article_updates"][0]["before_snapshot"] = str(snapshot)
+    if change:
+        with pytest.raises(WorkflowError):
+            accept(result, proposal)
+        assert not writes(fake)
+    else:
+        before_reviews = c.status(result["job"])["review_files"]
+        old = {p: Path(p).read_bytes() for p in before_reviews.values()}
+        accept(result, proposal)
+        final = c.cleanup(result["job"], True, resume=True)
+        assert final["status"] == "cleaned" and article.read_bytes().startswith(original)
+        assert all(Path(p).read_bytes() == b for p, b in old.items())
+
+
+def test_later_unconfirmed_append_still_blocks(setup, monkeypatch):
+    result, fake, target = blocked(setup, monkeypatch)
+    article = target / "article.md"
+    snapshot = setup[3] / "article-before.md"
+    snapshot.write_bytes(article.read_bytes())
+    article.write_bytes(article.read_bytes() + b"\nKnown reviewed addition.\n")
+    proposal = c.preservation(result["job"])
+    proposal["article_updates"][0]["before_snapshot"] = str(snapshot)
+    accept(result, proposal)
+    article.write_bytes(article.read_bytes() + b"\nUnconfirmed later edit.\n")
+    with pytest.raises(WorkflowError):
+        c.cleanup(result["job"], True, resume=True)
+    assert not writes(fake)

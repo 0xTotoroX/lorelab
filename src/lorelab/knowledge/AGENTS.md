@@ -7,7 +7,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `__init__.py`：知识模块入口。
 - `cli.py`：LoreLab knowledge/study、collection 参数、配置及 init/batch 别名。
 - `collection.py`：离线冻结 X 导出清单、同帖多收藏身份、Agent 逐帖开放审阅与 reviewed-no-yield、外部文章/仓库核对及策略版本；交付范围与非核心缺口逐项保存依据，状态区分部分交付、核心阻塞与非核心缺口。无新知识不造文章，反馈仍要求真实交付。
-- `collection_cleanup.py`：精确收藏及失效/无新知识授权、完整 active/archived 快照和只读对账；首批派发前阻塞可按精确保全确认追加非目标变化，保留原基线与意图，另行明确 resume；目标变化及无真实他批删除证据的缺失继续阻塞。文本收藏可无网址，旧授权缺少 no_yield_ids 按空数组处理。
+- `collection_cleanup.py`：精确收藏及失效/无新知识授权、完整 active/archived 快照和只读对账；首批派发前阻塞可按精确保全确认追加非目标变化，或以旧快照证明文章完整保留的追加，原基线/意图/review不改，另行明确 resume。目标变化、正文改写、无真实他批删除证据的缺失继续阻塞。文本收藏可无网址，旧授权缺少 no_yield_ids 按空数组处理。
 - `collection_cleanup_batches.py`：默认每批 100 的串行删除；逐批预览、持久意图、回读与人工元数据保护；失败停批，同 JOB 显式 resume 才继续原名单仍存在项，历史意图与回执保留。
 - `library.py`：共享分类表、目录树、只读书目，以及冻结分类和归档前的跨目录重复校验。
 - `library_taxonomy.py`：自适应分类 v2，稳定身份、名称、显示顺序、原文归属和路径相互独立。

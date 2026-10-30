@@ -238,11 +238,14 @@ def verify_outputs(run, job, state, spec, selected, *, cards=None):
             if kind == "article":
                 require(set(output) == {"kind", "path", "sha256"}, "文章引用必须含 path/sha256。")
                 path = destination(spec, output["path"])
-                check_file(path, output["sha256"])
+                from .collection_cleanup import confirmed_article_sha
+
+                expected = confirmed_article_sha(job, state, spec, output)
+                check_file(path, expected)
                 require(path.read_text(encoding="utf-8").strip(), "文章正文为空。")
-                require(str(path) not in seen_articles or seen_articles[str(path)] == output["sha256"],
+                require(str(path) not in seen_articles or seen_articles[str(path)] == expected,
                         "同一文章登记了不同指纹。")
-                seen_articles[str(path)] = output["sha256"]
+                seen_articles[str(path)] = expected
                 key = (kind, str(path))
             elif kind == "repository":
                 require(set(output) == {"kind", "url", "cubox_id"}, "仓库引用必须含 url/cubox_id。")
