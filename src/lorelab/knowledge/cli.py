@@ -37,11 +37,13 @@ def register(sub):
     collection_prepare = collection_commands.add_parser("prepare")
     collection_prepare.add_argument("--file", type=Path, required=True)
     collection_prepare.add_argument("--state-root", type=Path)
-    for name in ("submit", "review", "feedback", "authorize", "status", "verify", "ready", "cleanup"):
+    for name in ("submit", "review", "feedback", "authorize", "status", "verify", "ready", "cleanup", "preservation"):
         action = collection_commands.add_parser(name)
         action.add_argument("job")
         if name in {"submit", "review", "feedback", "authorize"}:
             action.add_argument("--file", type=Path, required=True)
+        if name == "preservation":
+            action.add_argument("--file", type=Path)
         if name == "cleanup":
             action.add_argument("--execute", action="store_true")
             action.add_argument("--batch-size", type=int, default=100, help="每批删除数量，1–100；默认 100")
@@ -145,6 +147,8 @@ def dispatch(args):
                 return collection.prepare(args.file, args.state_root)
             if args.collection_action in {"submit", "review", "feedback", "authorize"}:
                 return getattr(collection, args.collection_action)(args.job, args.file)
+            if args.collection_action == "preservation":
+                return collection.preservation(args.job, args.file)
             if args.collection_action == "cleanup":
                 return collection.cleanup(args.job, args.execute, batch_size=args.batch_size,
                                           max_batches=args.max_batches, resume=args.resume)

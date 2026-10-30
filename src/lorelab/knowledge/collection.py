@@ -350,6 +350,7 @@ def report(job, state, selected=None):
             "strategy": unseal(job, state, state["feedback"][-1])["strategy"] if state["feedback"] else None,
             "authorization": state.get("authorization"), "cleanup": state.get("cleanup"),
             "cleanup_error": state.get("cleanup_error"),
+            "preservation_confirmations": list(state.get("preservation_confirmations", [])),
             "cleanup_preview": state.get("cleanup_preview"),
             "scope": "本地状态不代表云端当前状态；ready/cleanup 实时核对，完整性与语义仍须 Agent 实读。"}
 
@@ -421,3 +422,9 @@ def cleanup(job, execute=False, *, batch_size=100, max_batches=None, resume=Fals
     from .collection_cleanup import cleanup as clean
 
     return clean(job, execute, batch_size=batch_size, max_batches=max_batches, resume=resume)
+
+
+def preservation(job, file=None):
+    from .collection_cleanup import preservation_confirmation
+
+    return preservation_confirmation(job, file)
