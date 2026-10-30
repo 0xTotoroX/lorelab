@@ -6,7 +6,7 @@
 
 from . import collection as c
 from .workflow_sources import batch
-from .workflow_state import call, digest, encoded, read_json, require, rows, save, seal, unseal
+from .workflow_state import call, check_file, digest, encoded, read_json, require, rows, save, seal, unseal
 
 
 def validate_authorization(value, selected, sources):
@@ -271,17 +271,60 @@ def _preservation_changes(job, state, cards):
     return changes
 
 
+def _article_updates(job, state, spec):
+    """只列冻结交付的版本变化；是否仅追加须由明确确认的旧快照证明。"""
+    updates = {}
+    for review in c.reviews(job, state).values():
+        for output in review["outputs"]:
+            if output["kind"] != "article":
+                continue
+            expected = confirmed_article_sha(job, state, spec, output)
+            current = digest(c.destination(spec, output["path"]).read_bytes())
+            if current != expected:
+                entry = {"path": output["path"], "before_sha256": expected,
+                         "after_sha256": current, "before_snapshot": None}
+                require(output["path"] not in updates or updates[output["path"]] == entry,
+                        "同一文章冻结了不同的旧版本，不能确认。")
+                updates[output["path"]] = entry
+    return [updates[key] for key in sorted(updates)]
+
+
+def _check_append(spec, update):
+    snapshot = c.absolute(update["before_snapshot"])
+    require(snapshot.is_relative_to(c.absolute(spec["materials_root"])), "文章旧快照超出材料目录。")
+    check_file(snapshot, update["before_sha256"])
+    path = c.destination(spec, update["path"])
+    check_file(path, update["after_sha256"])
+    before, after = snapshot.read_bytes(), path.read_bytes()
+    require(before and len(after) > len(before) and after.startswith(before),
+            "文章不是完整保留原字节的追加，不能沿用冻结交付。")
+
+
+def confirmed_article_sha(job, state, spec, output):
+    expected = output["sha256"]
+    for name in state.get("preservation_confirmations", []):
+        record = unseal(job, state, name)
+        require(all(record.get(k) == v for k, v in _preservation_binding(job, state).items()),
+                "交付确认绑定已改变。")
+        for update in record.get("article_updates", []):
+            if update["path"] == output["path"] and update["before_sha256"] == expected:
+                _check_append(spec, update)
+                expected = update["after_sha256"]
+    return expected
+
+
 def preservation_confirmation(job, file=None):
     """无 file 只读返回 proposal；有 file 只追加确认，不恢复或派发。"""
     from . import runtime
-    with c.opened(job) as (folder, state, _spec):
+    with c.opened(job) as (folder, state, spec):
         _preservation_gate(folder, state)
         # receipt=None：不向原 JOB 写查询回执/预览，也不改变状态。
         cards = inventory(runtime.run_json, folder, "preservation-proposal", persist=False)
         binding = _preservation_binding(folder, state)
         changes = _preservation_changes(folder, state, cards)
+        article_updates = _article_updates(folder, state, spec)
         proposal = {"schema_version": 1, **binding, "reason": "", "human_authorization_ref": "",
-                    "changes": changes}
+                    "changes": changes, "article_updates": article_updates}
         if file is None:
             return proposal
         value = read_json(file)
@@ -291,7 +334,8 @@ def preservation_confirmation(job, file=None):
         c.text(value.get("reason"), "保全确认理由")
         c.text(value.get("human_authorization_ref"), "人类授权引用")
         submitted = value.get("changes")
-        require(isinstance(submitted, list) and len(submitted) == len(changes) and changes,
+        require(isinstance(submitted, list) and len(submitted) == len(changes)
+                and (changes or article_updates),
                 "必须完整枚举当前非目标变化。")
         accepted = []
         for actual, entry in zip(changes, submitted):
@@ -302,10 +346,21 @@ def preservation_confirmation(job, file=None):
                 entry = {**entry, "deletion_proof": _other_cleanup_proof(
                     folder, entry["id"], entry["other_job_id"], actual["before_metadata"])}
             accepted.append(entry)
+        submitted_updates = value.get("article_updates")
+        require(isinstance(submitted_updates, list) and len(submitted_updates) == len(article_updates),
+                "必须完整枚举文章版本变化。")
+        for actual, entry in zip(article_updates, submitted_updates):
+            require(isinstance(entry, dict) and set(entry) == set(actual)
+                    and isinstance(entry.get("before_snapshot"), str)
+                    and all(entry.get(k) == v for k, v in actual.items() if k != "before_snapshot"),
+                    "文章版本确认与当前精确变化不符。")
+            _check_append(spec, entry)
         # 再读取一次以拒绝确认期间新漂移；后续 resume 仍会重新读云端。
         latest = inventory(runtime.run_json, folder, "preservation-confirm-recheck", persist=False)
         require(_preservation_changes(folder, state, latest) == changes,
                 "确认期间元数据已变化，请重新生成 proposal。")
+        require(_article_updates(folder, state, spec) == article_updates,
+                "确认期间文章已变化，请重新生成 proposal。")
         record = {**value, "changes": accepted}
         name = f"preservation-confirmations/{digest(encoded(record))}.json"
         seal(folder, state, name, record)
