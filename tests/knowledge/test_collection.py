@@ -135,6 +135,61 @@ def test_full_chain_real_files_multiple_outputs_and_no_model(setup):
     assert (Path(result["job"]) / "job.json").stat().st_mode & 0o777 == 0o600
 
 
+def test_partial_delivery_stays_retained_and_reports_actual_output(setup):
+    start, _fake, target, _material, _source = setup
+    result = start()
+    value = review_for(result, target, decision="retain")
+    value["sources"][0].update(delivery_scope="可独立使用的方法说明", gaps=["关键视频的连续口述未取得"])
+    observed = submit(result, value)
+    assert observed["delivery_counts"] == {
+        "with_outputs": 1, "partial_retained": 1, "blocking_gaps": 1, "non_blocking_gaps": 0}
+    assert observed["review_counts"]["retain"] == 1
+    with pytest.raises(WorkflowError):
+        authorization(result)
+    assert not _fake.deletes
+
+
+def test_reasoned_non_blocking_gap_preserves_verified_delivery(setup):
+    start, _fake, target, _material, _source = setup
+    result = start()
+    value = review_for(result, target)
+    value["sources"][0].update(delivery_scope="正文已完整说明的配置方法", non_blocking_gaps=[{
+        "gap": "旁支讨论中的另一款软件", "reason": "不影响原帖方法的操作、条件和限制"}])
+    observed = submit(result, value)
+    assert observed["delivery_counts"]["non_blocking_gaps"] == 1
+    assert c.verify(result["job"])["ready"]["ready"]
+    authorization(result)
+    assert c.cleanup(result["job"])["cleanup_preview"]["eligible_ids"] == ["1001"]
+    saved = c.reviews(Path(result["job"]), json.loads((Path(result["job"]) / "job.json").read_text()))
+    assert saved["1001"]["non_blocking_gaps"] == value["sources"][0]["non_blocking_gaps"]
+
+
+@pytest.mark.parametrize("extra", [
+    {"delivery_scope": ""},
+    {"non_blocking_gaps": "missing"},
+    {"non_blocking_gaps": [{"gap": "旁支", "reason": "理由"}]},
+    {"delivery_scope": "正文", "non_blocking_gaps": [{"gap": "旁支"}]},
+    {"delivery_scope": "正文", "non_blocking_gaps": [{"gap": "旁支", "reason": " "}]},
+])
+def test_non_blocking_gap_requires_explicit_scope_and_reason(setup, extra):
+    start, _fake, target, _material, _source = setup
+    result = start()
+    value = review_for(result, target)
+    value["sources"][0].update(extra)
+    with pytest.raises(WorkflowError):
+        submit(result, value)
+
+
+def test_non_blocking_gap_does_not_bypass_remaining_core_gap(setup):
+    start, _fake, target, _material, _source = setup
+    result = start()
+    value = review_for(result, target)
+    value["sources"][0].update(delivery_scope="已取得的正文", gaps=["完整提示词仍缺"],
+                               non_blocking_gaps=[{"gap": "旁支评论", "reason": "与正文无关"}])
+    with pytest.raises(WorkflowError):
+        submit(result, value)
+
+
 def test_shared_x_evidence_for_distinct_cubox_ids(setup):
     start, fake, target, _material, source = setup
     second = {**source, "id": "1002"}

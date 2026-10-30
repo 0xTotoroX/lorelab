@@ -187,6 +187,17 @@ def validate_review(source, review, spec):
     require(isinstance(review.get("outputs"), list), "outputs 必须是数组。")
     decision = review.get("decision")
     require(decision in {"processed", "retain", "confirmed-unavailable", "reviewed-no-yield"}, "decision 无效。")
+    if "delivery_scope" in review:
+        text(review["delivery_scope"], "本次交付范围")
+    non_blocking = review.get("non_blocking_gaps", [])
+    require(isinstance(non_blocking, list), "non_blocking_gaps 必须是数组。")
+    if non_blocking:
+        text(review.get("delivery_scope"), "非核心缺口必须说明本次交付范围")
+    for gap in non_blocking:
+        require(isinstance(gap, dict) and set(gap) == {"gap", "reason"},
+                "非核心缺口必须逐项提供 gap/reason。")
+        text(gap["gap"], "非核心缺口")
+        text(gap["reason"], "不影响交付的原因")
     if decision == "confirmed-unavailable":
         require(review["complete"] is False and review["gaps"] and not review["outputs"],
                 "失效不能伪装正文完整或已总结，必须保留 gaps，不能登记交付。")
@@ -323,6 +334,14 @@ def report(job, state, selected=None):
             "status": state["status"], "sources": sources, "reviewed_ids": list(state["reviews"]),
             "source_count": len(sources), "status_count": len({s["status_id"] for s in sources}),
             "reviewed_source_count": len(selected), "review_counts": counts,
+            "delivery_counts": {
+                "with_outputs": sum(bool(r["outputs"]) for r in selected.values()),
+                "partial_retained": sum(r["decision"] == "retain" and bool(r["outputs"])
+                                        for r in selected.values()),
+                "blocking_gaps": sum(r["decision"] == "retain" and bool(r["gaps"])
+                                     for r in selected.values()),
+                "non_blocking_gaps": sum(bool(r.get("non_blocking_gaps")) for r in selected.values()),
+            },
             "pending_source_count": len(pending), "retained_sources": retained,
             "review_files": {key: str(job / name) for key, name in state["reviews"].items()},
             "pending_source_ids": pending,
