@@ -142,11 +142,33 @@ def test_partial_delivery_stays_retained_and_reports_actual_output(setup):
     value["sources"][0].update(delivery_scope="可独立使用的方法说明", gaps=["关键视频的连续口述未取得"])
     observed = submit(result, value)
     assert observed["delivery_counts"] == {
-        "with_outputs": 1, "partial_retained": 1, "blocking_gaps": 1, "non_blocking_gaps": 0}
+        "with_outputs": 1, "partial_retained": 1, "retained_without_outputs": 0,
+        "blocking_gaps": 1, "non_blocking_gaps": 0}
     assert observed["review_counts"]["retain"] == 1
     with pytest.raises(WorkflowError):
         authorization(result)
     assert not _fake.deletes
+
+
+def test_retained_candidates_are_distinct_from_real_partial_delivery(setup):
+    start, fake, target, _material, source = setup
+    other = {**source, "id": "1002"}
+    fake.cards["1002"] = card("1002", url=source["url"])
+    result = start([source, other])
+    value = review_for(result, target, decision="retain")
+    value["sources"][0].update(delivery_scope="已回读的局部方法", rationale="原帖另有关键媒体未齐")
+    value["sources"][1].update(outputs=[], rationale="已有视觉候选，尚未写入；不是没有可用内容")
+    observed = submit(result, value)
+    assert observed["delivery_counts"]["partial_retained"] == 1
+    assert observed["delivery_counts"]["retained_without_outputs"] == 1
+    kept = {s["id"]: s for s in observed["retained_sources"]}
+    assert kept["1001"]["output_count"] == 1 and kept["1001"]["delivery_scope"] == "已回读的局部方法"
+    assert kept["1002"]["output_count"] == 0 and kept["1002"]["delivery_scope"] is None
+    assert "尚未写入" in kept["1002"]["rationale"]
+    assert c.status(result["job"])["review_counts"]["retain"] == 2
+    with pytest.raises(WorkflowError):
+        authorization(result)
+    assert not fake.deletes
 
 
 def test_reasoned_non_blocking_gap_preserves_verified_delivery(setup):
@@ -236,6 +258,7 @@ def test_status_distinguishes_reviewed_outcomes_from_pending_and_exposes_origina
     assert observed["retained_sources"] == [{
         "id": "1002", "status_id": "2001", "text_file": source["text_file"],
         "gaps": values[1]["gaps"],
+        "output_count": 0, "delivery_scope": None, "rationale": values[1]["rationale"],
     }]
     assert fake.calls == calls_before and (Path(result["job"]) / "job.json").read_bytes() == state_before
 
