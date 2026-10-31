@@ -1,5 +1,5 @@
 """[INPUT]: 外部 X 材料清单、Agent 开放式审阅、真实文章和 Cubox 仓库卡片。
-[OUTPUT]: 固定来源集合、增量审阅与缺口清单、整体交付核对和版本化策略反馈。
+[OUTPUT]: 固定来源集合、实际交付与未交付的保留项清单、整体交付核对和版本化策略反馈。
 [POS]: knowledge 的轻量集合账本；不生成文章、不调用模型或更改分类。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -330,7 +330,10 @@ def report(job, state, selected=None):
         counts[review["decision"]] += 1
     pending = [s["id"] for s in sources if s["id"] not in selected]
     retained = [{"id": source["id"], "status_id": source["status_id"],
-                 "text_file": source["text_file"], "gaps": selected[source["id"]]["gaps"]}
+                 "text_file": source["text_file"], "gaps": selected[source["id"]]["gaps"],
+                 "output_count": len(selected[source["id"]]["outputs"]),
+                 "delivery_scope": selected[source["id"]].get("delivery_scope"),
+                 "rationale": selected[source["id"]]["rationale"]}
                 for source in sources
                 if selected.get(source["id"], {}).get("decision") == "retain"]
     return {"ok": state["status"] not in {"cleanup_uncertain", "cleanup_blocked"}, "job": str(job),
@@ -341,6 +344,8 @@ def report(job, state, selected=None):
                 "with_outputs": sum(bool(r["outputs"]) for r in selected.values()),
                 "partial_retained": sum(r["decision"] == "retain" and bool(r["outputs"])
                                         for r in selected.values()),
+                "retained_without_outputs": sum(r["decision"] == "retain" and not r["outputs"]
+                                                for r in selected.values()),
                 "blocking_gaps": sum(r["decision"] == "retain" and bool(r["gaps"])
                                      for r in selected.values()),
                 "non_blocking_gaps": sum(bool(r.get("non_blocking_gaps")) for r in selected.values()),

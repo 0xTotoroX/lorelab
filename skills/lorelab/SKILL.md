@@ -47,6 +47,8 @@ collection 的 `reviewed-no-yield` 仅用于来源与关键媒体已实读、文
 
 首次清理在派发前因非目标变化而阻塞时，用 `collection preservation JOB` 只读定位；经人类明确确认保留变化并恢复后，才按[保全确认](../../docs/collection.md#首批派发前的非目标变化)追加精确记录，原基线/意图不改，再明确 resume。目标变化、无真实他批清理证据的缺失和未知派发不走此通道，不为通过校验忽略字段或新建任务。
 
+未登记交付不等于没有价值：遇到 retain/outputs=[]，按[无交付项复核](references/process.md#无交付项复核)重读原帖目的、可独立贡献和相关旧文。完整教程或效果验证未齐，不自动阻塞已见作品、方法或准确入口；候选须实际交付回读后才登记。`status` 的 `retained_without_outputs`、逐项 `output_count/rationale/delivery_scope` 只展示冻结记录，不替 Agent 判断。
+
 ## 旧命令与任务
 
 `lorelab content` 是语义内容与导出的正式入口，旧 `soota ingest` 的语义目标/导出参数、旧语义或交付任务的 `soota jobs resume` 和 `soota render` 仅作隐藏兼容转发，动态调用同一 Python 环境的 LoreLab，不从 PATH 另选产品。未安装 LoreLab 时明确报需要安装，在修改任务、预算或产物前停止；采集与原文包不依赖 LoreLab。详情见[内容兼容契约](../../docs/content.md#旧入口与恢复)。
