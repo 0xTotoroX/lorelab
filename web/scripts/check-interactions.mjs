@@ -79,7 +79,7 @@ try {
   await wait(() => assert(doc.getByRole('heading', { name: '连接与服务', level: 1 })));
   await check('统一导航与两种连接视图，无风格比较栏和阅读器主场景', async () => {
     assert.equal(w.document.documentElement.dataset.design, 'flow');
-    assert.equal(w.document.querySelectorAll('.category-navigation button').length, 4);
+    assert.equal(w.document.querySelectorAll('.workspace-navigation button').length, 4);
     assert(!w.document.querySelector('.comparison-toolbar'));
     for (const name of ['连接与服务', '采集与费用', '存储与导出', '任务与诊断']) assert(button(name));
     for (const name of ['连接概览', '服务配置']) assert(doc.getByRole('tab', { name }));
@@ -237,15 +237,28 @@ try {
     assert.equal(fresh.window.document.documentElement.dataset.design,'flow'); fresh.window.close();
     assert.equal(report.errors.length,0,report.errors.join('\n'));
   });
-  await check('折叠导航与只读运行入口，不再包含模拟执行操作', async()=>{
-    await click('收起侧栏');
-    assert.equal(w.document.querySelector('.workbench-sidebar').dataset.collapsed,'true');
+  await check('顶部导航与只读任务目录，不包含模拟执行操作', async()=>{
     button('任务与诊断').focus(); await user.keyboard('{Enter}'); await tab('运行观测');
-    await wait(()=>assert(doc.getByRole('combobox',{name:'选择任务'})));
+    await wait(()=>assert(button('选择任务：采集任务 A')));
     assert(doc.getByText('只读'));
     for(const name of ['运行示例','暂停','继续','重试采集','审阅分析','重新运行']) assert(!doc.queryByRole('button',{name,exact:true}));
     assert(!w.document.querySelector('.save-bar')); assert(!w.document.querySelector('.run-details'));
-    await click('展开侧栏');
+  });
+  await check('目录搜索与异常筛选可组合，清空恢复全部任务并返回输入框', async()=>{
+    await click('需关注');
+    assert.equal(w.document.querySelectorAll('.run-task-entry').length,1);
+    const search = doc.getByRole('textbox',{name:'搜索任务'});
+    await input(search,'不存在的任务');
+    assert(doc.getByText('没有匹配的任务'));
+    assert(button('采集原文，失败'));
+    await click('清除筛选');
+    assert.equal(w.document.activeElement,search);
+    assert.equal(w.document.querySelectorAll('.run-task-entry').length,2);
+    await input(search,secondRun);
+    assert.equal(w.document.querySelectorAll('.run-task-entry').length,1);
+    assert(button('选择任务：采集任务 B'));
+    await click('清空搜索');
+    assert.equal(w.document.querySelectorAll('.run-task-entry').length,2);
   });
   await check('真实记录契约的节点、错误与筛选联动，详情可收起并回焦', async()=>{
     await click('查看记录：正文请求超时');
@@ -262,9 +275,9 @@ try {
     monitorComplete=true; await click('刷新');
     await wait(()=>assert(button('采集原文，已完成')));
     assert.equal(button('展开来源，已完成').getAttribute('aria-pressed'),'true');
-    await select('选择任务','采集任务 B');
-    await wait(()=>assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B'));
-    await select('选择任务','采集任务 A');
+    await click('选择任务：采集任务 B');
+    await wait(()=>assert(doc.getByRole('heading',{name:'采集任务 B',exact:true})));
+    await click('选择任务：采集任务 A');
     await wait(()=>assert(button('采集原文，已完成')));
   });
   await check('断线明确显示旧记录，恢复后可显示真实空态', async()=>{
@@ -277,10 +290,10 @@ try {
     monitorEmpty=false; await click('刷新'); await wait(()=>assert(button('采集原文，已完成')));
   });
   await check('离页停止轮询，返回保留选择，全部请求仅为本机 GET', async()=>{
-    await select('选择任务','采集任务 B'); await click('采集与费用');
+    await click('选择任务：采集任务 B'); await click('采集与费用');
     const count=report.network.length; await delay(2100); assert.equal(report.network.length,count);
-    await click('任务与诊断'); await wait(()=>assert(doc.getByRole('combobox',{name:'选择任务'})));
-    assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B');
+    await click('任务与诊断'); await wait(()=>assert(button('选择任务：采集任务 A')));
+    await wait(()=>assert.equal(button('选择任务：采集任务 B').getAttribute('aria-pressed'),'true'));
     assert(report.network.every(path=>path.startsWith('GET /api/runs')));
     assert.equal(report.errors.length,0,report.errors.join('\n'));
   });
