@@ -63,7 +63,7 @@ try {
     for (const name of ['连接与服务', '采集与费用', '存储与导出', '任务与诊断']) assert(button(name));
     for (const name of ['连接概览', '服务配置']) assert(doc.getByRole('tab', { name }));
     assert(!doc.queryByRole('button', { name: '添加来源' }));
-    assert(doc.getByText('交互预览 · 示例配置'));
+    assert(doc.getByText('示例数据'));
     assert.equal(edge('yt-dlp-soota').dataset.active, 'true');
     for (const id of ['TikHub-soota','Monid-soota','Treg-soota','lorelab-mubu']) assert.equal(edge(id).dataset.active, 'false');
   });
@@ -215,6 +215,46 @@ try {
     assert.equal(fresh.window.document.querySelector('[data-flow-edge="TikHub-soota"]').dataset.active,'false');
     assert.equal(fresh.window.document.documentElement.dataset.design,'flow'); fresh.window.close();
     assert.equal(report.errors.length,0,report.errors.join('\n'));
+  });
+  await check('折叠侧栏仍可键盘导航，运行观测使用页内任务选择且无配置保存栏',async()=>{
+    await click('收起侧栏');
+    assert.equal(w.document.querySelector('.workbench-sidebar').dataset.collapsed,'true');
+    button('任务与诊断').focus(); await user.keyboard('{Enter}');
+    await tab('运行观测');
+    assert(doc.getByRole('combobox',{name:'选择任务'}));
+    assert(!w.document.querySelector('.save-bar'));
+    assert(!w.document.querySelector('.run-details'));
+    await click('展开侧栏');
+    assert.equal(w.document.querySelector('.workbench-sidebar').dataset.collapsed,'false');
+  });
+  await check('运行观测离页暂停并保留进度，手动查看日志不会被审阅等待点抢走',async()=>{
+    await click('运行示例'); await click('采集与费用');
+    await click('任务与诊断');
+    assert(button('继续')); assert(w.document.querySelector('.run-logs').textContent.includes('演示已暂停'));
+    const count=w.document.querySelectorAll('.run-logs li').length;
+    await delay(1700); assert.equal(w.document.querySelectorAll('.run-logs li').length,count);
+    await click('继续'); await click('查看事件：示例任务已就绪');
+    await wait(()=>assert(button('审阅分析')));
+    assert.equal(button('选择来源，已完成').getAttribute('aria-pressed'),'true');
+    assert(w.document.querySelector('.run-event-detail')); assert(!w.document.querySelector('.run-details'));
+    await click('跟随运行');
+    await wait(()=>assert.equal(button('分析与审阅，等待提交').getAttribute('aria-pressed'),'true'));
+    assert(!w.document.querySelector('.run-event-detail'));
+  });
+  await check('显式审阅后流程完成、产物可预览，切换任务与重试保留已完成步骤',async()=>{
+    await click('审阅分析');
+    assert.equal(JSON.parse(w.document.querySelector('.run-file-preview').textContent).demo,true);
+    await click('提交并继续',dialog());
+    await wait(()=>assert(button('重新运行')));
+    assert.equal(w.document.querySelectorAll('.run-artifacts button').length,5);
+    await click('预览 sources.json');
+    assert.equal(JSON.parse(w.document.querySelector('.run-file-preview').textContent).sources.length,3);
+    await close();
+    await select('选择任务','一份待恢复的采集'); await click('重试采集');
+    await wait(()=>assert(button('审阅分析')));
+    assert.equal(w.document.querySelectorAll('.run-step.status-complete').length,2);
+    await select('选择任务','从收藏到知识笔记'); assert(button('重新运行'));
+    assert.equal(report.network.length,0); assert.equal(report.errors.length,0,report.errors.join('\n'));
   });
   report.status='passed';
 } catch(error) { report.status='failed'; report.failure=error.message.slice(0,3500); console.error('FAIL',error.message.slice(0,3500)); process.exitCode=1; }
