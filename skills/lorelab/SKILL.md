@@ -9,6 +9,8 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 运行 `lorelab doctor` 核对绑定入口，用 `lorelab skills list` 定位实际 Skill source。入口存在不代表账号、来源完整性或云端交付已通过验收，也不代表 Agent 已重新加载 Skill。
 
+个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位 profile、材料、任务和目的地，先读 profile 及目标目录适用规则。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
+
 ## 选择流程
 
 按实际请求只读相关引用，不默认走完整条链：
@@ -19,11 +21,13 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按其 Skill 展示方案并询问是否沿用，实际内容包再接续 LoreLab |
 | 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content ingest/resume/render/export` |
 | 提取有用内容、整理收藏或精炼已有文章（包括“瘦身”） | [内容提取主提示词](references/prompts.md#内容提取主提示词)；以知识和可复用原件的实际交付验收，不以缩短篇幅或删除数量验收 |
+| 提取或改写前后核对 Prompt、代码、参数与链接 | `lorelab content check`；见[原件检查](../../docs/content.md)。只作机械核对，不能代替全文审阅 |
 | 知识分类、查重与既有笔记合并 | [分类与交付](references/content.md#分类查重与交付)，由 Agent 审阅并按授权实施，CLI 不自动合并 |
 | 按内容和反馈自适应分类、归类排序、查看与检索 | [图书馆契约](../../docs/library.md)，`lorelab knowledge library init/tree/catalog/evolve`；短名、一层优先，Agent 主动观察与复查，CLI 保留稳定身份、版本和回退 |
 | 整理多源文章、知识归档或恢复交付 | [文章与交付流程](references/process.md)、相关[写作提示](references/prompts.md)；正式命令 `lorelab knowledge` |
 | 已有文章的学习或复习大纲 | [按需学习任务](references/process.md#按需学习任务)，正式命令 `lorelab study` |
 | 已采集大批 X 导出、逐帖决策与外部交付核对 | [集合账本](../../docs/collection.md)，`lorelab knowledge collection prepare/review/verify/status/feedback`；同帖可对应多收藏，清理按真实 Cubox ID |
+| 从帖子提取 GitHub 项目、查重保存并在核验后按授权清理原收藏 | [GitHub 提取流程](../../docs/github-extraction.md)，`knowledge collection github scan/plan/save/verify`；原帖审阅及清理继续走同一 collection |
 | 粘贴文本作为来源、接入已有内容包 | [来源准备](references/knowledge.md)，保留来源身份，不能把粘贴正文当成 URL 清单 |
 | 直接查询或管理收藏 | [Cubox Skill](../../modules/cubox-cli/skills/cubox/SKILL.md)，`lorelab tool cubox -- ORIGINAL_ARGS` |
 | 直接编辑幕布文档、节点与媒体 | [幕布 Skill](../../modules/mubu-cli/SKILL.md)，`lorelab tool mubu -- ORIGINAL_ARGS` |
@@ -73,3 +77,5 @@ collection 的 `reviewed-no-yield` 仅用于来源与关键媒体已实读、文
 维护开发仓库时，`components verify/refresh/export` 显式带 `--source CHECKOUT`；省略时使用当前绑定源码，不能把已安装的快照当作开发主源。
 
 个人账号、凭据、资料和执行记录留在用户配置、状态目录或指定知识库中，核对其 Git 与同步边界。历史安装 prefix 包含绝对路径，升级原位切换，不为改名搬动安装目录。
+
+`github scan` 的文字候选与 Agent 媒体补充不证明整帖完整；`github verify` 只产生真实项目卡引用，仍须把原帖其他价值及缺口纳入 review。保存先预览，当前授权内再 `save --execute`；超时或异步未读回时仅核对，不删除意图或另建集合重发。原件检查工具与 GitHub 流程不得引用用户 Runbook 中的私有脚本作为必需实现。

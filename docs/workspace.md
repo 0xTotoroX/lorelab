@@ -62,7 +62,7 @@ workspace/
 - `delete_verified` 缺失时补 `false`；已有值、`cleanup_after`、幕布设置及未知字段原样保留。不触发删除或扩大清理条件。
 - 不激活时不写运行配置。配置文件不可与工作区内部路径重叠，也不接受符号链接配置文件。
 
-工作区选择依次为：显式 `PATH`、`LORELAB_WORKSPACE`、运行配置中的 `workspace`。没有选择时 `show` 报错，不猜测当前目录。已选择但损坏的工作区报错，不静默回退。`show` 返回 `workspace/profile/materials/knowledge/state/reports`、四类状态目录，以及 `vault/subdir/destination` 的绝对路径。所选工作区与运行配置中的 `workspace` 相同时，实际目的地采用运行配置；其他工作区采用自己的元数据。返回结果不包含未知配置或个人规则正文。
+工作区选择依次为：显式 `PATH`、`LORELAB_WORKSPACE`、运行配置中的 `workspace`。没有选择时 `show` 报错，不猜测当前目录。已选择但损坏的工作区报错，不静默回退。`show` 返回 `workspace/profile/materials/knowledge/state/reports`、四类状态目录，以及 `vault/subdir/destination` 的绝对路径。所选工作区与运行配置中的 `workspace` 相同时，实际目的地采用运行配置；其他工作区采用自己的元数据。新任务读取同一目的地，显式任务参数继续优先；仅通过环境变量选择另一工作区时不继承原配置的 `delete_verified=true`。返回结果不包含未知配置或个人规则正文。
 
 ## 新任务与旧任务
 
@@ -90,7 +90,7 @@ workspace/
 
 ## 主 CLI 接入 API
 
-本模块提供接线接口；主 CLI 的注册与分发由整合方完成：
+主 CLI 已通过以下接口注册和分发：
 
 ```python
 from lorelab import workspace
@@ -105,6 +105,6 @@ if args.command == "workspace":
 
 `register` 注册 `workspace init PATH [--activate] [--vault PATH] [--subdir NAME]` 和 `workspace show [PATH]`，子命令字段名为 `workspace_action`。`dispatch` 返回可序列化字典，不自行打印；失败沿用 `RuntimeError/ValueError/OSError` 错误边界。
 
-可直接调用 `initialize(path, *, activate=False, vault=None, subdir=None)`、`show(path=None)` 和 `resolve_workspace(path=None)`。`resolve_workspace` 返回已验证的 `Path`，没有工作区时返回 `None`；`initialize/show` 返回上述结果字典。`workflow_state.validate_state_root(value, vault, target)` 供新任务共用分离校验，返回规范化的状态根目录。主 CLI 既有知识配置保存也须保留未知字段，避免后续知识初始化丢掉 `workspace`。
+可直接调用 `initialize(path, *, activate=False, vault=None, subdir=None)`、`show(path=None)` 和 `resolve_workspace(path=None)`。`resolve_workspace` 返回已验证的 `Path`，没有工作区时返回 `None`；`initialize/show` 返回上述结果字典。`task_config()` 为新任务合并所选工作区目的地；`workflow_state.validate_state_root(value, vault, target)` 校验新任务边界。主 CLI 知识初始化保留未知配置字段，避免后续初始化丢掉 `workspace`。
 
 离线验收使用临时目录、合成资料和 fake CLI，覆盖实际 prepare/status、旧任务冻结文件保全、符号链接、冲突预检、删除默认值及配置字段保全。它不代表真实账号或云端发布已验收。

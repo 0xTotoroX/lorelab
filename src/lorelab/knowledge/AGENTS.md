@@ -7,6 +7,8 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `__init__.py`：知识模块入口。
 - `cli.py`：LoreLab knowledge/study、collection 参数、配置及 init/batch 别名。
 - `collection.py`：离线冻结 X 导出清单、同帖多收藏身份、Agent 逐帖开放审阅与 reviewed-no-yield、外部文章/仓库核对及策略版本；状态区分部分交付与未登记交付，逐项显示输出数、已存理由和范围，不推断内容无价值。核心/非核心缺口保留依据，无新知识不造文章，反馈仍要求真实交付。
+- `collection_github.py`：冻结来源候选、仓库身份查重、本机串行单次保存与逐项回读；未决意图绑定原计划，交付绑定仓库 ID，审阅及清理前重查。输出供 Agent 审阅，不标记原帖完成或执行删除。
+- `repositories.py`：显式 GitHub 地址及根仓库提取、官方 API 身份与受限重定向检查；不从名称猜地址。
 - `collection_cleanup.py`：精确收藏及失效/无新知识授权、完整 active/archived 快照和只读对账；首批派发前阻塞可按精确保全确认追加非目标变化，或以旧快照证明文章完整保留的追加，原基线/意图/review不改，另行明确 resume。目标变化、正文改写、无真实他批删除证据的缺失继续阻塞。文本收藏可无网址，旧授权缺少 no_yield_ids 按空数组处理。
 - `collection_cleanup_batches.py`：默认每批 100 的串行删除；逐批预览、持久意图、回读与人工元数据保护；失败停批，同 JOB 显式 resume 才继续原名单仍存在项，历史意图与回执保留。
 - `library.py`：共享分类表、目录树、只读书目，以及冻结分类和归档前的跨目录重复校验。
@@ -22,7 +24,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `workflow_review.py`：来源覆盖、证据映射、Agent 提交与完成产物冻结。
 - `workflow_publish.py`：Markdown 交付与幕布单次派发、整树核对；保持旧共享锁。
 - `workflow_cleanup.py`：仅 Cubox 的适用授权清理和删除回查，未知结果不重发。
-- `workflow_state.py`：不可变任务、路径、指纹、锁和旧 schema 默认语义。
+- `workflow_state.py`：不可变任务、路径、指纹、锁、工作区新任务定位和旧 schema 默认语义。
 - `study.py`：只读选定文章、冻结学习大纲和按需幕布交付。
 
 默认采集仍到 context 结束；用户明确要求知识整理才调用此流程。语义理解归 Skill/Agent，程序不自动生成文章。旧 JOB 按绝对路径原地读取，不搬迁来源/回执或改写冻结 spec；旧任务缺少 with_outline/cleanup_after 时保留组合交付门槛。
