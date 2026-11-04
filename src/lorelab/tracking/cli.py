@@ -6,7 +6,7 @@
 
 from pathlib import Path
 
-from . import checks, index, store
+from . import checks, comparison, identity, index, store
 
 
 def register(subparsers):
@@ -45,6 +45,28 @@ def register(subparsers):
     record.add_argument("item_id")
     record.add_argument("--stage", required=True)
     record.add_argument("--file", type=Path, action="append", required=True)
+    verify = actions.add_parser("verify-accounts", help="小量读取公开资料，核对跨平台账号关联")
+    verify.add_argument("name")
+    verify.add_argument("--anchor", help="可信起点的账号 ID 或规范主页；默认首个登记账号")
+    verify.add_argument("--sample", action="append", help="辅助核验的单视频 URL，最多 10 个")
+    verify.add_argument("--provider", choices=("yt-dlp", "opencli"), default="yt-dlp")
+    identity_status = actions.add_parser("identity-status", help="只读查看账号证据，检查是否已改变")
+    identity_status.add_argument("report_id")
+    compare = actions.add_parser("compare", help="保存小样字幕成本方案；显式 execute 才采集")
+    compare.add_argument("--sample", action="append", required=True, help="2–10 个单视频 URL")
+    compare.add_argument("--provider", action="append", choices=comparison.PROVIDERS,
+                         help="固定来源，可重复；默认比较 yt-dlp 和 opencli")
+    compare.add_argument("--language", default="zh")
+    compare.add_argument("--max-cost", type=float, default=0, help="所有来源和样本共享的美元总上限")
+    compare.add_argument("--identity", help="可选：绑定已有账号核验报告")
+    compare.add_argument("--pair-reason", default="", help="Agent 实读后确认同一期/版本的依据，不由标题自动认定")
+    compare.add_argument("--refresh-prices", action="store_true", help="刷新已有报价；不启用服务或授权计费")
+    compare.add_argument("--execute", action="store_true", help="按所列方案实际取少量字幕，不转写、不全量")
+    comparison_status = actions.add_parser("comparison-status", help="只读比较结果、费用与真实产物")
+    comparison_status.add_argument("comparison_id")
+    comparison_resume = actions.add_parser("comparison-resume", help="明确恢复同一小样比较，保留任务与预算")
+    comparison_resume.add_argument("comparison_id")
+    comparison_resume.add_argument("--max-cost", type=float)
 
 
 def dispatch(args):
@@ -70,4 +92,16 @@ def dispatch(args):
         return index.pending(local, args.stage, args.creator, args.output)
     if action == "record":
         return index.record(local, args.item_id, args.stage, args.file)
+    if action == "verify-accounts":
+        return identity.verify(local, args.name, anchor=args.anchor, samples=args.sample, provider=args.provider)
+    if action == "identity-status":
+        return identity.status(local, args.report_id)
+    if action == "compare":
+        return comparison.create(local, args.sample, providers=args.provider, language=args.language,
+                                 max_cost=args.max_cost, identity_id=args.identity, pair_reason=args.pair_reason,
+                                 refresh_prices=args.refresh_prices, execute_now=args.execute)
+    if action == "comparison-status":
+        return comparison.status(local, args.comparison_id)
+    if action == "comparison-resume":
+        return comparison.resume(local, args.comparison_id, max_cost=args.max_cost)
     raise ValueError("未知 tracking 命令。")

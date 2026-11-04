@@ -267,6 +267,7 @@ uv run soota runtime rollback --json
 | `providers/opencli_runtime.py` | 外部/受管运行时选择、完整性校验、安装与回滚 |
 | `providers/opencli_patches.py` | 对受管运行时应用已匹配的媒体导航、YouTube 字幕和小红书搜索筛选修复 |
 | `counterpart.py` | 同名频道发现、身份与同一期视频验证 |
+| `accounts.py` | 复用 yt-dlp/OpenCLI 有界读取账号资料、稳定 ID 和公开链接；关联判定与成本小样归 LoreLab tracking |
 | `transcripts/promotions.py` | 社区及人工区间过滤，保留原片段编号与时间 |
 | `runtime_cli.py` | 对外暴露运行时管理命令 |
 | `updates.py`、`updates_cli.py` | 仓库更新查询与包更新 CLI 入口 |
