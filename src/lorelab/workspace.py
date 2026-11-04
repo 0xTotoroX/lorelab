@@ -125,12 +125,18 @@ def _separate(left: Path, right: Path):
             "材料、状态、规则、报告、文章目的地与源码必须分离。")
 
 
+def _separate_from_product(path: Path):
+    # wheel 安装后 __file__ 位于 site-packages；受管源码由 runtime 另外绑定。
+    for product in {Path(__file__).resolve().parents[2], runtime.root()}:
+        _separate(path, product)
+
+
 def _check_destination(root: Path, target: Path):
     if target.is_relative_to(root):
         _no_links(root, target)
     for name in ("profile", "materials", "state", "reports", "workspace.json", *TEMPLATES):
         _separate(target, root / name)
-    _separate(target, Path(__file__).resolve().parents[2])
+    _separate_from_product(target)
 
 
 def _destination(root: Path, manifest: dict, config: dict | None = None) -> tuple[Path, str, Path]:
@@ -153,7 +159,7 @@ def _destination(root: Path, manifest: dict, config: dict | None = None) -> tupl
         require(not target.exists() or target.is_dir(), f"目的地与现有文件冲突：{target}")
     require(target.resolve() == target, "目的地路径含歧义。")
     _check_destination(root, target)
-    _separate(root, Path(__file__).resolve().parents[2])
+    _separate_from_product(root)
     return vault, subdir, target
 
 
@@ -197,7 +203,7 @@ def validate_state_location(state: Path, target: Path, workspace: Path):
     _no_links(workspace, state)
     require(state.resolve() == state, "状态目录含链接或歧义。")
     _separate(state, target)
-    _separate(state, Path(__file__).resolve().parents[2])
+    _separate_from_product(state)
     _check_destination(workspace, target)
 
 

@@ -25,6 +25,9 @@ class FakeMubu(FakeCLI):
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     root = tmp_path.resolve()
+    # 旧路径边界测试不读取运行者激活的个人工作区。
+    monkeypatch.delenv("LORELAB_WORKSPACE", raising=False)
+    monkeypatch.setenv("LORELAB_CONFIG_FILE", str(root / "config.json"))
     vault = root / "vault"
     vault.mkdir()
     (vault / "nested").mkdir()
