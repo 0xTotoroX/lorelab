@@ -4,6 +4,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -91,6 +92,20 @@ class BundleTests(unittest.TestCase):
         locked = tomllib.loads((PACKAGING.parent / "uv.lock").read_text())
         soota = next(package for package in locked["package"] if package["name"] == "soota")
         self.assertEqual(soota["source"], {"directory": "modules/soota"})
+
+    def test_runtime_lock_covers_product_and_component_direct_dependencies(self):
+        from packaging.requirements import Requirement
+
+        locks = dict(re.findall(r"^([A-Za-z0-9_-]+)==([^\s;]+)",
+                                (PACKAGING / "requirements.lock").read_text(), re.M))
+        for path in (PACKAGING.parent / "pyproject.toml", PACKAGING.parent / "modules/soota/pyproject.toml"):
+            metadata = tomllib.loads(path.read_text())
+            for declared in metadata["project"]["dependencies"]:
+                dependency = Requirement(declared)
+                if dependency.name == "soota":
+                    continue  # 从本地组件源码构建，不从索引下载。
+                self.assertIn(dependency.name, locks, f"安装锁缺少 {declared}")
+                self.assertIn(locks[dependency.name], dependency.specifier)
 
     def test_old_product_bundle_is_rejected_before_touching_existing_prefix(self):
         lock = json.loads((self.root / "components.lock.json").read_text())
