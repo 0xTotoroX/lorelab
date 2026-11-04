@@ -227,7 +227,7 @@ python3 packaging/build_plugin.py --output-dir dist
 | 采集目标、任务状态与恢复 | [Soota 任务文档](modules/soota/docs/tasks.md) |
 | 单来源分析、笔记、文章、渲染与导出 | [LoreLab 内容处理](docs/content.md) |
 | 知识文章、学习任务与交付核对 | [LoreLab 知识流程](docs/knowledge.md) |
-| Agent 的审阅与写作提示词 | [LoreLab 提示词](skills/lorelab/references/prompts.md) |
+| Agent 的内容提取、旧文整理与学习提示词 | [LoreLab 提示词](skills/lorelab/references/prompts.md) |
 
 ## 许可证
 
