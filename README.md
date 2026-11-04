@@ -100,7 +100,9 @@ lorelab workspace init /path/to/my-lorelab --activate
 lorelab workspace show
 ```
 
-首次使用可采用工作区的默认知识目录；已有知识库按显式配置继续使用。Agent 读取工作区 profile 后执行通用 Skill。工作区可单独用私人 Git 管理，材料和状态默认排除；CLI 不自动建 Git 仓库或上传个人内容。目录关系见[本地文件架构](docs/layout.md)，参数和迁移边界见[工作区说明](docs/workspace.md)。
+首次使用可采用默认知识目录；已有知识库按显式配置继续使用。工作区是普通文件夹，不创建 Git 或 Obsidian 库，也不上传个人内容。用户自己的流程保存在 `profile/workflows/`，Agent 实读后组合产品提供的通用功能。目录关系见[本地文件架构](docs/layout.md)，参数和兼容边界见[工作区说明](docs/workspace.md)。
+
+`lorelab tracking` 管理多个博主和账号、比对新视频并保留未处理项；字幕、全文、文章等阶段由用户流程选择，不随目录检查自动执行。用法与共享费用上限见[关注与更新](docs/tracking.md)。
 
 ### 获取可供阅读和分析的原文
 

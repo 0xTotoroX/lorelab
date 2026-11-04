@@ -1,6 +1,6 @@
 # 用户工作区
 
-工作区把个人规则、原材料、交付和任务状态放在独立目录中。初始化只需要本地文件系统，不读取个人 runbook、不连接账号、不安装组件，也不执行 Markdown 中的自然语言。
+工作区是用户拥有的读写交互目录，保存个人流程、规则、原材料、产物和任务状态。通用功能随产品代码与 Skill 提供；个人流程由 Agent 实读后组合功能，不自动收编为公共流程。初始化只需要本地文件系统，不读取个人 runbook、不连接账号、不安装组件，也不执行 Markdown 中的自然语言。
 
 ## 命令
 
@@ -25,7 +25,8 @@ workspace/
 ├── .gitignore
 ├── profile/
 │   ├── AGENTS.md
-│   └── extraction.md
+│   ├── extraction.md
+│   └── workflows/             # 空目录，用户自己的流程
 ├── materials/
 ├── knowledge/
 ├── state/
@@ -36,7 +37,9 @@ workspace/
 └── reports/
 ```
 
-`profile/` 提供可编辑的个人偏好与提炼规则，供 Agent 在任务中实读。`materials/` 保存原始证据，`knowledge/` 是默认文章目录，`reports/` 保存核验结果。启用外部知识目的地后，空的 `knowledge/` 目录仍保留。
+`profile/` 提供个人偏好与提炼规则，`profile/workflows/` 保存用户自己的 Markdown 流程，供 Agent 按任务实读。新流程目录为空，不包含维护者的博主、流程或文章。旧 v1 工作区没有此目录仍有效，重复 init 保持原样，保存首份流程时再创建。`materials/` 保存原始证据，`knowledge/` 是默认文章目录，`reports/` 保存核验结果。启用外部知识目的地后，空的 `knowledge/` 目录仍保留。
+
+首次使用 [tracking](tracking.md) 才按需创建 `profile/tracking.json`、`state/tracking/` 和 `materials/tracking/`。这里是普通文件夹，不创建 `.git` 或 `.obsidian`。只安装产品不会创建个人工作区，也不要求安装 Obsidian；明确执行 init 时才创建上述空结构。
 
 新建 `workspace.json`：
 
@@ -52,7 +55,7 @@ workspace/
 
 `vault` 为 `.` 时指工作区本身；外部 vault 存绝对路径。`subdir` 是非空、无路径穿越的相对目录。固定目录名不接受重定向。规则模板不含个人账号、密钥或个人路径；初始化程序不会读取规则正文。
 
-默认 `.gitignore` 排除 `materials/`、`knowledge/`、`state/`、`reports/` 和可能包含本机绝对路径的 `workspace.json`。可自行单独管理 `profile/` 或手动调整忽略规则。CLI 不执行 `git init`。初始化检查仅遍历工作区内部，不跟随其中的符号链接；工作区外某份 runbook 指向 `profile/` 的链接不属于其检查范围。`show` 检查固定结构及实际返回路径，不遍历全部原材料正文。
+新工作区默认 `.gitignore` 排除 `profile/`、`materials/`、`knowledge/`、`state/`、`reports/` 和可能包含本机绝对路径的 `workspace.json`；已有忽略规则保持原字节。用户可自行选择备份方式，CLI 不执行 `git init`。初始化检查仅遍历工作区内部，不跟随其中的符号链接；工作区外某份 runbook 指向 `profile/` 的链接不属于其检查范围。`show` 检查固定结构及实际返回路径，不遍历全部原材料正文。
 
 ## 激活与读取优先级
 
@@ -65,6 +68,8 @@ workspace/
 工作区选择依次为：显式 `PATH`、`LORELAB_WORKSPACE`、运行配置中的 `workspace`。没有选择时 `show` 报错，不猜测当前目录。已选择但损坏的工作区报错，不静默回退。`show` 返回 `workspace/profile/materials/knowledge/state/reports`、四类状态目录，以及 `vault/subdir/destination` 的绝对路径。所选工作区与运行配置中的 `workspace` 相同时，实际目的地采用运行配置；其他工作区采用自己的元数据。新任务读取同一目的地，显式任务参数继续优先；仅通过环境变量选择另一工作区时不继承原配置的 `delete_verified=true`。返回结果不包含未知配置或个人规则正文。
 
 ## 新任务与旧任务
+
+`show` 还返回 `workflows`、`tracking_registry`、`tracking_state` 的预定路径；这些可选位置可以尚未创建，查看不会创建它们。GUI 文件位置列表沿用相同路径。
 
 `default_root()` 保留全部既有环境变量的优先级：
 

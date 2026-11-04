@@ -11,12 +11,15 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位 profile、材料、任务和目的地，先读 profile 及目标目录适用规则。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
 
+用户自己的流程保存在 `profile/workflows/`，按本次任务实读后组合功能。阶段、对象、产物与写作要求属于个人流程；需要的新通用能力补进 CLI/代码，只有用户明确选入的完整公共流程才随产品分发。工作区是普通读写目录，不要求 Git 或独立 Obsidian。CLI 不解析执行 Markdown。
+
 ## 选择流程
 
 按实际请求只读相关引用，不默认走完整条链：
 
 | 请求 | 入口与规则 |
 | --- | --- |
+| 关注多个博主、比较账号更新、继续未完成的自定义阶段 | [追踪能力](../../docs/tracking.md)，`tracking add/list/check/resume/import/pending/record`；先读用户流程，目录检查不自动添加文章或定时执行 |
 | 获取正文、下载媒体、字幕或转写 | [Soota Skill](../../modules/soota/skills/soota/SKILL.md)，受管入口 `lorelab tool soota -- ORIGINAL_ARGS` |
 | 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按其 Skill 展示方案并询问是否沿用，实际内容包再接续 LoreLab |
 | 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content ingest/resume/render/export` |
@@ -72,7 +75,7 @@ collection 的 `reviewed-no-yield` 仅用于来源与关键媒体已实读、文
 
 安装或维护授权不额外授权语义改写、知识库写入、云端发布或删除来源。
 
-组件源码和对应 Skill 在 `modules/` 内维护；语义校验、渲染与导出源码在 `src/lorelab/content/`，知识与学习工作流在 `src/lorelab/knowledge/`；流程和提示词在本 Skill 中维护。三个组件的唯一修改入口是对应 `modules/cubox-cli/`、`modules/soota/`、`modules/mubu-cli/`，独立仓库由单向同步生成；开发、同步或发布时读[同步与发布](../../docs/releases.md)。审阅验证后刷新组件锁并提交，`components sync NAME --source CHECKOUT`（NAME 为 cubox、soota 或 mubu） 默认预览，`--execute` 才推送；`release prepare/publish` 仍只联动 LoreLab 与 Soota 两包版本和标签。独立修改、过期源或标签冲突先停止核对，不强推、不改回执跳过校验。`components export` 仍只导出完整源码及 Skill，不自行推送。同步/发布授权与用户内容交付授权分别核对；版本就绪不代表云端工作流已启用。
+组件源码和对应 Skill 在 `modules/` 内维护；语义校验、渲染与导出源码在 `src/lorelab/content/`，知识与学习工作流在 `src/lorelab/knowledge/`；通用功能使用规则和选入的公共流程在本 Skill 中维护，个人流程保存在用户工作区。三个组件的唯一修改入口是对应 `modules/cubox-cli/`、`modules/soota/`、`modules/mubu-cli/`，独立仓库由单向同步生成；开发、同步或发布时读[同步与发布](../../docs/releases.md)。审阅验证后刷新组件锁并提交，`components sync NAME --source CHECKOUT`（NAME 为 cubox、soota 或 mubu） 默认预览，`--execute` 才推送；`release prepare/publish` 仍只联动 LoreLab 与 Soota 两包版本和标签。独立修改、过期源或标签冲突先停止核对，不强推、不改回执跳过校验。`components export` 仍只导出完整源码及 Skill，不自行推送。同步/发布授权与用户内容交付授权分别核对；版本就绪不代表云端工作流已启用。
 
 维护开发仓库时，`components verify/refresh/export` 显式带 `--source CHECKOUT`；省略时使用当前绑定源码，不能把已安装的快照当作开发主源。
 

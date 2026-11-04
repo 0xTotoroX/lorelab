@@ -1,5 +1,5 @@
 """[INPUT]: 显式目录、LORELAB_WORKSPACE 与既有 runtime 配置。
-[OUTPUT]: register/dispatch、initialize/show、任务目的地、工作区定位与状态分离校验。
+[OUTPUT]: register/dispatch、initialize/show、个人流程/追踪位置、任务目的地与状态分离校验。
 [POS]: 用户资料与个人规则的本地工作区；不读取 runbook，不执行自然语言。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -16,11 +16,16 @@ DIRECTORIES = (
     "profile", "materials", "knowledge", "state", "state/jobs", "state/collections",
     "state/studies", "state/library-evolution", "reports",
 )
+# 新目录只为新工作区创建；旧 v1 工作区继续有效，不借初始化重写个人文件。
+OPTIONAL_DIRECTORIES = ("profile/workflows",)
 TEMPLATES = {
     "AGENTS.md": """# 用户工作区
 
 个人规则在 `profile/AGENTS.md` 和 `profile/extraction.md`，由 Agent 按当前任务读取。
 这些文档是可编辑的偏好，不是 CLI 脚本；不依赖额外操作手册。
+
+- `profile/workflows/` 保存用户自己的流程说明，由 Agent 读取并组合通用 CLI；不自动执行。
+- `profile/tracking.json` 在首次登记时创建关注名单；`state/tracking/` 按使用生成差异和回执。
 
 - `materials/` 保存原材料与来源证据，`knowledge/` 是默认文章交付目录。
 - `state/` 保存任务身份、指纹和回执；按原绝对路径恢复任务，不手工移动。
@@ -30,8 +35,9 @@ TEMPLATES = {
 """,
     "profile/AGENTS.md": """# 个人规则
 
-可在这里记录语言、篇幅、关注领域与交付偏好，不填写账号或密钥。
+可在这里记录语言、篇幅、关注领域与交付偏好，不填写登录凭据或密钥。
 具体提炼偏好见 `extraction.md`。空白项不代表额外指令或删除授权。
+个人流程放 `workflows/`，公开关注账号由 `tracking` 管理；个人流程不会自动成为产品模板。
 
 - 语言：简体中文。
 - 保留可追溯的来源，区分原文事实、推断与尚未核实的内容。
@@ -50,7 +56,8 @@ TEMPLATES = {
 - 核验：回读交付，记录未完成与无法核实的内容。
 - 原材料：默认保留，个人偏好本身不授予删除权限。
 """,
-    ".gitignore": """# 原材料、任务与交付默认保持私有；profile/ 可自行纳入 Git。
+    ".gitignore": """# 个人规则、材料、任务与交付默认保持私有；CLI 不初始化 Git。
+/profile/
 /materials/
 /knowledge/
 /state/
@@ -93,6 +100,10 @@ def _load(root: Path, *, scan: bool = False) -> dict:
         path = root / name
         _no_links(root, path)
         require(path.is_dir(), f"工作区目录缺失或类型冲突：{path}")
+    for name in OPTIONAL_DIRECTORIES:
+        path = root / name
+        _no_links(root, path)
+        require(not path.exists() or path.is_dir(), f"工作区可选目录类型冲突：{path}")
     for name in ("workspace.json", *TEMPLATES):
         path = root / name
         _no_links(root, path)
@@ -173,6 +184,8 @@ def _report(root: Path, manifest: dict, config: dict) -> dict:
     return {
         "ok": True, "version": 1, "workspace": str(root),
         **{name: str(root / name) for name in ("profile", "materials", "state", "knowledge", "reports")},
+        "workflows": str(root / "profile/workflows"), "tracking_registry": str(root / "profile/tracking.json"),
+        "tracking_state": str(root / "state/tracking"),
         **{name: str(root / "state" / name) for name in ("jobs", "collections", "studies", "library-evolution")},
         "vault": str(vault), "subdir": subdir, "destination": str(target),
     }
@@ -255,7 +268,7 @@ def initialize(path: str | Path, *, activate: bool = False,
     result = _report(root, manifest, config)  # 所有结构与目的地冲突先预检，之后才开始写入。
     if not existing:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for name in DIRECTORIES:
+        for name in (*DIRECTORIES, *OPTIONAL_DIRECTORIES):
             (root / name).mkdir(mode=0o700)
         for name, body in {**TEMPLATES, "workspace.json": encoded(manifest).decode("utf-8")}.items():
             with (root / name).open("xb") as stream:
