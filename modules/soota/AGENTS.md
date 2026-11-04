@@ -41,6 +41,8 @@
 
 ## 与 LoreLab 的职责边界
 
+- `accounts.py` 复用 yt-dlp/OpenCLI 有界读取公开账号资料、稳定身份与链接，不推断同一人；跨平台证据判定、样本比较和个人关注状态归 LoreLab tracking。主页最多一条平铺目录项，指定视频元数据在现有 Provider 内采集，不为账号核验重写网站 API。
+
 - 组件内部平台适配归 `platform_support.py`、`storage/locking.py`、`providers/process_pipes.py` 与 `providers/windows_process.py`。锁、进程树取消及资源上限不能降级为空操作；平台缺少硬限额时派发前明确失败。对外边界维护在 `docs/providers.md` 的 Windows 运行说明。
 - Soota 负责正文与媒体采集、解析、context、预算、缓存和采集任务恢复。新任务只接受 `video/audio/transcript/context/markdown/images/data`；`note/article/analysis/outline` 与 `--destination/--vault/--subdir` 的实现全归 LoreLab content。`--output` 仍指定采集包位置。
 - 单来源分析、笔记、文章、大纲、分类审阅和整包导出，以及知识学习交付与授权清理由 LoreLab 及其 Skill 维护；不在 Soota 重建工作流、分析校验器或复制写作提示词。

@@ -51,6 +51,8 @@ MCP is disabled by default; do not enable, discover or start it for an ordinary 
 
 ## Optional subtitle selection
 
+Cross-platform account evidence and explicit small-sample cost comparisons use LoreLab `tracking verify-accounts` and `tracking compare`. Soota exposes bounded public profile capture through `accounts.inspect_account` and preserves video owner, publication date and description metadata. LoreLab stores the evidence and comparisons; Soota does not manage watchlists or decide creator identity. A failed or paid-blocked caption attempt is not a usable free result. These comparisons retain `captions-only` and never implicitly invoke ASR or enumerate an entire creator.
+
 For requested Bilibili → YouTube counterpart selection, use `--prefer-youtube`; `--no-prefer-youtube` disables it. This requires same-author and same-episode evidence. Do not claim verified creator identity when `author_crosslink_confirmed` is false. Read `selection` / `youtube_check` for the actual choice.
 
 This option also enables promotion filtering; `--keep-promotions` overrides it. `--exclude-range START_SECONDS:END_SECONDS` removes independently reviewed intervals, retaining original times and stable segment IDs. Review unannotated ads when the user asks for promotion-free output; absent annotations do not prove absence. Changed filtering may require a new output folder or authorized source replacement. See `docs/subtitle-selection.md` for current restrictions.

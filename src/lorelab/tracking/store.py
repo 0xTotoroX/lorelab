@@ -155,7 +155,17 @@ def listing(store: TrackingStore) -> dict:
             workspace._no_links(store.root, path)
             run = read_json(path)
             checks.append({key: run[key] for key in ("id", "status", "created_at", "max_cost")})
-    return {"ok": True, "registry": str(store.path("profile/tracking.json")), "recent_checks": checks, "creators": [
+    recent = {}
+    for kind in ("identities", "comparisons"):
+        directory = store.path(f"state/tracking/{kind}")
+        rows = []
+        if directory.exists():
+            for path in sorted(directory.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)[:20]:
+                workspace._no_links(store.root, path)
+                saved = read_json(path)
+                rows.append({key: saved[key] for key in ("id", "status", "created_at")})
+        recent["recent_" + kind] = rows
+    return {"ok": True, "registry": str(store.path("profile/tracking.json")), "recent_checks": checks, **recent, "creators": [
         {**creator, "accounts": [{**account, "observation": state["accounts"].get(account["id"])}
                                   for account in creator["accounts"]]}
         for creator in registry["creators"]

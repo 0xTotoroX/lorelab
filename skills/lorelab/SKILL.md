@@ -20,6 +20,7 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | 请求 | 入口与规则 |
 | --- | --- |
 | 关注多个博主、比较账号更新、继续未完成的自定义阶段 | [追踪能力](../../docs/tracking.md)，`tracking add/list/check/resume/import/pending/record`；先读用户流程，目录检查不自动添加文章或定时执行 |
+| 核对同一博主的跨平台账号、用少量视频比较字幕采集费用 | [账号核验与成本小样](../../docs/tracking.md#跨平台账号核验)，`tracking verify-accounts/identity-status/compare/comparison-status/comparison-resume`；先找候选主页、明确可信起点，再保存证据；同名不算核实，计费预留不算账单，失败不算免费可用 |
 | 获取正文、下载媒体、字幕或转写 | [Soota Skill](../../modules/soota/skills/soota/SKILL.md)，受管入口 `lorelab tool soota -- ORIGINAL_ARGS` |
 | 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按其 Skill 展示方案并询问是否沿用，实际内容包再接续 LoreLab |
 | 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content ingest/resume/render/export` |
@@ -36,6 +37,8 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | 直接编辑幕布文档、节点与媒体 | [幕布 Skill](../../modules/mubu-cli/SKILL.md)，`lorelab tool mubu -- ORIGINAL_ARGS` |
 
 `ORIGINAL_ARGS` 不重复附上可执行文件；幕布 Agent 调用仍须带 `--agent`。恢复 LoreLab 工作流时使用其任务接口，不绕过冻结状态直接重发底层写入或删除。
+
+明确授权的小样成本对比使用 `tracking compare` 保存固定来源和字幕要求；默认只规划，加 `--execute` 才执行。不因这一入口另存个人预设或要求重复确认已授权的免费测试。全部样本共享零付费默认上限，原支付策略继续生效；不自动 ASR、全量拉取或创建定时任务。Agent 实读账号证据、同一期版本和字幕覆盖后再采用结果；`--pair-reason` 只记录实读依据，不能编造。原内容包可复用。
 
 ## 内容与交付
 

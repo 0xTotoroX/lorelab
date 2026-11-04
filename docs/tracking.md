@@ -54,6 +54,45 @@ lorelab tracking record PLATFORM:video:ID --stage my_stage --file /path/to/resul
 
 `record --file` 可重复，检查非空文件并回读 hash。它不证明语义正确、全文覆盖、发布成功或清理授权；调用者审阅与交付完成后才登记。跨平台同一期识别、来源选择、写作与知识合并由明确的个人流程组合其他能力完成。
 
+## 跨平台账号核验
+
+先由 Agent 查找候选主页，再用 `add` 登记明确要比较的账号。名称只用于发现；核验依赖稳定频道/UP 主 ID、公开主页或该账号拥有的视频描述中的精确链接。
+
+```sh
+lorelab tracking verify-accounts "作者甲" --anchor ACCOUNT_ID \
+  --sample YOUTUBE_VIDEO_URL --sample BILIBILI_VIDEO_URL --provider yt-dlp
+lorelab tracking identity-status REPORT_ID
+```
+
+`--anchor` 是本次采用的可信起点，默认首个登记账号。核验保存采集时刻、资料原文、样本作者身份、链接和文件指纹。只有起点明确链接到目标账号或已核对归属的视频、目标已实际观察且显示名一致，才标 `linked`。反向提及、同名、相同标题或相似头像不单独通过；没有足够证据是 `needs_review`，读取失败单独记录，不能说账号不存在。这里核验公开账号关联，不是平台实名认证。核验不改变原关注关系、不自动合并视频。
+
+资料采集复用 Soota `accounts.inspect_account` 和现有视频 Provider。默认 yt-dlp，可显式选 opencli；不自动换源。每个主页最多取一条平铺目录项用于取得资料，显式视频样本最多 10 个，只读元数据、不下视频。OpenCLI 当前只支持 YouTube 主页；B 站可使用样本的视频作者证据。报告中的 `episode_candidates` 只是标题、时长和日期筛选，Agent 仍须核对同一期和剪辑版本。
+
+`identity-status` 不联网，并检查证据 hash 和当前账号名单。名单或证据改变后旧报告不能继续作为成本选择依据。旧报告保留，重新核验生成新报告。
+
+## 采集成本小样
+
+```sh
+lorelab tracking compare --sample YOUTUBE_VIDEO_URL --sample BILIBILI_VIDEO_URL \
+  --identity REPORT_ID --provider yt-dlp --provider opencli --language zh --max-cost 0
+lorelab tracking comparison-resume COMPARISON_ID
+lorelab tracking comparison-status COMPARISON_ID
+```
+
+`compare` 默认只保存方案和离线报价；加 `--execute` 才立即测试，或用 `comparison-resume` 执行已保存方案。支持 2–10 个单视频和一个或多个固定来源，默认 yt-dlp/opencli；其他可选来源为 tikhub/monid/treg，仍须已启用并遵守原支付策略。`--refresh-prices` 允许按需刷新已有报价；零预算继续禁止计费请求，不改费用确认方式。引用身份报告时，每个样本须已核对归属。
+
+测试固定为指定语言、`captions-only`，保存原字幕 Markdown、TXT 和 JSON；不自动 ASR、不下载音视频、不写文章、不替换为另一个平台、不全量枚举。每个来源/样本使用一个独立 Soota 任务；首个请求前持久绑定，全部任务共用 `--max-cost` 上限（默认 0 美元）。每次给任务的上限扣除其他任务的累计预留。显式恢复同一比较，保留任务、预算及每次尝试快照，不重抓完成项；失败不会自行重试。
+
+报告区分：
+
+- `quote`：当时各必需步骤的报价及是否完整，不能代替账单。
+- `reserved_cost_usd`：Soota 持久账本的累计预留，失败和恢复不能清零。
+- `actual_cost_usd`：所选免费来源的服务费为 0；计费来源未对账时保持 null。`reported_attempt_cost_usd` 单列 Provider 的当次回执，不冒充多次尝试累计账单。
+- `elapsed_seconds`、`cache_hit`：这组实测耗时与缓存情况，不是普遍平台速度排名。
+- `quality`：实际文件 hash、来源、非空正文、语言及已知时间轴覆盖；文件改变后重新查看会退出可用结果。通过仍不能证明语义全文覆盖。
+
+`cheapest_usable_rows` 只在本组已成功交付且费用已知的结果中比较；并列最低全部保留，失败不参与。身份已关联且 Agent 用 `--pair-reason TEXT` 保存同一期/版本的实读依据时，`selection_ready` 才成立；它仍不自动切换个人流程。不同内容、平台独占内容和未测收费来源不能从一个样本外推价格胜负。原字幕内容包可供后续流程复用，不必重新采集。
+
 ## 私有位置与验收
 
 | 位置 | 内容 |
@@ -64,7 +103,12 @@ lorelab tracking record PLATFORM:video:ID --stage my_stage --file /path/to/resul
 | `state/tracking/snapshots/` | 原目录证据 |
 | `state/tracking/acquisition/` | 每账号的 Soota 目录任务与费用记录 |
 | `materials/tracking/` | Soota 生成的目录文件 |
+| `state/tracking/identities/`、`materials/tracking/identity/` | 账号核验报告与冻结资料 |
+| `state/tracking/comparisons/`、`state/tracking/comparison-jobs/` | 成本比较、Soota 子任务、预算与尝试记录 |
+| `materials/tracking/comparisons/` | 小样字幕内容包 |
 
 以上按使用创建，不要求 Git 或 Obsidian。状态原子写入并共用跨进程锁，拒绝内部符号链接。旧工作区与旧任务不迁移，安装更新不覆盖个人流程。
+
+`list` 同时返回最近 20 次账号核验与成本比较 ID，便于找回查看或恢复。
 
 测试使用临时工作区、合成目录和真实 Soota 执行器的替身请求，覆盖多博主差异、基线、失败隔离、共享费用、恢复、个人阶段和文件漂移；不代表真实网站、历史全量或账单已验收。
