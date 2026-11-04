@@ -11,7 +11,9 @@ npm ci
 ./node_modules/.bin/vite --config demos/workbench/vite.config.ts
 ```
 
-打开 <http://127.0.0.1:5174/>。已有依赖时可以跳过 `npm ci`。端口占用时 Vite 会明确报错，不会自动打开另一个端口。停止前台服务使用 Ctrl+C。
+打开 <http://127.0.0.1:43174/>。已有依赖时可以跳过 `npm ci`。端口占用时 Vite 会明确报错，不会自动打开另一个端口。停止前台服务使用 Ctrl+C。
+
+Demo 使用独立端口，避免常见 Vite 端口残留的其他项目离线缓存接管页面。若标签标题出现其他产品名称，应先核对服务与该地址的 Service Worker，不要清空整个浏览器的数据。
 
 ## 体验
 
