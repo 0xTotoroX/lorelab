@@ -43,7 +43,7 @@ def owner(item: MediaItem) -> str | None:
         values.append("https://www.youtube.com/channel/" + str(item.extras["channelId"]))
     if item.source.platform == "bilibili":
         ident = item.extras.get("uploader_id")
-        match = re.search(r"\(mid:\s*(\d+)\)", item.creator or "")
+        match = re.search(r"\(mid:\s*(\d+)\)\s*$", item.creator or "")
         if ident and str(ident).isdigit() or match:
             values.append("https://space.bilibili.com/" + (str(ident) if ident and str(ident).isdigit() else match[1]))
     for value in values:
@@ -120,7 +120,7 @@ def evaluate(snapshot: dict, anchor_id: str) -> dict:
         ident = owners[0]
         observed.add(ident)
         if not names.get(ident):
-            names[ident] = re.sub(r"\s*\(mid:\s*\d+\)", "", item.creator or "").strip()
+            names[ident] = re.sub(r"\s*\(mid:\s*\d+\)\s*$", "", item.creator or "").strip()
         aliases[ident].add(key(item.source.canonical_url))
         descriptions.append((ident, item.source.canonical_url, str(item.extras.get("description") or "")))
         samples.append({"account_id": ident, "item": row["item"]})

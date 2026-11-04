@@ -78,6 +78,11 @@ def test_unrelated_video_description_cannot_prove_account(local):
     assert len(result["samples"]) == 1
 
 
+def test_owner_uses_appended_id_not_id_inside_display_name():
+    item = MediaItem(source=recognize(BILI_VIDEO), creator="昵称(mid: 123456) (mid: 999999)")
+    assert identity.owner(item) == "bilibili:user:999999"
+
+
 def test_identity_report_hash_and_registry_binding(local, monkeypatch):
     snap = evidence(local)
     monkeypatch.setattr(identity, "_capture", lambda *args: snap)
