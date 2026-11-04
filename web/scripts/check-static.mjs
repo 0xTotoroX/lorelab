@@ -6,7 +6,7 @@ const html = readFileSync('dist/lorelab-settings.html', 'utf8');
 const css = readFileSync('src/settings/settings.css', 'utf8') + readFileSync('src/settings/flow.css', 'utf8');
 const responsive = readFileSync('src/settings/responsive.css', 'utf8');
 const unified = readFileSync('src/settings/unified.css', 'utf8');
-const themeTokens = readFileSync('src/settings/design-tokens.css', 'utf8');
+const themeTokens = readFileSync('src/settings/obsidian-tokens.css', 'utf8');
 const checks = [], contrasts = [];
 const pass = (label, fn) => { fn(); checks.push(label); console.log('PASS', label); };
 pass('独立 HTML 完整内嵌资源，脚本语法有效且位于 root 后', () => {
@@ -36,9 +36,9 @@ pass('配置仍为内存示例，运行观测仅通过受限 GET 入口读取，
 });
 pass('统一导航、连接与配置分开，诊断列和手机单列规则存在；不作像素验收声明', () => {
   const app=readFileSync('src/settings/SettingsApp.tsx','utf8');
-  const sidebar=readFileSync('src/settings/WorkspaceNavigation.tsx','utf8');
+  const sidebar=readFileSync('src/settings/WorkspaceSidebar.tsx','utf8');
   const diagnostic=readFileSync('src/settings/DiagnosticWorkspace.tsx','utf8');
-  for (const cls of ['workspace-bar','workspace-navigation']) assert(sidebar.includes(cls));
+  for (const cls of ['workbench-header','workbench-sidebar']) assert(sidebar.includes(cls));
   assert(app.includes('connection-overview'));
   assert(!app.includes('comparison-toolbar')); assert(app.includes('连接概览')); assert(app.includes('服务配置'));
   for (const cls of ['diagnostic-groups','diagnostic-inspector','diagnostic-detail-row']) assert(diagnostic.includes(cls));
@@ -93,7 +93,7 @@ const palettes = {dark, light: {...dark, ...light}};
 pass('深浅两套主题的正文、辅助字、状态、主按钮与 hover 对比度 ≥ 4.5:1', () => {
   for (const [theme,p] of Object.entries(palettes)) {
     const lum = key => luminance(resolve(p, key));
-    const pairs=[['fg','bg'],['fg','surface'],['muted','bg'],['muted','surface'],['muted','selected'],['fg','selected'],['text-on-accent','interactive-accent'],['accent','bg'],['accent','selected'],['hover-fg','hover'],['success','surface'],['danger','surface'],['warn','surface'],['muted','background-secondary'],['muted','canvas-background'],['accent','surface-related'],['fg','surface-raised']];
+    const pairs=[['fg','bg'],['fg','surface'],['muted','bg'],['muted','surface'],['muted','selected'],['fg','selected'],['text-on-accent','interactive-accent'],['accent','bg'],['accent','selected'],['hover-fg','hover'],['success','surface'],['danger','surface'],['warn','surface']];
     for (const [fg,bg] of pairs) {
       const a=lum(fg),b=lum(bg); const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
       contrasts.push({theme,pair:`${fg}/${bg}`,ratio:Number(ratio.toFixed(2))});assert(ratio>=4.5,`${theme} ${fg}/${bg}: ${ratio}`);

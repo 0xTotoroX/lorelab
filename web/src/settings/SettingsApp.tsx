@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 共享配置、连接关系、运行观测与诊断。
- * [OUTPUT]: 统一顶部导航；配置分组与运行工作区共用外壳、主题和草稿保护。
+ * [OUTPUT]: 统一可折叠侧栏；配置分组与运行工作区共用外壳、主题和草稿保护。
  * [POS]: 唯一 GUI 入口；配置为内存示例，运行记录来自本机只读 API。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -10,7 +10,7 @@ import { Button, Modal, Segments, SwitchField } from '../components/ui';
 import { Capture, Storage } from './ConfigSections';
 import { FlowMap } from './FlowMap';
 import { DiagnosticWorkspace } from './DiagnosticWorkspace';
-import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { RunMonitor } from './runs/RunMonitor';
 import { useRuns } from './runs/use-runs';
 import { ConnectionBadge, Services } from './Services';
@@ -51,8 +51,7 @@ export function SettingsApp({ initialPage = 'services', initialDiagnosticView = 
     const view = new URLSearchParams(window.location.search).get('view');
     return view === 'runs' || view === 'diagnostics' ? view : initialDiagnosticView;
   });
-  const isRunView = category === 'diagnostics' && diagnosticView === 'runs';
-  const runs = useRuns(isRunView);
+  const runs = useRuns(category === 'diagnostics' && diagnosticView === 'runs');
   const [selected, setSelected] = useState<ServiceId>('yt-dlp');
   const [expanded, setExpanded] = useState(() => new URLSearchParams(window.location.search).get('view') !== 'overview');
   const [flowPaused, setFlowPaused] = useState(false);
@@ -65,7 +64,7 @@ export function SettingsApp({ initialPage = 'services', initialDiagnosticView = 
   useLayoutEffect(() => {
     document.documentElement.dataset.design = 'flow';
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#19181e' : '#fdfcfe');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1c1c' : '#ffffff');
   }, [theme]);
   useEffect(() => {
     if (focusEditor.current && serviceView === 'settings' && category === 'services') {
@@ -99,9 +98,9 @@ export function SettingsApp({ initialPage = 'services', initialDiagnosticView = 
   const configure = (id: ServiceId) => {
     setExpanded(selected === id ? !expanded : true); setSelected(id);
   };
-  return <div className={'settings-preview style-unified layout-original page-' + category + (isRunView ? ' is-run-view' : '')} data-od-id="settings-preview">
+  return <div className={'settings-preview style-unified layout-original page-' + category} data-od-id="settings-preview">
     <div className="configuration-app">
-      <WorkspaceNavigation category={category} navigate={navigate} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      <WorkspaceSidebar category={category} navigate={navigate} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <div className="app-content">
         <main className="settings-scroll" ref={content} data-od-id="configuration-content">
           <div className="content-width">
