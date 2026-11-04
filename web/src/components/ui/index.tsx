@@ -155,17 +155,20 @@ export function SelectField({
   onChange,
   options,
   label,
+  disabled = false,
   className = "",
 }: {
   value: string;
   onChange: (value: string) => void;
   options: string[];
   label: string;
+  disabled?: boolean;
   className?: string;
 }) {
   const odId = useId().replace(/:/g, "");
   return (
     <Select.Root
+      disabled={disabled}
       value={value}
       onValueChange={(v) => v != null && onChange(v)}
       items={options.map((v) => ({ label: v, value: v }))}
@@ -234,14 +237,17 @@ export function SwitchField({
   checked,
   onChange,
   label,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const odId = useId().replace(/:/g, "");
   return (
     <Switch.Root
+      disabled={disabled}
       data-od-id={`switch-${odId}`}
       checked={checked}
       onCheckedChange={onChange}

@@ -81,7 +81,8 @@ class BundleTests(unittest.TestCase):
         metadata = tomllib.loads((PACKAGING.parent / "pyproject.toml").read_text())
         self.assertEqual(metadata["project"]["name"], "lorelab")
         self.assertEqual(metadata["project"]["version"], "0.1.0")
-        self.assertEqual(metadata["project"]["dependencies"], ["soota>=0.1.0", "markdown-it-py>=3,<5"])
+        self.assertEqual(metadata["project"]["dependencies"],
+                         ["soota>=0.1.0", "markdown-it-py>=3,<5", "tomlkit>=0.13,<1"])
         scripts = metadata["project"]["scripts"]
         self.assertEqual(scripts, {"lorelab": "lorelab.cli:main"})
         self.assertEqual(metadata["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"],

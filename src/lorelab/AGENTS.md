@@ -12,12 +12,14 @@
 - `maintenance.py`：源码/旧包 setup/update 参数及受管 prefix 定位，复用 packaging 安装器。
 - `setup.py`：合并用户配置、注册路径和 shell PATH；可选只读账号检查。
 - `workspace.py`：独立用户工作区初始化、个人规则与材料定位、新任务状态归位；不依赖 Runbook，不迁移旧任务。
+- `settings.py`：真实 GUI 配置、个人规则与文件位置适配；版本校验、局部保存及目录检查。
+- `settings_fields.py`：配置字段白名单、显示分组与环境覆盖说明。
 - `updates.py`：本地包和 HTTPS 清单、哈希下载缓存、安全展开及整套更新。
 - `plugins.py`：插件四套 Skill 与 CLI 源码身份、文件哈希匹配检查。
 
 - `content/`：单来源分析、笔记、文章、大纲与内容包导出；复用 Soota 采集和原任务存储。
 - `knowledge/`：跨来源审阅、文章、学习、交付核对与授权清理的唯一实现。
-- `monitor/`：本机 GUI 的只读任务记录投影与 HTTP 服务，不执行或恢复工作流。
+- `monitor/`：只读任务记录投影和本机 HTTP 服务；设置路由调用 settings，不执行或恢复工作流。
 
 语义提交、渲染、受保护导出及旧语义任务恢复归 `lorelab.content`；跨来源知识流程与交付归 `lorelab.knowledge`。采集、解析、context 与采集任务恢复归 Soota。旧语义或知识命令仅转交本产品，已有任务按原路径读取，不保留第二份工作流代码。
 

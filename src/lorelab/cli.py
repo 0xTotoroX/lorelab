@@ -18,7 +18,7 @@ def parser() -> argparse.ArgumentParser:
     app.add_argument("--version", action="version", version=f"LoreLab {__version__}")
     sub = app.add_subparsers(dest="command", required=True)
     sub.add_parser("content", help="分析、笔记、文章、内容交付与旧任务恢复", add_help=False)
-    monitor = sub.add_parser("monitor", help="打开本机只读运行观测，不执行任务")
+    monitor = sub.add_parser("monitor", help="打开本机配置与只读运行观测，不执行任务")
     monitor.add_argument("--port", type=int, default=43177)
     monitor.add_argument("--web-root", type=Path, help="已构建的 web/dist 目录")
     monitor.add_argument("--soota-data-dir", type=Path, help="Soota 数据目录，默认沿用现有环境约定")
