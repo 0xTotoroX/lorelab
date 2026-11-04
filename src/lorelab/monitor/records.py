@@ -1,0 +1,269 @@
+"""[INPUT]: Soota jobs/*.json 与 LoreLab 状态目录中的 job.json。
+[OUTPUT]: 白名单字段组成的任务、步骤和执行记录；不补造历史事件。
+[POS]: GUI 只读适配层；不实例化会创建目录/锁的 JobStore 或 open_job。
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from soota.config import default_dirs
+from soota.secrets import redact_text
+
+from lorelab.knowledge.workflow_state import default_root
+
+MAX_RECORD_BYTES = 16 * 1024 * 1024
+MAX_EVENTS = 500
+STEP_NAMES = {
+    "inputs": "展开来源", "native": "读取原始数据", "media": "采集媒体", "images": "提取图片",
+    "content": "采集原文", "data": "采集数据", "subtitle-export": "导出字幕",
+    "analysis-request": "准备分析", "analysis": "分析与审阅", "render": "整理笔记", "export": "导出内容",
+}
+STATUS_NAMES = {
+    "pending": "等待", "running": "运行中（记录）", "completed": "已完成", "cached": "已缓存",
+    "failed": "失败", "partial": "部分完成", "blocked": "受阻", "waiting_analysis": "等待分析",
+    "waiting_review": "等待审阅", "preparing": "准备中（记录）", "prepare_failed": "准备失败",
+    "submitting": "提交中（记录）", "approved": "已审阅", "publishing": "交付中（记录）",
+    "verified": "已核对", "publish_uncertain": "交付待核对", "cleaning": "清理中（记录）",
+    "cleaned": "已清理", "cleanup_uncertain": "清理待核对", "cleanup_blocked": "清理受阻",
+    "applying": "应用中（记录）", "applied": "已应用", "rolling_back": "撤回中（记录）",
+    "rolled_back": "已撤回", "unknown": "状态未记录", "intent": "已登记意图", "uncertain": "待核对",
+}
+
+
+def text(value, limit=1200) -> str:
+    """只向本机界面提供必要文字，移除凭据和 URL 参数。"""
+    if not isinstance(value, (str, int, float)):
+        return ""
+    value = redact_text(str(value))
+    def clean_url(match):
+        try:
+            url = urlsplit(match[0])
+            return urlunsplit((url.scheme, url.hostname or "", url.path, "", ""))
+        except ValueError:
+            return "[URL]"
+    value = re.sub(r"https?://[^\s<>\"')]+", clean_url, value)
+    value = re.sub(r"(?i)(cookie|password|secret|access_token|session_token)(\s*[:=]\s*)\S+", r"\1\2[redacted]", value)
+    return value[:limit]
+
+
+def phase(raw) -> str:
+    if raw in {"completed", "cached", "approved", "verified", "cleaned", "applied", "rolled_back", "ok", "success"}:
+        return "complete"
+    if raw in {"failed", "error", "prepare_failed"}:
+        return "failed"
+    if raw in {"running", "preparing", "submitting", "publishing", "cleaning", "applying", "rolling_back"}:
+        return "running"
+    if raw in {"partial", "blocked", "publish_uncertain", "cleanup_uncertain", "cleanup_blocked", "uncertain"}:
+        return "attention"
+    if raw in {"pending", "waiting_analysis", "waiting_review", "intent"}:
+        return "waiting"
+    return "unknown"
+
+
+def status_label(raw) -> str:
+    return STATUS_NAMES.get(raw, text(raw, 80) or STATUS_NAMES["unknown"])
+
+
+def read_record(path: Path) -> dict:
+    """不跟随记录符号链接，也不读取私有 request、配置或正文。"""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RECORD_BYTES:
+        raise ValueError("记录类型或大小不符合要求")
+    # O_NOFOLLOW 避免检查后文件被替换成符号链接；fstat 再核对打开的对象。
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise ValueError("记录不是普通文件")
+        raw = handle.read(MAX_RECORD_BYTES + 1)
+    if len(raw) > MAX_RECORD_BYTES:
+        raise ValueError("记录过大")
+    result = json.loads(raw)
+    if not isinstance(result, dict) or not isinstance(result.get("status"), str):
+        raise TypeError("记录格式无效")
+    return result
+
+
+def _rows(value) -> list[dict]:
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _error(value) -> str:
+    if isinstance(value, dict):
+        return "\n".join(filter(None, (text(value.get("message")), text(value.get("hint")))))
+    return text(value)
+
+
+def _event(key, step, message, detail="", raw="pending") -> dict:
+    return {"id": key, "step": step, "message": text(message), "detail": text(detail, 2400), "status": phase(raw)}
+
+
+def _step(key, name, values: list[str], providers=()) -> dict:
+    counts = Counter(values)
+    statuses = {phase(value) for value in values}
+    # 混合结果必须保留为部分完成，不能把整批标成成功。
+    if len(statuses) > 1 and "running" not in statuses:
+        raw = "partial"
+    elif "running" in statuses:
+        raw = "running"
+    else:
+        raw = values[0] if values else "unknown"
+    return {
+        "id": key, "name": name, "status": phase(raw), "statusLabel": status_label(raw),
+        "counts": [{"label": status_label(k), "count": v} for k, v in counts.items()],
+        "providers": sorted({text(p, 80) for p in providers if p}),
+    }
+
+
+def soota_detail(record: dict) -> tuple[list[dict], list[dict]]:
+    steps, events, grouped = [], [], {}
+    items = _rows(record.get("items"))
+    if "expanded" in record:
+        raw = "completed" if record["expanded"] is True else "pending"
+        steps.append(_step("inputs", STEP_NAMES["inputs"], [raw]))
+        events.append(_event("inputs", "inputs", f"来源展开：{status_label(raw)}", raw=raw))
+    for item_index, item in enumerate(items):
+        item_id = text(item.get("item_id"), 100) or str(item_index + 1)
+        step_errors = set()
+        for key, value in _mapping(item.get("steps")).items():
+            if not isinstance(value, dict):
+                continue
+            raw = value.get("status") if isinstance(value.get("status"), str) else "unknown"
+            name = STEP_NAMES.get(key, text(key, 80))
+            group = grouped.setdefault(key, {"states": [], "providers": []})
+            group["states"].append(raw)
+            group["providers"].append(value.get("provider"))
+            error = _error(value.get("error"))
+            if error:
+                step_errors.add(error)
+            artifacts = value.get("artifacts", [])
+            detail = "\n".join(filter(None, [
+                f"项目：{item_id}",
+                f"执行器：{text(value['provider'], 80)}" if value.get("provider") else "",
+                f"已记录 {len(artifacts)} 份产物" if isinstance(artifacts, list) and artifacts else "",
+                error,
+            ]))
+            events.append(_event(f"{item_index}:{key}", key, error.split("\n")[0] if error else f"{name}：{status_label(raw)}", detail, raw))
+        for index, error in enumerate(_rows(item.get("errors"))):
+            message = _error(error)
+            if message and message not in step_errors:
+                events.append(_event(f"{item_index}:error:{index}", None, message, f"项目：{item_id}", "failed"))
+        for index, warning in enumerate(item.get("warnings", []) if isinstance(item.get("warnings"), list) else []):
+            events.append(_event(f"{item_index}:warning:{index}", None, text(warning), f"项目：{item_id}", "blocked"))
+    for key, group in grouped.items():
+        steps.append(_step(key, STEP_NAMES.get(key, text(key, 80)), group["states"], group["providers"]))
+    if not steps:
+        raw = record["status"]
+        steps.append(_step("result", "任务结果", [raw], [record.get("provider")]))
+        events.append(_event("result", "result", f"任务结果：{status_label(raw)}", _error(record.get("error")), raw))
+    for index, warning in enumerate(record.get("warnings", []) if isinstance(record.get("warnings"), list) else []):
+        events.append(_event(f"warning:{index}", None, text(warning), raw="blocked"))
+    if record.get("error"):
+        events.append(_event("error", None, _error(record["error"]), raw="failed"))
+    if record.get("stop_reason"):
+        events.append(_event("stop", None, text(record["stop_reason"]), raw=record["status"]))
+    return steps, events
+
+
+def knowledge_detail(record: dict) -> tuple[list[dict], list[dict]]:
+    """呈现冻结记录与当前阶段；不运行会加锁或回读远端的 status 命令。"""
+    names = {
+        "spec.json": "准备任务", "sources.json": "冻结来源", "articles.json": "选定文章",
+        "handoffs.json": "采集交接", "approved.json": "审阅提交", "outline.json": "学习大纲",
+        "before.json": "记录原状态", "observed.json": "收集反馈",
+    }
+    steps, events = [], []
+    for file in _mapping(record.get("sealed")):
+        if file not in names:
+            continue
+        steps.append(_step(file, names[file], ["completed"]))
+        events.append(_event(file, file, f"{names[file]}已记录", f"状态文件已登记 {file} 的冻结指纹。", "completed"))
+    for key, name in [("article", "文章交付"), ("mubu", "幕布交付"), ("cleanup", "来源清理")]:
+        value = _mapping(record.get(key))
+        if not value:
+            continue
+        raw = value.get("status", "unknown")
+        if not isinstance(raw, str):
+            raw = "unknown"
+        steps.append(_step(key, name, [raw]))
+        events.append(_event(key, key, f"{name}：{status_label(raw)}", raw=raw))
+    raw = record["status"]
+    steps.append(_step("current", "当前状态", [raw]))
+    events.append(_event("current", "current", status_label(raw), raw=raw))
+    return steps, events
+
+
+class RecordStore:
+    def __init__(self, soota_data: Path | None = None, knowledge_roots: list[Path] | None = None):
+        self.soota_jobs = (soota_data or default_dirs()[2]).expanduser().resolve() / "jobs"
+        self.knowledge_roots = [path.expanduser().resolve() for path in (knowledge_roots or [default_root()])]
+
+    def _files(self):
+        for path in self.soota_jobs.glob("*.json"):
+            if re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{8}\.json", path.name):
+                yield "soota", path
+        seen = set()
+        for root in self.knowledge_roots:
+            for path in root.glob("*/job.json"):
+                if path.parent.is_symlink() or path in seen:
+                    continue
+                seen.add(path)
+                yield "knowledge", path
+
+    @staticmethod
+    def key(path: Path) -> str:
+        return hashlib.sha256(str(path).encode()).hexdigest()[:24]
+
+    def _load(self, kind: str, path: Path) -> tuple[dict, dict]:
+        record = read_record(path)
+        if kind == "soota" and record.get("id") != path.stem:
+            raise ValueError("任务身份不符")
+        if kind == "knowledge" and record.get("job") != str(path.parent):
+            raise ValueError("任务目录身份不符")
+        raw = record["status"]
+        item_count = len(_rows(record.get("items")))
+        title = "学习任务" if record.get("kind") == "study" else "知识任务" if kind == "knowledge" else "采集任务"
+        identifier = path.stem if kind == "soota" else path.parent.name
+        summary = {
+            "id": self.key(path), "name": f"{title} · {identifier}", "recordId": identifier,
+            "kind": kind, "status": phase(raw), "statusLabel": status_label(raw), "rawStatus": text(raw, 80),
+            "updatedAt": text(record.get("updated_at"), 80) or datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+            "itemCount": item_count,
+        }
+        return record, summary
+
+    def list(self) -> dict:
+        runs, unreadable = [], 0
+        for kind, path in self._files():
+            try:
+                _, summary = self._load(kind, path)
+                runs.append(summary)
+            except (OSError, ValueError, TypeError):
+                unreadable += 1
+        runs.sort(key=lambda run: run["updatedAt"], reverse=True)
+        return {"runs": runs, "unreadable": unreadable, "readOnly": True}
+
+    def detail(self, key: str) -> dict:
+        for kind, path in self._files():
+            if self.key(path) != key:
+                continue
+            record, summary = self._load(kind, path)
+            steps, events = soota_detail(record) if kind == "soota" else knowledge_detail(record)
+            # 出错记录优先保留；大批次在界面明确标注截断数量。
+            ordered = sorted(events, key=lambda event: event["status"] not in {"failed", "attention"})
+            return {**summary, "steps": steps, "events": ordered[:MAX_EVENTS], "eventCount": len(events),
+                    "recordPath": str(path), "historyAvailable": False}
+        raise KeyError(key)

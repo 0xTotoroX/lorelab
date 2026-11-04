@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 共享配置、连接关系、运行观测与诊断。
  * [OUTPUT]: 统一可折叠侧栏；配置分组与运行工作区共用外壳、主题和草稿保护。
- * [POS]: 唯一配置台界面入口；业务状态来自内存示例 store。
+ * [POS]: 唯一 GUI 入口；配置为内存示例，运行记录来自本机只读 API。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -109,7 +109,7 @@ export function SettingsApp({ initialPage = 'services', initialDiagnosticView = 
                 items={[{ value: 'overview', label: '连接概览' }, { value: 'settings', label: '服务配置' }]} />}
               {category === 'diagnostics' && <Segments className="page-view-switch" label="诊断视图" value={diagnosticView} onChange={value => setDiagnosticView(value === 'runs' ? 'runs' : 'diagnostics')}
                 items={[{value:'runs',label:'运行观测'},{value:'diagnostics',label:'组件诊断'}]} />}
-              <span className="simulation-label">示例数据</span>
+              <span className="simulation-label">{category === 'diagnostics' && diagnosticView === 'runs' ? '只读' : '示例数据'}</span>
             </header>
             {category === 'services' && <>
               {serviceView === 'overview' ? <div className="connection-overview">

@@ -23,9 +23,13 @@ pass('Vite 源入口位于 src，dist 配套相对资源', () => {
   assert(/base:\s*["']\.\/["']/.test(config));
 });
 function files(dir) { return readdirSync(dir).flatMap(n => { const p = `${dir}/${n}`; return statSync(p).isDirectory() ? files(p) : [p]; }); }
-pass('当前配置源码无网络/配置持久化/系统访问调用，不引入原阅读主场景', () => {
-  const code = files('src/settings').filter(p => /\.tsx?$/.test(p)).map(p => readFileSync(p, 'utf8')).join('\n');
+pass('配置仍为内存示例，运行观测仅通过受限 GET 入口读取，不持久化或执行系统操作', () => {
+  const code = files('src/settings').filter(p => /\.tsx?$/.test(p) && p !== 'src/settings/runs/api.ts').map(p => readFileSync(p, 'utf8')).join('\n');
   assert(!/\bfetch\s*\(|new XMLHttpRequest|localStorage\.|sessionStorage\.|indexedDB\.|\.scrollIntoView\(|FileReader|readFileSync|child_process/.test(code));
+  const api = readFileSync('src/settings/runs/api.ts', 'utf8');
+  assert.equal((api.match(/\bfetch\s*\(/g) || []).length, 1);
+  assert(api.includes("method: 'GET'")); assert(api.includes("'/api/runs'"));
+  assert(!/method:\s*['"](?:POST|PUT|PATCH|DELETE)|https?:\/\//.test(api));
   const main = readFileSync('src/main.tsx', 'utf8');
   assert(main.includes('SettingsApp')); assert(!main.includes('"./App"'));
   for (const p of files('src/settings')) assert(readFileSync(p, 'utf8').split('\n').length < 1000, p);

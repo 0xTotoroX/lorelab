@@ -12,6 +12,19 @@ const html = readFileSync('dist/lorelab-settings.html', 'utf8');
 const motionMedia = [], intersections = [], resizeObservers = [];
 let particleDraws = 0;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+let monitorComplete = false, monitorOnline = true, monitorEmpty = false;
+const firstRun = 'a'.repeat(24), secondRun = 'b'.repeat(24);
+function monitorFixture(id = firstRun) {
+  const complete = id === secondRun || monitorComplete;
+  const status = complete ? 'complete' : 'failed', statusLabel = complete ? '已完成' : '失败';
+  return { id, name: id === firstRun ? '采集任务 A' : '采集任务 B', recordId: id, kind: 'soota', status, statusLabel,
+    rawStatus: complete ? 'completed' : 'failed', updatedAt: '2026-11-04T00:00:00Z', itemCount: 1,
+    steps: [{ id: 'inputs', name: '展开来源', status: 'complete', statusLabel: '已完成', counts: [{ label: '已完成', count: 1 }], providers: [] },
+      { id: 'content', name: '采集原文', status, statusLabel, counts: [{ label: statusLabel, count: 1 }], providers: ['http'] }],
+    events: [{ id: 'inputs', step: 'inputs', message: '来源展开：已完成', detail: '', status: 'complete' },
+      { id: 'content', step: 'content', message: complete ? '原文采集完成' : '正文请求超时', detail: '项目：one\n执行器：http', status }],
+    eventCount: 2, recordPath: '/test-only/jobs/one.json', historyAvailable: false };
+}
 const options = {
   url: 'https://lorelab.example/?view=overview', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole,
   beforeParse(w) {
@@ -28,7 +41,15 @@ const options = {
     Object.defineProperty(w, 'devicePixelRatio', { configurable: true, value: 3 });
     w.HTMLElement.prototype.scrollTo = function (o) { this.scrollTop = o.top || 0; };
     w.HTMLElement.prototype.scrollIntoView = () => {}; // Base UI internal focus helper, no layout claim.
-    w.fetch = (...args) => { report.network.push(String(args[0])); throw new Error('禁止网络请求'); };
+    w.fetch = async (path, request) => {
+      report.network.push(`${request?.method} ${path}`);
+      assert.equal(request?.method, 'GET');
+      assert(['/api/runs', `/api/runs/${firstRun}`, `/api/runs/${secondRun}`].includes(path));
+      if (!monitorOnline) throw new Error('观测服务不可用');
+      const value = path === '/api/runs' ? { readOnly: true, unreadable: 0, runs: monitorEmpty ? [] : [monitorFixture(), monitorFixture(secondRun)] }
+        : monitorFixture(path.split('/').at(-1));
+      return { ok: true, headers: { get: () => 'application/json' }, json: async () => value };
+    };
     w.XMLHttpRequest.prototype.open = (...args) => { report.network.push(String(args[1])); throw new Error('禁止网络请求'); };
     w.PointerEvent = class extends w.MouseEvent { constructor(type, init = {}) { super(type, init); this.pointerId = init.pointerId || 1; this.pointerType = init.pointerType || 'mouse'; this.isPrimary = init.isPrimary ?? true; } };
     w.HTMLElement.prototype.hasPointerCapture = () => false;
@@ -216,45 +237,52 @@ try {
     assert.equal(fresh.window.document.documentElement.dataset.design,'flow'); fresh.window.close();
     assert.equal(report.errors.length,0,report.errors.join('\n'));
   });
-  await check('折叠侧栏仍可键盘导航，运行观测使用页内任务选择且无配置保存栏',async()=>{
+  await check('折叠导航与只读运行入口，不再包含模拟执行操作', async()=>{
     await click('收起侧栏');
     assert.equal(w.document.querySelector('.workbench-sidebar').dataset.collapsed,'true');
-    button('任务与诊断').focus(); await user.keyboard('{Enter}');
-    await tab('运行观测');
-    assert(doc.getByRole('combobox',{name:'选择任务'}));
-    assert(!w.document.querySelector('.save-bar'));
-    assert(!w.document.querySelector('.run-details'));
+    button('任务与诊断').focus(); await user.keyboard('{Enter}'); await tab('运行观测');
+    await wait(()=>assert(doc.getByRole('combobox',{name:'选择任务'})));
+    assert(doc.getByText('只读'));
+    for(const name of ['运行示例','暂停','继续','重试采集','审阅分析','重新运行']) assert(!doc.queryByRole('button',{name,exact:true}));
+    assert(!w.document.querySelector('.save-bar')); assert(!w.document.querySelector('.run-details'));
     await click('展开侧栏');
-    assert.equal(w.document.querySelector('.workbench-sidebar').dataset.collapsed,'false');
   });
-  await check('运行观测离页暂停并保留进度，手动查看日志不会被审阅等待点抢走',async()=>{
-    await click('运行示例'); await click('采集与费用');
-    await click('任务与诊断');
-    assert(button('继续')); assert(w.document.querySelector('.run-logs').textContent.includes('演示已暂停'));
-    const count=w.document.querySelectorAll('.run-logs li').length;
-    await delay(1700); assert.equal(w.document.querySelectorAll('.run-logs li').length,count);
-    await click('继续'); await click('查看事件：示例任务已就绪');
-    await wait(()=>assert(button('审阅分析')));
-    assert.equal(button('选择来源，已完成').getAttribute('aria-pressed'),'true');
-    assert(w.document.querySelector('.run-event-detail')); assert(!w.document.querySelector('.run-details'));
-    await click('跟随运行');
-    await wait(()=>assert.equal(button('分析与审阅，等待提交').getAttribute('aria-pressed'),'true'));
-    assert(!w.document.querySelector('.run-event-detail'));
+  await check('真实记录契约的节点、错误与筛选联动，详情可收起并回焦', async()=>{
+    await click('查看记录：正文请求超时');
+    assert.equal(button('采集原文，失败').getAttribute('aria-pressed'),'true');
+    assert(w.document.querySelector('.run-event-detail').textContent.includes('项目：one'));
+    await click('展开来源，已完成'); assert(!w.document.querySelector('.run-event-detail'));
+    assert(w.document.querySelector('.run-details'));
+    await click('收起节点详情'); assert.equal(w.document.activeElement,button('展开来源，已完成'));
+    await user.click(doc.getByRole('switch',{name:'仅看所选步骤'}));
+    assert.equal(w.document.querySelectorAll('.run-event').length,1);
+    await user.click(doc.getByRole('switch',{name:'仅看所选步骤'}));
   });
-  await check('显式审阅后流程完成、产物可预览，切换任务与重试保留已完成步骤',async()=>{
-    await click('审阅分析');
-    assert.equal(JSON.parse(w.document.querySelector('.run-file-preview').textContent).demo,true);
-    await click('提交并继续',dialog());
-    await wait(()=>assert(button('重新运行')));
-    assert.equal(w.document.querySelectorAll('.run-artifacts button').length,5);
-    await click('预览 sources.json');
-    assert.equal(JSON.parse(w.document.querySelector('.run-file-preview').textContent).sources.length,3);
-    await close();
-    await select('选择任务','一份待恢复的采集'); await click('重试采集');
-    await wait(()=>assert(button('审阅分析')));
-    assert.equal(w.document.querySelectorAll('.run-step.status-complete').length,2);
-    await select('选择任务','从收藏到知识笔记'); assert(button('重新运行'));
-    assert.equal(report.network.length,0); assert.equal(report.errors.length,0,report.errors.join('\n'));
+  await check('刷新同步脚本新状态，保留手动选中节点，任务选择可切换', async()=>{
+    monitorComplete=true; await click('刷新');
+    await wait(()=>assert(button('采集原文，已完成')));
+    assert.equal(button('展开来源，已完成').getAttribute('aria-pressed'),'true');
+    await select('选择任务','采集任务 B');
+    await wait(()=>assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B'));
+    await select('选择任务','采集任务 A');
+    await wait(()=>assert(button('采集原文，已完成')));
+  });
+  await check('断线明确显示旧记录，恢复后可显示真实空态', async()=>{
+    monitorOnline=false; await click('刷新');
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('当前保留上次读取的记录')));
+    assert(button('采集原文，已完成'));
+    monitorOnline=true; monitorEmpty=true; await click('刷新');
+    await wait(()=>assert(doc.getByText('还没有运行记录')));
+    assert(!w.document.querySelector('.run-pipeline')); assert(!doc.queryByRole('alert'));
+    monitorEmpty=false; await click('刷新'); await wait(()=>assert(button('采集原文，已完成')));
+  });
+  await check('离页停止轮询，返回保留选择，全部请求仅为本机 GET', async()=>{
+    await select('选择任务','采集任务 B'); await click('采集与费用');
+    const count=report.network.length; await delay(2100); assert.equal(report.network.length,count);
+    await click('任务与诊断'); await wait(()=>assert(doc.getByRole('combobox',{name:'选择任务'})));
+    assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B');
+    assert(report.network.every(path=>path.startsWith('GET /api/runs')));
+    assert.equal(report.errors.length,0,report.errors.join('\n'));
   });
   report.status='passed';
 } catch(error) { report.status='failed'; report.failure=error.message.slice(0,3500); console.error('FAIL',error.message.slice(0,3500)); process.exitCode=1; }
