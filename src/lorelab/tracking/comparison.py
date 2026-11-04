@@ -61,18 +61,27 @@ def _settings(store: TrackingStore, run: dict, row: dict):
     })
 
 
-def _reserved(store: TrackingStore, run: dict, row: dict) -> Decimal:
+def _budget(store: TrackingStore, run: dict, row: dict) -> dict:
     if not row.get("job_id"):
-        return Decimal(0)
+        return {"reserved_cost_usd": "0"}
     path = store.path(f"state/tracking/comparison-jobs/{run['id']}/{row['id']}/tasks/{row['job_id']}/budget.json")
-    value = Decimal(str(read_json(path)["reserved_cost_usd"])) if path.exists() else Decimal(0)
+    return read_json(path) if path.exists() else {"reserved_cost_usd": "0"}
+
+
+def _reserved(store: TrackingStore, run: dict, row: dict) -> Decimal:
+    value = Decimal(str(_budget(store, run, row)["reserved_cost_usd"]))
     require(value.is_finite() and value >= 0, "原任务费用记录无效，不能重置。")
     return value
 
 
+def _billing_blocks(store: TrackingStore, run: dict) -> list[dict]:
+    return [{"row_id": row["id"], "reason": budget["blocked_reason"]} for row in run["rows"]
+            if (budget := _budget(store, run, row)).get("blocked_reason")]
+
+
 def _spec(settings, run: dict, row: dict, allowance: float):
     return prepare_task(settings, row["url"], want="transcript", provider=row["provider"], fallback=None,
-                        transcript=TranscriptMode.CAPTIONS_ONLY, language=run["language"],
+                        transcript=TranscriptMode.CAPTIONS_ONLY,
                         max_cost=allowance, weir_max_credits=0, max_items=1, max_pages=1, workers=1,
                         subtitle_formats="txt,json", prefer_youtube=False, exclude_promotions=False,
                         exclude_ranges=[], output=settings.output_dir)
@@ -99,7 +108,8 @@ def _quality(store: TrackingStore, run: dict, row: dict) -> dict:
         require(key == identity.key(row["url"]), "内容包来源与选定样本不一致。")
         chars = sum(len(s.text.strip()) for s in transcript.segments)
         language = transcript.language
-        language_ok = bool(language and language.casefold().split("-")[0] == run["language"].casefold().split("-")[0])
+        language_ok = bool(language and language.casefold().removeprefix("ai-").split("-")[0]
+                           == run["language"].casefold().split("-")[0])
         duration = bundle.metadata.get("duration_seconds")
         intervals = sorted((s.start_ms / 1000, s.end_ms / 1000) for s in transcript.segments
                            if s.text.strip() and s.start_ms is not None and s.end_ms is not None)
@@ -147,6 +157,7 @@ def status(store: TrackingStore, run_id: str) -> dict:
             "actual_cost_usd": sum(r["actual_cost_usd"] for r in rows)
             if rows and all(r["actual_cost_usd"] is not None for r in rows) else None,
             "cheapest_usable_rows": cheapest, "account_association": association,
+            "billing_blocks": _billing_blocks(store, run),
             "selection_ready": bool(cheapest and association == "linked" and run["pair_reason"]),
             "scope": "仅比较本组样本的字幕服务费用；失败不等于免费可用，报价/预留不等于账单。未测试项不参与最低价结论。"}
 
@@ -184,6 +195,8 @@ def create(store: TrackingStore, urls: list[str], *, providers: list[str] | None
 
 
 def _attempt(store: TrackingStore, run: dict, row: dict):
+    require(row["provider"] in FREE or not _billing_blocks(store, run),
+            "整批费用待核对；已有子任务费用冻结，未发送新的收费请求。")
     settings = _settings(store, run, row)
     total = sum((_reserved(store, run, r) for r in run["rows"]), Decimal(0))
     allowance = Decimal(str(run["max_cost"])) - total + _reserved(store, run, row)

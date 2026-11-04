@@ -160,6 +160,37 @@ def test_tail_only_captions_cannot_win_cost_comparison(local, monkeypatch):
     assert result["rows"][0]["quality"]["timeline_coverage_ratio"] == .1
 
 
+def test_bilibili_auto_track_language_is_chinese_and_other_language_cannot_win(local, monkeypatch):
+    install_fake_captions(monkeypatch)
+    monkeypatch.setattr(YtDlpProvider, "get_captions", lambda self, item: CaptionAcquisition(
+        status="ready", source="auto", language="ai-zh" if item.source.platform == "bilibili" else "en",
+        payload=CaptionPayload(format="json3", body={"events": [
+            {"tStartMs": 0, "dDurationMs": 10000, "segs": [{"utf8": "完整字幕"}]}]})))
+    result = comparison.create(local, [YOUTUBE_VIDEO, BILI_VIDEO], providers=["yt-dlp"], execute_now=True)
+    assert result["cheapest_usable_rows"] == ["2"]
+    assert result["rows"][1]["quality"]["language"] == "ai-zh"
+
+
+def test_billing_discrepancy_stops_other_paid_samples_and_resume(local, monkeypatch):
+    comparison.load_settings().treg.enabled = True
+    monkeypatch.setattr(comparison, "preview", lambda *args, **kwargs: {"quoted_steps_usd": .1})
+    calls = []
+
+    def execute(settings, spec, *, job):
+        calls.append(job.id)
+        budget = TaskBudget(task_folder(settings, job.id), spec.max_cost)
+        budget.reserve(RequestRecord(endpoint="test:bill", billed=True, estimated_cost_usd=.1))
+        budget.block("treg_actual_cost_exceeds_quote")
+        return CommandResult(ok=False, status="partial", code="billing", exit_code=2, message="test", data={})
+
+    monkeypatch.setattr(comparison, "execute", execute)
+    result = comparison.create(local, [YOUTUBE_VIDEO, BILI_VIDEO], providers=["treg"], max_cost=.2, execute_now=True)
+    assert len(calls) == 1 and result["rows"][1]["job_id"] is None
+    assert result["billing_blocks"] == [{"row_id": "1", "reason": "treg_actual_cost_exceeds_quote"}]
+    result = comparison.resume(local, result["id"], max_cost=1)
+    assert len(calls) == 1 and result["rows"][1]["job_id"] is None
+
+
 def test_comparison_rejects_catalog_and_wrong_identity_samples(local, monkeypatch):
     with pytest.raises(WorkflowError):
         comparison.create(local, [CHANNEL, BILI_VIDEO])
