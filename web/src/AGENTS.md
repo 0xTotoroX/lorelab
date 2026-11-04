@@ -8,6 +8,6 @@
 - `vite-env.d.ts`：Vite 类型声明。
 - `theme.css`：共享控件基础样式；当前主题由 settings/obsidian-tokens.css 提供。
 - `components/ui/index.tsx`：Base UI 本地控件与弹层回焦。
-- `settings/`：真实只读运行观测、配置与诊断示例、流光与语义样式，见该目录地图。
+- `settings/`：真实只读运行观测、本机配置、文件用途、个人规则与语义样式，见该目录地图。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

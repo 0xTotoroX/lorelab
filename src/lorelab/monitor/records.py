@@ -239,7 +239,18 @@ def knowledge_detail(record: dict) -> tuple[list[dict], list[dict]]:
 class RecordStore:
     def __init__(self, soota_data: Path | None = None, knowledge_roots: list[Path] | None = None):
         self.soota_jobs = (soota_data or default_dirs()[2]).expanduser().resolve() / "jobs"
-        self.knowledge_roots = [path.expanduser().resolve() for path in (knowledge_roots or [default_root()])]
+        self._knowledge_roots = knowledge_roots
+
+    @property
+    def knowledge_roots(self):
+        if self._knowledge_roots is not None:
+            roots = self._knowledge_roots
+        else:
+            # 每次重新解析，GUI 更换个人目录后，新任务立即可见；历史默认根仍可读取。
+            current = default_root()
+            roots = [current, default_root("studies"), current.parent / "collections",
+                     current.parent / "library-evolution", Path.home() / ".local/state/lorelab/jobs"]
+        return list(dict.fromkeys(path.expanduser().resolve() for path in roots))
 
     def _files(self):
         for path in self.soota_jobs.glob("*.json"):

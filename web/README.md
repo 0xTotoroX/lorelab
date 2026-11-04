@@ -1,55 +1,46 @@
-# LoreLab 配置台
+# LoreLab 配置与运行管理
 
-后台配置与运行管理 GUI。这里是唯一界面实现；配置分组、运行观测与组件诊断共用灰紫深浅主题、控件和可折叠侧栏。
+唯一 GUI 开发主源，沿用灰紫深浅主题与可折叠导航。配置读取和保存已经连接本机文件，运行记录只读。
 
-**运行观测读取真实记录，操作范围只读。** 任务、步骤、错误和警告来自本机脚本保存的状态文件，每两秒刷新。页面不能运行、重试或提交任务。配置保存、连接测试、目录检查和组件诊断仍明确使用内存示例，尚未接入真实配置。
+- **文件与规则**：默认首页。用可切换的流程分工说明区分用户、Agent 与 LoreLab；展示程序、个人工作目录、实际文章目的地和可选操作手册。展开后查看子目录、配置文件与实际状态位置；可打开所在文件夹、复制路径、检查设置、编辑个人规则和调整后续任务的默认去向。
+- **连接与服务**：展示四个 CLI 的实际入口可用性与职责；配置 TikHub、Monid、Treg、Weir、OpenCLI 和 OpenCLI MCP。入口可用不等于账号已登录。凭据、账号登录与浏览器会话仍由对应 CLI 管理。
+- **采集与费用**：真实来源策略、费用确认、音频、转写与更新设置。每次任务的输入、目标、最高费用和付费许可仍在发起任务时指定，没有虚构的全局预算或并发开关。
+- **运行记录**：实际任务、步骤、错误、警告和已登记产物，每两秒刷新；保留紧凑流程图与日志联动，不提供运行、重试或删除任务的操作。
 
-## 运行
+保存会保留其他配置字段；TOML 使用 TOML Kit 保留注释与格式。保存前校验，外部修改冲突时保留草稿并要求重新读取。更换目录不搬文件、不迁移旧任务；新个人目录不继承旧目录的清理许可。具体设置契约见 [GUI 设置](../docs/settings.md)，任务观察边界见 [运行观测](../docs/monitor.md)。
 
-使用符合 `package.json` engines 的 Node.js 和 npm；本机验证使用 Node.js 26。依赖由 `package-lock.json` 固定。
+## 启动
+
+使用 `package.json` 所支持的 Node.js 和 npm。本机验证为 Node.js 26，依赖由自己的 npm lockfile 固定。
 
 ```sh
 cd web
 npm ci
-npm run dev
-```
-
-开发服务监听 `127.0.0.1:43175`，把 `/api/runs` 同源代理到 `127.0.0.1:43177`。另一个终端从仓库根启动只读服务：
-
-```sh
-uv run --frozen python -m lorelab.cli monitor
-```
-
-打开 <http://127.0.0.1:43175/?page=diagnostics&view=runs>。无需 API key 或账号。只读数据范围、旧任务与显式状态目录见 [观测契约](../docs/monitor.md)。
-
-默认进入服务配置。`?view=overview` 打开连接概览；`?page=capture`、`?page=storage`、`?page=diagnostics` 分别直达其他分类。`?page=diagnostics&view=runs` 打开运行观测，也可在“任务与诊断”中切换到该视图。
-
-侧栏只保留四个功能入口，可折叠为图标列；主题切换位于底部，手机使用页面选择器。运行任务在正文内选择，步骤与执行记录联动，详情点击后原地展开。离开观测视图或进入后台仅停止读取，真实任务继续由原脚本管理。独立 [运行预览](demos/workbench/README.md) 直接引用同一份正式组件。
-
-## 构建与验证
-
-```sh
-npm test
-```
-
-该命令依次运行 TypeScript / Vite 构建、静态边界和对比度检查、生产 bundle 的交互检查。检查覆盖配置保护、诊断、导航，以及观测的更新、断线、空态和离页取消。观测请求使用测试夹具；JSDOM 不验证像素布局。后端从仓库根执行 `uv run --frozen python -m pytest tests/monitor -q`。
-
-```sh
 npm run build
 cd ..
+uv sync --frozen
 uv run --frozen python -m lorelab.cli monitor --web-root web/dist
 ```
 
-以上从 `web/` 开始执行，返回仓库根后提供构建后的界面与只读 API。
+打开 <http://127.0.0.1:43177/?page=storage>。无需网页账户；服务仅监听本机。`?page=services`、`?page=capture`、`?page=diagnostics&view=runs` 可直达其他页面。
 
-- `dist/index.html` 与 `dist/assets/`：可由静态服务器提供的构建产物。
-- `dist/lorelab-settings.html`：内嵌 CSS / JS 的单文件版本；直接从文件打开只能体验配置示例，运行观测需要同源本机服务。
-- `output/`：本地验证报告；与依赖、构建产物一起忽略，不提交。
+开发时在 `web/` 另运行 `npm run dev`，使用 <http://127.0.0.1:43175/>；全部 `/api` 请求同源代理到43177。更换后端端口时同步调整 Vite 代理。
 
-修改布局或控件后，使用真实浏览器检查桌面、手机尺寸、深浅主题、键盘顺序和未保存弹层。视口模拟不能替代真实 iPhone / Safari 验收。
+`dist/index.html` 与 `dist/assets/` 是常规构建产物；`dist/lorelab-settings.html` 是内嵌资源的同一界面。直接从文件打开时显示未连接，不填充示例数据。GUI 不加入 CLI / Skill 安装包，Node 不成为安装依赖。独立运行预览直接引用同一套正式组件。
+
+## 验证
+
+```sh
+cd web
+npm test
+cd ..
+uv run --frozen python -m pytest tests/test_settings.py tests/monitor -q
+```
+
+前端检查包含构建、同源接口边界、主题对比度，以及生产 bundle 的加载、真实接口保存契约、冲突、草稿保护、断线和运行联动。JSDOM 使用配置和任务夹具，不接触真实文件，也不验证像素布局。后端测试用临时文件验证配置回读、保全、回滚、环境变量覆盖、路径隔离、HTTP会话及同源限制。
+
+视觉修改需另用实际浏览器检查桌面和窄屏、深浅主题、长路径、键盘和未保存弹层。尺寸模拟不等同于真实 iPhone / Safari 验收。`output/`、依赖和构建产物均忽略。
 
 ## 实现
 
-React 18、TypeScript、Vite、Base UI 和 Lucide。配置示例由 `src/settings/use-settings.ts` 管理，运行观测由 `runs/use-runs.ts` 轮询，`runs/api.ts` 是唯一网络入口。Python `src/lorelab/monitor/` 只投影既有记录，不重跑工作流。所有入口加载同一份 `src/settings/styles.css`。
-
-设计约束与变量来源见 [DESIGN.md](DESIGN.md)，模块职责见 [AGENTS.md](AGENTS.md)。GUI 不加入当前 Python / CLI / Skill 安装包；前端开发不要求更改既有安装或组件锁。
+React 18、TypeScript、Vite、Base UI 与 Lucide。`settings/api.ts` 是配置唯一网络入口，`use-settings.ts` 管理服务器快照与草稿；`runs/api.ts` 保持只读。Python `settings.py` 适配现有配置契约，`settings_fields.py` 提供白名单字段和显示信息，`monitor/` 继续只读投影任务记录。设计见 [DESIGN.md](DESIGN.md)，目录职责见 [AGENTS.md](AGENTS.md)。

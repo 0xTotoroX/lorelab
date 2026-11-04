@@ -11,6 +11,6 @@
 - `use-runs.ts`：每两秒刷新；切页、后台和切换任务取消旧请求，断线标明缓存结果。
 - `run-monitor.css`：流程与日志的专用布局，使用正式语义变量，不重定义主题或全局控件。
 
-配置与组件诊断示例状态继续由 `../use-settings.ts` 管理。本模块不提供运行、重试、提交、产物读取或任意 URL 接口；适配契约见 `docs/monitor.md`。
+真实配置快照与草稿由 `../use-settings.ts` 管理，配置接口在 `../api.ts`。本模块不提供运行、重试、提交、产物读取或任意 URL 接口；适配契约见 `docs/monitor.md`。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

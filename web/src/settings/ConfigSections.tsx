@@ -1,39 +1,100 @@
 /**
- * [INPUT]: 共享配置、校验错误与更新方法。
- * [OUTPUT]: 采集费用、存储导出表单。
- * [POS]: 同一份字段随布局切换重排，不产生独立草稿。
+ * [INPUT]: 真实设置、来源文件、个人目录与运行组件。
+ * [OUTPUT]: 文件用途、职责说明、个人规则及对应真实字段的设置表单。
+ * [POS]: 沿用统一分组和控件；不增加第二套默认值或工作流。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, FolderCheck, RotateCcw } from 'lucide-react';
-import { Button, Input, Segments, SelectField, SwitchField } from '../components/ui';
-import { defaultPriority, validPath, type Config } from './model';
+import { ArrowRight, Check, ChevronDown, Copy, FolderOpen } from 'lucide-react';
+import { Button, Input, SelectField, SwitchField } from '../components/ui';
+import type { Location, SettingField } from './api';
+import type { Category } from './model';
 import type { SettingsStore } from './use-settings';
-export function FormGroup({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) { const id = useId().replace(/:/g, ''); return <section data-od-id={`settings-group-${id}`} className={`form-group ${className}`}><div className="section-heading"><h2 data-od-id={`group-heading-${id}`}>{title}</h2>{note && <span>{note}</span>}</div><div className="group-content">{children}</div></section>; }
-export function FormRow({ label, description, children, error }: { label: string; description?: string; children: ReactNode; error?: string }) { const id = useId().replace(/:/g, ''); return <div data-od-id={`setting-row-${id}`} className={`form-row ${error ? 'has-error' : ''}`}><div className="form-label"><strong>{label}</strong>{description && <p>{description}</p>}</div><div className="form-control">{children}{error && <p role="alert" className="field-error">{error}</p>}</div></div>; }
-export function Capture({ store }: { store: SettingsStore }) {
-  const c = store.draft.capture;
-  const update = (patch: Partial<Config['capture']>) => store.update(next => Object.assign(next.capture, patch));
-  const reorder = (index: number, change: number) => { const priority = [...c.priority]; [priority[index], priority[index + change]] = [priority[index + change], priority[index]]; update({ priority }); };
-  return <div className="configuration-groups" data-od-id="capture-config">
-    <FormGroup title="获取方式与费用" note="示例预算，非实际扣费">
-      <FormRow label="默认获取内容"><span className="fixed-value">仅原文</span></FormRow>
-      <FormRow label="允许付费"><SwitchField label="允许付费" checked={c.paid} onChange={paid => update({ paid })} /></FormRow>
-      <FormRow label="单任务预算" description="示例约束：0–10 USD" error={store.errors['capture.budget']}><div className="budget-input"><Input aria-label="单任务预算 USD" type="number" min="0" max="10" step="0.1" disabled={!c.paid} value={c.budget} onChange={e => update({ budget: e.target.value })} aria-invalid={!!store.errors['capture.budget']} /><span>USD</span></div>{!c.paid && <p className="control-help">免费模式下无需预算，开启允许付费后可编辑。</p>}</FormRow>
-      <FormRow label="费用确认方式"><SelectField label="费用确认方式" value={c.payment === 'ask' ? '逐次确认（ask）' : '预算内自动（auto）'} options={['逐次确认（ask）', '预算内自动（auto）']} onChange={v => update({ payment: v.includes('ask') ? 'ask' : 'auto' })} /></FormRow>
-    </FormGroup>
-    <FormGroup title="来源优先级" note="关闭的来源不会参与任务选择" className="priority-group">
-      <Segments label="来源优先级模式" value={c.routing} onChange={routing => update({ routing: routing as 'cost' | 'manual' })} items={[{ value: 'cost', label: '费用优先（cost）' }, { value: 'manual', label: '手动顺序（manual）' }]} />
-      {c.routing === 'cost' ? <div className="routing-explanation"><p>免费来源优先；付费来源遵循预算与确认方式。</p></div> : <><ol className="priority-list">{c.priority.map((id, i) => <li key={id} data-od-id={`priority-${id.toLowerCase()}`}><span className="order-number">{i + 1}</span><strong>{id}</strong><span className="priority-enabled">{store.draft.services[id].enabled ? '已启用' : '已关闭'}</span><div className="order-buttons"><Button variant="ghost" className="icon-button" aria-label={`上移 ${id}`} title={i === 0 ? '已经是第一项' : '上移一位'} disabled={i === 0} onClick={() => reorder(i, -1)}><ArrowUp size={15} /></Button><Button variant="ghost" className="icon-button" aria-label={`下移 ${id}`} title={i === c.priority.length - 1 ? '已经是最后一项' : '下移一位'} disabled={i === c.priority.length - 1} onClick={() => reorder(i, 1)}><ArrowDown size={15} /></Button></div></li>)}</ol><Button variant="ghost" onClick={() => update({ priority: [...defaultPriority] })}><RotateCcw size={14} />恢复默认顺序</Button></>}
-    </FormGroup>
-    <FormGroup title="音频与本地转写"><FormRow label="默认音频来源"><span className="fixed-value">yt-dlp</span></FormRow><FormRow label="转写引擎"><SelectField label="转写引擎" value={c.engine} options={['auto', 'Whisper']} onChange={engine => update({ engine: engine as 'auto' | 'Whisper' })} /></FormRow><FormRow label="模型与设备"><span className="fixed-value">base · CPU</span></FormRow></FormGroup>
-    <FormGroup title="本次任务参数" note="仅用于此次任务"><FormRow label="并发任务数" description="示例范围：1–5" error={store.errors['task.concurrency']}><Input aria-label="本次任务并发" className="short-input" type="number" min="1" max="5" value={store.draft.task.concurrency} onChange={e => store.update(next => { next.task.concurrency = e.target.value; })} aria-invalid={!!store.errors['task.concurrency']} /></FormRow></FormGroup>
+export function FormGroup({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) {
+  const id = useId();
+  return <section className={`form-group ${className}`} aria-labelledby={id}><div className="section-heading"><h2 id={id}>{title}</h2>{note && <span>{note}</span>}</div><div className="group-content">{children}</div></section>;
+}
+const optionLabels: Record<string, string> = {
+  ask: '每次确认', auto: '自动选择', desktop: '幕布桌面登录', password: '幕布账号登录',
+  article: '文章交付并核验', outline: '文章与学习大纲均交付并核验',
+};
+function labelFor(field: SettingField, option: string) {
+  if (field.key === 'soota.payment.mode' && option === 'auto') return '在任务预算内自动确认';
+  return optionLabels[option] || option;
+}
+function Setting({ field, store }: { field: SettingField; store: SettingsStore }) {
+  const value = store.draft[field.key];
+  const id = useId();
+  const disabled = !!field.locked || store.busy;
+  const update = (next: string | boolean | string[]) => store.update(field.key, next);
+  return <div className={'real-setting form-row' + (field.kind === 'multiline' || field.kind === 'json' ? ' full-setting' : '')}>
+    <div className="form-label"><label htmlFor={id}><strong>{field.label}</strong></label>{field.note && <p>{field.note}</p>}</div>
+    <div className="form-control">
+      {field.kind === 'boolean' ? <SwitchField label={field.label} checked={Boolean(value)} disabled={disabled} onChange={update} />
+        : field.kind === 'select' ? <SelectField label={field.label} value={labelFor(field, String(value))} disabled={disabled}
+          options={field.options.map(option => labelFor(field, option))} onChange={v => update(field.options.find(option => labelFor(field, option) === v)!)} />
+        : field.kind === 'list' ? <div className="provider-options">{field.options.map(option => <label key={option}><input type="checkbox" disabled={disabled}
+          checked={(value as string[]).includes(option)} onChange={e => update(e.target.checked ? [...value as string[], option] : (value as string[]).filter(v => v !== option))} />{option}</label>)}</div>
+        : ['multiline', 'json'].includes(field.kind) ? <textarea id={id} aria-label={field.label} className="settings-textarea" spellCheck={false} rows={field.kind === 'json' ? 6 : 12}
+          disabled={disabled} value={String(value)} onChange={e => update(e.target.value)} />
+        : <Input id={id} aria-label={field.label} className={field.kind === 'path' ? 'path-input' : ''} disabled={disabled} value={String(value ?? '')}
+          type={field.kind === 'number' ? 'number' : 'text'} step={field.kind === 'number' ? 'any' : undefined} onChange={e => update(e.target.value)} />}
+      {field.locked && <p className="control-help">{field.locked}</p>}
+    </div>
   </div>;
 }
-export function Storage({ store }: { store: SettingsStore }) {
-  const [checks, setChecks] = useState<Record<string, string>>({});
-  const s = store.draft.storage;
-  const update = (key: keyof Config['storage'], value: string | boolean) => { store.update(next => Object.assign(next.storage, { [key]: value })); setChecks(old => ({ ...old, [key]: '' })); };
-  const pathRow = (key: 'output' | 'cache' | 'vault', label: string) => <FormRow label={label} error={store.errors[`storage.${key}`]}><div className="path-control"><Input aria-label={label} value={s[key]} onChange={e => update(key, e.target.value)} aria-invalid={!!store.errors[`storage.${key}`]} /><Button className="icon-button" variant="ghost" aria-label={`检查目录 ${label}`} title="模拟检查目录" onClick={() => { const ok = validPath(s[key]); const message = ok ? '模拟目录检查通过，未访问文件系统。' : '路径无效：需以 / 开头且不包含 .. 或特殊字符。'; setChecks(old => ({ ...old, [key]: message })); store.log(ok ? '信息' : '错误', '存储', `${label}：${ok ? '示例检查通过' : '路径校验失败'}`, message); }}><FolderCheck size={17} /></Button></div>{checks[key] && <p className={`control-help ${checks[key].startsWith('路径无效') ? 'field-error' : ''}`} role="status">{checks[key]}</p>}</FormRow>;
-  return <div className="configuration-groups" data-od-id="storage-config"><FormGroup title="内容与缓存" note="示例路径">{pathRow('output', '内容输出目录')}{pathRow('cache', '缓存目录')}</FormGroup><FormGroup title="Obsidian 导出">{pathRow('vault', 'Obsidian 知识库')}<FormRow label="知识库子目录" error={store.errors['storage.subdir']}><Input aria-label="知识库子目录" value={s.subdir} onChange={e => update('subdir', e.target.value)} /></FormRow></FormGroup><FormGroup title="幕布目标"><FormRow label="目标文档" error={store.errors['storage.mubuDoc']}><Input aria-label="幕布目标文档" value={s.mubuDoc} onChange={e => update('mubuDoc', e.target.value)} /></FormRow><FormRow label="父级节点"><Input aria-label="幕布父级节点" value={s.mubuParent} onChange={e => update('mubuParent', e.target.value)} /></FormRow></FormGroup><FormGroup title="文件保护"><FormRow label="保留源文件"><SwitchField label="保留源文件" checked={s.keepSource} onChange={v => update('keepSource', v)} /></FormRow><FormRow label="同名内容冲突"><SelectField label="同名内容冲突" value={s.conflict === 'stop' ? '停止并提示' : '另存新文件'} options={['停止并提示', '另存新文件']} onChange={v => update('conflict', v === '停止并提示' ? 'stop' : 'rename')} /></FormRow></FormGroup></div>;
+function Group({ title, fields, store, collapsible = false }: { title: string; fields: SettingField[]; store: SettingsStore; collapsible?: boolean }) {
+  const body = <>{fields.map(field => <Setting key={field.key} field={field} store={store} />)}
+    <details className="config-source"><summary>配置保存到哪里</summary>{[...new Set(fields.map(f => f.source).filter(Boolean))].map(path => <code key={path}>{path}</code>)}</details></>;
+  return <FormGroup title={title}>{collapsible ? <details className="settings-disclosure"><summary>查看与调整<ChevronDown size={16} /></summary>{body}</details> : body}</FormGroup>;
+}
+function PathRow({ location, store }: { location: Location; store: SettingsStore }) {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
+  return <div className="location-row"><div><h3>{location.label}</h3><p>{location.purpose}</p><code>{location.path}</code>
+    {!location.exists && <p className="control-help">尚未创建；这里只显示配置的位置。</p>}{error && <p role="alert">{error}</p>}</div>
+    <div className="location-actions"><Button variant="ghost" className="icon-button" aria-label={`复制${location.label}路径`} title="复制路径"
+      onClick={async () => { try { await navigator.clipboard.writeText(location.path); setCopied(true); } catch { setError('复制失败，可选中上面的路径复制。'); } }}>
+      {copied ? <Check size={16} /> : <Copy size={16} />}</Button>
+      <Button variant="outline" disabled={!location.exists} onClick={() => void store.open(location.key)} aria-label={`打开${location.label}`}><FolderOpen size={16} />打开</Button></div>
+  </div>;
+}
+const steps = [
+  { title: '你定任务', detail: '你指定从哪些材料开始，以及要得到文章、GitHub 项目还是学习大纲。任务并不强制走完所有分支。' },
+  { title: 'Agent 提取与分类', detail: 'Agent 读取 LoreLab 的通用方法、你的个人规则和目标知识库，理解原文、判断分类并合并已有知识。分类不是 CLI 自行推断的。' },
+  { title: 'LoreLab 核验与交付', detail: 'LoreLab 保存步骤、校验结果、核对交付并记录完成情况。中断后从任务记录继续；需要删除原帖时，还要针对具体任务明确授权。' },
+];
+function Explanation() {
+  const [step, setStep] = useState(0);
+  return <div className="workflow-explanation"><div className="explanation-steps" role="group" aria-label="流程分工">{steps.map((item, i) => <div key={item.title}>
+    {i > 0 && <ArrowRight size={16} aria-hidden="true" />}<Button variant="ghost" aria-pressed={step === i} onClick={() => setStep(i)}>{item.title}</Button>
+  </div>)}</div><p className="explanation-detail" aria-live="polite">{steps[step].detail}</p>
+    <details><summary>以提取 GitHub 项目为例</summary><p>选定 Cubox 收藏 → Agent 全文审阅并提取项目 → LoreLab 检查仓库身份与已有收藏 → 保存项目并回读核验 → 你明确授权后，才清理已完成的原帖。资料不全的原帖保留。</p></details>
+  </div>;
+}
+export function ConfigPage({ page, store }: { page: Category; store: SettingsStore }) {
+  if (!store.data) return null;
+  const fields = store.data.fields.filter(field => field.page === page);
+  const groups = [...new Set(fields.map(field => field.group))];
+  const primary = store.data.locations.filter(row => ['source', 'workspace', 'destination', 'runbook'].includes(row.key));
+  return <div className="configuration-groups real-config" data-od-id={`${page}-config`}>
+    {page === 'storage' && <>
+      <FormGroup title="流程由谁决定"><Explanation /></FormGroup>
+      <FormGroup title="文件放在哪里" note="这是当前生效的位置">
+        {primary.map(location => <PathRow key={location.key} location={location} store={store} />)}
+        {!store.data.workspaceReady && <p className="settings-empty">尚未选择个人工作目录。先用 <code>lorelab workspace init PATH --activate</code> 初始化普通文件夹，再重新读取。</p>}
+        <details className="location-details"><summary>展开子目录与配置文件</summary>{store.data.locations.filter(row => !primary.includes(row)).map(location => <PathRow key={location.key} location={location} store={store} />)}</details>
+      </FormGroup>
+    </>}
+    {page === 'services' && <FormGroup title="组件分工" note="检测本机入口，不代表账号已登录">
+      <div className="component-list">{store.data.tools.map(tool => <div key={tool.name}><strong>{tool.name}</strong><span>{tool.purpose}</span><span className={tool.available ? 'component-available' : 'text-error'}>{tool.available ? '入口可用' : '未找到入口'}</span></div>)}</div>
+      <details className="account-help"><summary>Cubox、幕布与服务账号如何管理</summary><p>Cubox 收藏与幕布文档通过各自 CLI 操作；账号登录、密钥和浏览器会话仍由对应组件管理。本页不读取或显示密钥，也不自动发起网络测试。</p>
+        <p>目标文档在“文件与规则”设置。TikHub、Monid、Treg、Weir 等采集服务的参数在下面调整。</p>
+        <code>lorelab tool cubox -- auth status</code><code>lorelab tool mubu -- --agent auth-status</code><code>lorelab tool soota -- providers show --json</code>
+      </details>
+    </FormGroup>}
+    {page === 'capture' && <p className="settings-intro">这些是后续采集任务的默认设置。每次任务的来源、目标、最高费用与是否付费，在发起任务时指定。</p>}
+    {groups.map(group => <Group key={group} title={group} fields={fields.filter(field => field.group === group)} store={store}
+      collapsible={page === 'services' || (page === 'storage' && group !== '原帖保护') || ['更新检查', '音频与转写'].includes(group)} />)}
+  </div>;
 }

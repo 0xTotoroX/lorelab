@@ -1,0 +1,68 @@
+/* 本机设置沿用灰紫主题和分组布局；路径与低频参数按需展开。 */
+.settings-heading-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.settings-heading-actions .simulation-label { margin-left: 0; }
+.real-config { padding-bottom: 24px; }
+.real-config .group-content, .real-setting .form-control { min-width: 0; }
+.real-setting { align-items: start; }
+.real-setting .form-label label { cursor: default; }
+.real-setting.full-setting { display: block; }
+.full-setting .form-label { margin-bottom: 16px; }
+.settings-textarea { width: 100%; resize: vertical; min-height: 144px; border: 1px solid var(--border); border-radius: 8px; background: var(--background-secondary); color: var(--fg); font: inherit; line-height: 1.7; padding: 12px; }
+.settings-textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-textarea:disabled { cursor: not-allowed; opacity: .7; }
+.real-config code, .path-input { font-family: var(--font-mono); overflow-wrap: anywhere; word-break: break-word; }
+.real-config code { display: block; font-size: 14px; line-height: 1.6; color: var(--fg); }
+.real-config summary { min-height: 44px; cursor: pointer; align-content: center; color: var(--fg); font-size: 14px; }
+.real-config summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.settings-disclosure > summary { display: flex; gap: 12px; width: fit-content; }
+.settings-disclosure > summary svg { transition: transform .18s ease-out; }
+.settings-disclosure[open] > summary svg { transform: rotate(180deg); }
+.settings-disclosure > .form-row { margin-top: 24px; }
+.config-source { margin-top: 16px; }
+.config-source > summary, .location-details > summary { color: var(--muted); }
+.config-source code + code, .account-help code + code { margin-top: 8px; }
+.location-row { display: flex; align-items: start; justify-content: space-between; gap: 20px; padding: 0 0 24px; }
+.location-row > div:first-child { min-width: 0; }
+.location-row h3 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.location-row p { font-size: 14px; color: var(--muted); margin: 0 0 8px; line-height: 1.6; }
+.location-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 4px; }
+.location-details[open] { margin-top: 8px; }
+.location-details[open] > summary { margin-bottom: 20px; }
+.explanation-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.explanation-steps > div { display: flex; align-items: center; gap: 4px; }
+.explanation-steps button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
+.explanation-detail, .workflow-explanation details p, .account-help p, .settings-intro, .settings-empty { margin: 12px 0; color: var(--muted); font-size: 14px; line-height: 1.8; max-width: 72ch; }
+.explanation-detail { min-height: 76px; }
+.workflow-explanation details { margin-top: 4px; }
+.component-list { display: grid; gap: 20px; }
+.component-list > div { display: grid; grid-template-columns: 110px 1fr auto; align-items: start; gap: 16px; font-size: 14px; line-height: 1.6; }
+.component-available { color: var(--muted); }
+.account-help { margin-top: 24px; }
+.provider-options { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.provider-options label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+.provider-options input { accent-color: var(--accent); width: 16px; height: 16px; }
+.settings-feedback { padding: 16px; margin-bottom: 24px; background: var(--surface); border-radius: 8px; line-height: 1.7; }
+.settings-feedback p { margin: 8px 0 0; }
+.error-feedback { color: var(--danger); }
+.change-row span { white-space: pre-wrap; max-height: 220px; overflow: auto; }
+@media (max-width: 1100px) {
+  .real-config .form-group { grid-template-columns: 140px minmax(0, 1fr); gap: 24px; }
+  .real-setting.form-row { grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr); }
+}
+@media (max-width: 760px) {
+  .page-heading { flex-wrap: wrap; row-gap: 12px; }
+  .settings-heading-actions { margin-left: 0; width: 100%; justify-content: space-between; }
+  .real-config .form-group, .real-setting.form-row { display: block; }
+  .real-setting .form-label { margin-bottom: 12px; }
+  .location-row { flex-direction: column; gap: 8px; }
+  .location-actions { align-self: flex-end; }
+  .explanation-detail { min-height: 0; }
+  .explanation-steps { display: grid; gap: 8px; }
+  .explanation-steps > div { flex-direction: column; align-items: start; gap: 0; }
+  .explanation-steps > div > svg { transform: rotate(90deg); margin-left: 16px; }
+  .component-list > div { grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .component-list > div > span:first-of-type { grid-column: 1 / -1; grid-row: 2; }
+  .save-bar { gap: 12px; }
+  .save-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .settings-disclosure > summary svg { transition: none; } }

@@ -1,88 +1,79 @@
 /**
- * [INPUT]: 配置模型与 React 状态。
- * [OUTPUT]: 四个风格共享的草稿、连接测试、任务和日志。
- * [POS]: 纯会话控制器，无网络、文件或 storage 调用。
+ * [INPUT]: 本机配置快照和用户草稿。
+ * [OUTPUT]: 真实加载、校验、保存、外部修改冲突和未保存保护。
+ * [POS]: 设置唯一状态源；失败保留草稿，不用示例兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useRef, useState } from 'react';
-import { clone, getChanges, initialConfig, initialJobs, serviceDefinitions, validateConfig, validateService, type Config, type Connection, type Errors, type Job, type Level, type Log, type ServiceId } from './model';
+import { checkSettings, openLocation, readSettings, saveSettings, type SettingField, type Snapshot, type Value } from './api';
+export type DraftValue = string | boolean | string[];
+const inputValue = (field: SettingField): DraftValue => field.kind === 'json' ? JSON.stringify(field.value, null, 2)
+  : field.kind === 'boolean' ? Boolean(field.value) : field.kind === 'list' ? field.value as string[] : String(field.value ?? '');
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export function useSettings() {
-  const [saved, setSaved] = useState<Config>(() => clone(initialConfig));
-  const [draft, setDraft] = useState<Config>(() => clone(initialConfig));
-  const [errors, setErrors] = useState<Errors>({});
-  const [saveMessage, setSaveMessage] = useState('');
-  const [connections, setConnections] = useState<Record<ServiceId, Connection>>(() => Object.fromEntries(serviceDefinitions.map(d => [d.id, { state: d.id === 'Treg' ? '待重试' : d.credential && !initialConfig.services[d.id].credential ? '未配置' : '就绪', message: d.id === 'Treg' ? '上次示例请求超时，可重新测试。' : d.credential && !initialConfig.services[d.id].credential ? '缺少示例凭据' : '示例连接测试通过' }])) as Record<ServiceId, Connection>);
-  const [jobs, setJobs] = useState<Job[]>(() => clone(initialJobs));
-  const [logs, setLogs] = useState<Log[]>([
-    { id: 1, time: '10:24:06', level: '信息', component: 'yt-dlp', message: '示例执行环境检查通过', detail: '只读演示检查；没有运行本机命令。' },
-    { id: 2, time: '10:24:08', level: '错误', component: 'Treg', message: '响应超时，任务 TASK-102 等待重试', detail: '原因：示例响应未在 60 秒内返回。恢复：检查服务连接，必要时调整超时，然后重试任务。' },
-    { id: 3, time: '10:24:10', level: '警告', component: 'Monid', message: '缺少示例凭据，尚不能测试连接', detail: '恢复：在 Monid 配置面板点击“填入示例配置”，然后测试。启用开关不会自动验证连接。' },
-  ]);
-  const [diagnosing, setDiagnosing] = useState(false);
-  const [runningJobs, setRunningJobs] = useState<string[]>([]);
-  const [diagnosis, setDiagnosis] = useState<{ name: string; state: string; message: string }[]>([]);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const latest = useRef(draft); latest.current = draft;
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const later = (action: () => void, ms = 550) => { timers.current.push(setTimeout(action, ms)); };
-  const log = (level: Level, component: string, message: string, detail: string) => setLogs(old => [...old, { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString('zh-CN', { hour12: false }), level, component, message, detail }]);
-  const update = (mutate: (next: Config) => void) => { setDraft(current => { const next = clone(current); mutate(next); return next; }); setErrors({}); setSaveMessage(''); };
-  const updateService = (id: ServiceId, patch: Partial<Config['services'][ServiceId]>) => {
-    update(next => Object.assign(next.services[id], patch));
-    if ('endpoint' in patch || 'timeout' in patch || 'credential' in patch) setConnections(current => ({ ...current, [id]: { state: '待测试', message: '连接参数已变更，请重新测试。' } }));
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [draft, setDraft] = useState<Record<string, DraftValue>>({});
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const dirtyRef = useRef<Record<string, DraftValue>>({});
+  const changes = data?.fields.filter(field => !same(inputValue(field), draft[field.key])).map(field => ({
+    field, before: inputValue(field), after: draft[field.key],
+  })) || [];
+  dirtyRef.current = Object.fromEntries(changes.map(c => [c.field.key, c.after]));
+  const adopt = (value: Snapshot, keepDraft = false) => {
+    const next = Object.fromEntries(value.fields.map(field => [field.key, inputValue(field)]));
+    if (keepDraft) Object.assign(next, dirtyRef.current);
+    setData(value); setDraft(next);
   };
-  const fillExample = (id: ServiceId) => {
-    updateService(id, { credential: `DEMO_ONLY_${id === '幕布' ? 'MUBU' : id.toUpperCase()}`, endpoint: serviceDefinitions.find(d => d.id === id)!.endpoint });
-    log('信息', id, '已填入合成示例配置', '下一步：点击测试连接。真实凭据未读取，配置尚未保存。');
+  const reload = async (signal?: AbortSignal) => {
+    setBusy(true); setError(''); setMessage('');
+    try { const value = await readSettings(signal); if (!signal?.aborted) adopt(value, true); }
+    catch (e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : '无法读取本机配置。'); }
+    finally { if (!signal?.aborted) setBusy(false); }
   };
-  const testConnection = (id: ServiceId) => {
-    const config = clone(latest.current.services[id]);
-    const problem = validateService(id, config);
-    if (Object.keys(problem).length) { setErrors(problem); setConnections(current => ({ ...current, [id]: { state: '待重试', message: Object.values(problem)[0], tested: true } })); return; }
-    setConnections(current => ({ ...current, [id]: { state: '测试中', message: '正在模拟连接测试…' } }));
-    later(() => {
-      if (JSON.stringify(latest.current.services[id]) !== JSON.stringify(config)) { setConnections(current => ({ ...current, [id]: { state: '待测试', message: '参数已变更，请重新测试。' } })); return; }
-      const missing = serviceDefinitions.find(d => d.id === id)!.credential && !config.credential;
-      setConnections(current => ({ ...current, [id]: { state: missing ? '未配置' : '就绪', message: missing ? '缺少示例凭据' : '模拟测试成功 · 未访问真实服务', tested: true } }));
-      log(missing ? '错误' : '信息', id, missing ? '连接测试未通过：缺少示例凭据' : '模拟连接测试成功', missing ? '恢复：打开配置面板，填入示例配置后重试。' : '示例端点与参数校验通过；启用状态保持不变。');
-    });
+  useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort(); }, []);
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => { if (changes.length) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [changes.length]);
+  const payload = () => Object.fromEntries(changes.map(({ field, after }) => {
+    let value: Value = after;
+    if (field.kind === 'number') {
+      const raw = String(after).trim(); value = raw === '' ? null : Number(raw);
+      if (value !== null && !Number.isFinite(value)) throw new Error(`${field.label}需要有效数字。`);
+    }
+    if (field.kind === 'json') {
+      try { value = JSON.parse(String(after)); } catch { throw new Error(`${field.label}不是有效的 JSON 对象；输入已保留。`); }
+    }
+    return [field.key, value];
+  }));
+  const save = async () => {
+    if (!data || busy || !changes.length) return false;
+    setBusy(true); setError(''); setMessage('');
+    try { adopt(await saveSettings(data, payload())); setMessage('已保存到本机，后续任务使用新设置。'); return true; }
+    catch (e) { setError(e instanceof Error ? e.message : '保存失败，草稿已保留。'); return false; }
+    finally { setBusy(false); }
   };
-  const save = () => {
-    const problems = validateConfig(draft); setErrors(problems);
-    if (Object.keys(problems).length) { setSaveMessage('请先修正配置错误，输入已保留'); return false; }
-    const count = getChanges(saved, draft).length;
-    setSaved(clone(draft)); setSaveMessage('已保存到预览');
-    log('信息', '配置', `已保存 ${count} 项修改到预览`, '仅更新本页会话。未写入磁盘配置，刷新后恢复初值。');
-    return true;
+  const check = async () => {
+    if (!data || busy) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await checkSettings(data, changes.length ? payload() : Object.fromEntries(data.fields
+        .filter(f => ['workspace', 'vault', 'subdir'].includes(f.key) && !f.locked).map(f => [f.key, f.value])));
+      setMessage(result.message);
+    } catch (e) { setError(e instanceof Error ? e.message : '检查未通过。'); }
+    finally { setBusy(false); }
   };
-  const undo = () => {
-    setDraft(clone(saved)); setErrors({}); setSaveMessage('已撤销未保存修改');
-    setConnections(current => Object.fromEntries(serviceDefinitions.map(d => [d.id, JSON.stringify(saved.services[d.id]) === JSON.stringify(draft.services[d.id]) ? current[d.id] : { state: d.credential && !saved.services[d.id].credential ? '未配置' : '待测试', message: '已恢复上次保存的参数。' }])) as Record<ServiceId, Connection>);
+  const open = async (key: string) => {
+    if (!data) return;
+    try { const result = await openLocation(data, key); setMessage(result.message); }
+    catch (e) { setError(e instanceof Error ? e.message : '无法打开文件夹。'); }
   };
-  const runJob = (id: string) => {
-    if (runningJobs.includes(id)) return;
-    const job = jobs.find(j => j.id === id)!;
-    setRunningJobs(current => [...current, id]);
-    setJobs(current => current.map(j => j.id === id ? { ...j, state: '处理中', stage: '重新检查来源并获取内容', error: undefined } : j));
-    log('信息', job.provider, `${id} 已开始模拟处理`, '保留原任务与源文件；只演示任务状态变化。');
-    later(() => {
-      const config = latest.current.services[job.provider];
-      const missing = serviceDefinitions.find(d => d.id === job.provider)!.credential && !config.credential;
-      const problem = !config.enabled ? '来源服务未启用' : Object.values(validateService(job.provider, config))[0] || (missing ? '缺少示例凭据' : '');
-      setJobs(current => current.map(j => j.id === id ? { ...j, state: problem ? '待重试' : '已完成', stage: problem ? '连接检查未通过' : '原文获取模拟完成', error: problem || undefined, recovery: problem ? '检查对应服务的启用状态和示例配置，再重试。' : undefined } : j));
-      log(problem ? '错误' : '信息', job.provider, problem ? `${id} 未完成：${problem}` : `${id} 模拟处理完成`, problem ? '恢复：在连接与服务中修正配置，再重试任务。' : '仅演示正文获取，不自动生成笔记或文章。');
-      setRunningJobs(current => current.filter(value => value !== id));
-    }, 800);
+  return { data, draft, busy, error, message, changes, reload, save, check, open,
+    update: (key: string, value: DraftValue) => { setDraft(previous => ({ ...previous, [key]: value })); setError(''); setMessage(''); },
+    undo: () => { if (data) adopt(data); setError(''); setMessage(''); },
   };
-  const diagnose = () => {
-    setDiagnosing(true); log('信息', '诊断', '开始组件只读诊断演示', '检查合成配置，不运行本机 doctor，不读取账号。');
-    later(() => {
-      const cfg = latest.current;
-      const rows = serviceDefinitions.map(d => ({ name: d.id, state: d.credential && !cfg.services[d.id].credential ? '需配置' : Object.keys(validateService(d.id, cfg.services[d.id])).length ? '需修正' : '通过', message: d.credential && !cfg.services[d.id].credential ? '缺少示例凭据；填入示例配置后再测试。' : Object.values(validateService(d.id, cfg.services[d.id]))[0] || '示例参数检查完成，未检查真实账号。' }));
-      setDiagnosis(rows); setDiagnosing(false);
-      log(rows.some(r => r.state !== '通过') ? '警告' : '信息', '诊断', '组件诊断演示完成', rows.filter(r => r.state !== '通过').map(r => `${r.name}：${r.message}`).join('；') || '示例参数检查通过。');
-    }, 650);
-  };
-  return { saved, draft, errors, saveMessage, connections, jobs, runningJobs, logs, diagnosing, diagnosis, changes: getChanges(saved, draft), update, updateService, fillExample, testConnection, save, undo, runJob, diagnose, log };
 }
 export type SettingsStore = ReturnType<typeof useSettings>;
