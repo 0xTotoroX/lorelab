@@ -31,9 +31,13 @@ const field=(key,label,group,page,kind,value,locked='')=>({key,label,group,page,
 let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:true,
  fields:[field('workspace','个人工作目录','文章与个人文件','storage','path','/test-only/personal'),
  field('subdir','文章子目录','文章与个人文件','storage','text','knowledge'),field('profile','个人提炼要求','个人规则','storage','multiline','# Preferences'),
- field('delete_verified','已有清理设置','原帖保护','storage','boolean',true,'在具体任务中设置'),field('soota.default_language','默认语言','采集偏好','capture','text','zh')],
+ field('delete_verified','已有清理设置','原帖保护','storage','boolean',true,'在具体任务中设置'),field('soota.default_language','默认语言','采集偏好','capture','text','zh'),
+ {...field('soota.routing.disabled_providers','停用的来源','来源选择','capture','list',[]),options:['yt-dlp','opencli','opencli-mcp','tikhub','monid','treg','weir']},
+ field('soota.monid.enabled','启用','Monid','services','boolean',false),field('soota.monid.base_url','服务地址','Monid','services','text','https://test-only.invalid/monid'),
+ field('soota.treg.enabled','启用','Treg','services','boolean',false),field('soota.weir.enabled','启用','Weir','services','boolean',true),
+ field('soota.opencli_mcp.enabled','启用','OpenCLI MCP','services','boolean',false)],
  locations:[{key:'workspace',label:'个人工作目录',path:'/test-only/personal',purpose:'普通个人文件夹。',exists:true,directory:true},{key:'destination',label:'文章保存位置',path:'/test-only/personal/knowledge',purpose:'完成的文章。',exists:true,directory:true}],
- tools:[{name:'LoreLab',purpose:'流程与核验',available:true,path:'/test-only/lorelab'}]};
+ tools:['LoreLab','Soota','Cubox CLI','幕布 CLI'].map(name=>({name,purpose:'测试入口',available:true,path:'/test-only/cli'}))};
 const response=(value,status=200)=>({ok:status===200,status,headers:{get:()=> 'application/json'},json:async()=>structuredClone(value)});
 const options = {
   url: 'http://127.0.0.1:43177/?page=storage', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole,
@@ -87,14 +91,11 @@ const wait = fn => waitFor(fn, { container: w.document.body, timeout: 5000 });
 const button = (name, scope = doc) => scope.getByRole('button', { name, exact: true });
 const click = async (name, scope = doc) => user.click(button(name, scope));
 const dialog = () => within(doc.getByRole('dialog'));
-const row = id => within(w.document.querySelector(`[data-od-id="service-row-${id.toLowerCase()}"]`));
 const check = async (name, fn) => { await fn(); report.checks.push(name); console.log('PASS', name); };
 const input = async (element, value) => { await user.clear(element); await user.type(element, value); };
-const style = async name => user.click(doc.getByRole('button', { name: new RegExp(name) }));
 const select = async (name, value) => { doc.getByRole('combobox', { name, exact: true }).focus(); await user.keyboard('{ArrowDown}'); await user.click(await doc.findByRole('option', { name: value, exact: true })); };
 const close = async () => { await user.keyboard('{Escape}'); await wait(() => assert(!doc.queryByRole('dialog'))); };
 const tab = async name => user.click(doc.getByRole('tab', { name, exact: true }));
-const editor = () => within(w.document.querySelector('.inline-editor'));
 const edge = id => w.document.querySelector(`[data-flow-edge="${id}"]`);
 try {
   await wait(()=>assert(doc.getByText('本机真实配置')));
@@ -131,6 +132,43 @@ try {
     await input(section.getByRole('textbox',{name:'个人提炼要求'}),'Discard'); await click('撤销'); assert.equal(section.getByRole('textbox',{name:'个人提炼要求'}).value,'Keep evidence.');
     settingsOnline=false; await click('重新读取'); await wait(()=>assert(doc.getByRole('alert'))); assert(doc.getByText('/test-only/personal/knowledge')); assert(!doc.queryByText('示例数据'));
     settingsOnline=true; await click('重新读取'); await wait(()=>assert(!doc.queryByRole('alert')));
+  });
+  await check('连接概览恢复：点选真实字段，草稿同步完整表单，保存与撤销反映到连线', async()=>{
+    await click('连接与服务'); assert.equal(doc.getByRole('tab',{name:'连接概览'}).getAttribute('aria-selected'),'true');
+    assert.equal(w.document.querySelectorAll('.flow-node').length,13);
+    assert(button('选择连接 Cubox').textContent.includes('入口可用')); assert(button('选择连接 幕布').textContent.includes('入口可用'));
+    assert.equal(edge('Monid-soota').dataset.active,'false'); assert.equal(edge('Weir-soota').dataset.active,'true');
+    assert(!doc.queryByRole('button',{name:'测试当前连接'}));
+    await click('选择连接 Monid'); assert.equal(doc.getByRole('textbox',{name:'服务地址'}).value,'https://test-only.invalid/monid');
+    await user.click(doc.getByRole('switch',{name:'启用'})); assert.equal(edge('Monid-soota').dataset.active,'true');
+    await tab('服务配置'); const section=await expand('Monid'); assert.equal(section.getByRole('switch',{name:'启用'}).getAttribute('aria-checked'),'true');
+    await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    await tab('连接概览'); assert.equal(edge('Monid-soota').dataset.active,'true'); assert.equal(button('选择连接 Monid').getAttribute('aria-pressed'),'true');
+    await click('选择连接 yt-dlp'); await user.click(doc.getByRole('checkbox',{name:'monid',exact:true}));
+    assert.equal(edge('Monid-soota').dataset.active,'false'); assert(button('选择连接 Monid').textContent.includes('已停用'));
+    await click('撤销'); assert.equal(edge('Monid-soota').dataset.active,'true');
+    await click('选择连接 Monid'); await input(doc.getByRole('textbox',{name:'服务地址'}),'https://draft-only.invalid/monid');
+    await click('Soota：打开采集与费用'); assert(doc.getByRole('dialog')); await click('继续编辑',dialog());
+    assert.equal(doc.getByRole('textbox',{name:'服务地址'}).value,'https://draft-only.invalid/monid'); await click('撤销');
+  });
+  await check('流光在暂停、减少动效、后台和离屏时停止，缩放与离页正确释放', async()=>{
+    const stage=()=>w.document.querySelector('.flow-stage');
+    await wait(()=>assert(particleDraws>0)); await click('暂停流动'); assert.equal(stage().dataset.motion,'paused');
+    let draws=particleDraws; await delay(70); assert.equal(particleDraws,draws);
+    await click('继续流动'); await wait(()=>assert.equal(stage().dataset.motion,'running'));
+    const media=motionMedia.at(-1); media.matches=true; media.dispatchEvent(); await wait(()=>assert.equal(stage().dataset.motion,'reduced'));
+    draws=particleDraws; await delay(70); assert.equal(particleDraws,draws);
+    media.matches=false; media.dispatchEvent(); await wait(()=>assert.equal(stage().dataset.motion,'running'));
+    Object.defineProperty(w.document,'hidden',{configurable:true,value:true}); w.document.dispatchEvent(new w.Event('visibilitychange'));
+    await wait(()=>assert.equal(stage().dataset.motion,'paused'));
+    Object.defineProperty(w.document,'hidden',{configurable:true,value:false}); w.document.dispatchEvent(new w.Event('visibilitychange'));
+    const observer=intersections.at(-1); observer.callback([{isIntersecting:false}]); await wait(()=>assert.equal(stage().dataset.motion,'paused'));
+    observer.callback([{isIntersecting:true}]); await wait(()=>assert.equal(stage().dataset.motion,'running'));
+    const resize=resizeObservers.findLast(item=>item.active&&item.target===stage());
+    stage().getBoundingClientRect=()=>({width:354}); resize.callback();
+    await wait(()=>assert.equal(w.document.querySelector('.flow-particles').width,708)); assert.equal(stage().dataset.compact,'true');
+    await tab('服务配置'); assert(!w.document.querySelector('.flow-stage')); assert(!observer.active); assert(!resize.active);
+    draws=particleDraws; await delay(70); assert.equal(particleDraws,draws);
   });
   await check('折叠导航与只读运行入口，不再包含模拟执行操作', async()=>{
     await click('收起侧栏');

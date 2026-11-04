@@ -1,0 +1,22 @@
+/* Restored connection geometry; all colors come from the shared gray/lilac theme. */
+.flow-map { min-width: 0; container-type: inline-size; }
+.flow-map-heading { display: flex; align-items: center; justify-content: space-between; }
+.flow-map-controls { display: flex; align-items: center; }
+.flow-stage { position: relative; width: 100%; isolation: isolate; }
+.flow-tracks, .flow-particles { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.flow-tracks { z-index: 0; }
+.flow-particles { z-index: 1; }
+.flow-track { fill: none; stroke: var(--flow-track); vector-effect: non-scaling-stroke; }
+.flow-track.is-enabled { stroke: var(--flow-track-ready); }
+.flow-node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; justify-content: center; z-index: 2; border: 1px solid var(--border); letter-spacing: 0; white-space: normal; }
+.flow-node small { display: block; color: var(--muted); }
+.flow-node:hover:not(:disabled) strong, .flow-node:hover:not(:disabled) small { color: var(--hover-fg); }
+.flow-node:active:not(:disabled) { transform: translate(-50%, calc(-50% + 1px)); }
+.flow-node:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.flow-map-caption { display: flex; justify-content: space-between; align-items: center; gap: 8px 20px; line-height: 1.7; flex-wrap: wrap; }
+.motion-status { flex-shrink: 0; }
+.service-view-switch { margin-bottom: 12px; }
+.connection-settings { min-width: 0; }
+.connection-routing { align-self: flex-start; }
+.connection-account { color: var(--muted); line-height: 1.8; }
+.connection-account code { display: block; color: var(--fg); overflow-wrap: anywhere; margin-top: 8px; }
