@@ -6,10 +6,10 @@
  */
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '../components/ui';
-import { SettingsGroup } from './ConfigSections';
-import { connectionStates, providers, type ServiceId } from './connections';
+import { FormGroup, SettingsGroup, SourceSwitch } from './ConfigSections';
+import { connectionStates, isProviderSwitch, providers, type ServiceId } from './connections';
 import { FlowMap } from './FlowMap';
-import type { Category } from './model';
+import { isVisibleSetting, type Category } from './model';
 import type { SettingsStore } from './use-settings';
 
 export interface OverviewState { selected: ServiceId; expanded: boolean; paused: boolean }
@@ -21,7 +21,8 @@ export function ServiceOverview({ store, theme, navigate, state, update }: {
   if (!store.data) return null;
   const provider = providers.find(item => item.id === selected);
   const connection = connectionStates(store)[selected];
-  const fields = store.data.fields.filter(field => selected === '幕布' ? field.group === '幕布学习目标' : !!provider && field.group === provider.group);
+  const fields = store.data.fields.filter(field => isVisibleSetting(field) && !isProviderSwitch(field) &&
+    (selected === '幕布' ? field.group === '幕布学习目标' : !!provider && selected !== 'yt-dlp' && field.group === provider.group));
   const purpose = provider?.purpose || (selected === 'Cubox' ? '读取收藏，并按明确授权交付或清理。' : '把学习大纲交付到指定文档。');
   return <div className="connection-overview">
     <FlowMap theme={theme} store={store} selected={selected} select={id => update({ ...state, selected: id, expanded: true })} navigate={navigate} paused={paused} setPaused={value => update({ ...state, paused: value })} />
@@ -31,8 +32,8 @@ export function ServiceOverview({ store, theme, navigate, state, update }: {
       <div className="connection-actions"><Button variant="outline" aria-expanded={expanded} aria-controls="connection-settings" onClick={() => update({ ...state, expanded: !expanded })}>{expanded ? '收起配置' : '配置参数'}{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button></div>
     </section>
     {expanded && <div id="connection-settings" className="configuration-groups real-config connection-settings">
-      {fields.length > 0 && <SettingsGroup title={selected === 'yt-dlp' ? '来源选择' : selected === '幕布' ? '学习目标' : '服务参数'} fields={fields} store={store} />}
-      {provider && selected !== 'yt-dlp' && <Button variant="ghost" className="connection-routing" onClick={() => navigate('capture')}>调整来源顺序与停用名单</Button>}
+      {provider && <FormGroup title="使用来源"><SourceSwitch provider={provider} store={store} /></FormGroup>}
+      {fields.length > 0 && <SettingsGroup title={selected === '幕布' ? '学习目标' : '免费积分上限'} fields={fields} store={store} />}
       {(selected === 'Cubox' || selected === '幕布') && <div className="connection-account"><p>登录由对应 CLI 管理，可用以下命令查看账号状态。</p><code>{selected === 'Cubox' ? 'lorelab tool cubox -- auth status' : 'lorelab tool mubu -- --agent auth-status'}</code></div>}
     </div>}
   </div>;
