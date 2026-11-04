@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 只读步骤、已核对的流程衔接与步骤登记的产物名称。
- * [OUTPUT]: 可滚动的节点画布；选中步骤与父级执行记录联动。
+ * [OUTPUT]: 紧凑的连线节点画布；选中步骤与父级执行记录联动。
  * [POS]: 运行观测流程区；共享主题，不补造阶段或运行动画。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -20,6 +20,9 @@ const symbols: Record<string, typeof Workflow> = {
   data: Code2, 'subtitle-export': FileOutput, 'analysis-request': FileText, analysis: Sparkles,
   render: FileText, export: FileOutput,
 };
+// SVG 连线与 HTML 节点共用纵向尺寸，收紧留白时保持箭头对齐。
+const nodeTop = 12, nodeHeight = 136, nodeBottom = nodeTop + nodeHeight;
+const nodeCenter = nodeTop + nodeHeight / 2, outputTop = nodeBottom + 24;
 
 export function RunPipeline({ task, selectedId, detailsOpen, onChoose }: {
   task: RunDetail; selectedId: string; detailsOpen: boolean; onChoose: (id: string) => void;
@@ -28,6 +31,7 @@ export function RunPipeline({ task, selectedId, detailsOpen, onChoose }: {
   const markerId = `run-arrow-${useId().replace(/:/g, '')}`;
   const positions = new Map(task.steps.map((step, index) => [step.id, index]));
   const branches = task.connections.filter(edge => positions.get(edge.to)! !== positions.get(edge.from)! + 1);
+  const height = task.steps.some(step => step.artifacts.length > 0) ? outputTop + 24 : nodeBottom + 12;
   useEffect(() => {
     const area = scrollRef.current;
     if (!area) return;
@@ -46,32 +50,30 @@ export function RunPipeline({ task, selectedId, detailsOpen, onChoose }: {
   }, [selectedId, task.steps.length]);
 
   return <div className="run-canvas" ref={scrollRef} tabIndex={0} role="region" aria-label="运行流程画布，可横向滚动"
-    style={{ '--run-branch-space': `${Math.max(24, branches.length * 16)}px` } as CSSProperties}>
-    <div className="run-pipeline" style={{ '--run-columns': task.steps.length } as CSSProperties}>
-      <svg className="run-connections" viewBox={`0 0 ${task.steps.length * 220} 300`} preserveAspectRatio="none" aria-hidden="true">
+    style={{ '--run-branch-space': `${Math.max(12, branches.length * 16)}px` } as CSSProperties}>
+    <div className="run-pipeline" style={{ '--run-columns': task.steps.length, '--run-pipeline-height': `${height}px`,
+      '--run-node-top': `${nodeTop}px`, '--run-node-height': `${nodeHeight}px`, '--run-output-top': `${outputTop}px` } as CSSProperties}>
+      <svg className="run-connections" viewBox={`0 0 ${task.steps.length * 220} ${height}`} preserveAspectRatio="none" aria-hidden="true">
         <defs>{['', '-active'].map(suffix => <marker key={suffix} id={`${markerId}${suffix}`} markerWidth="6" markerHeight="7" refX="5" refY="3.5" orient="auto">
           <path d="M1 1 5 3.5 1 6" fill="none" stroke={`var(--run-edge${suffix})`} strokeWidth="1.5" />
         </marker>)}</defs>
         {task.connections.map(edge => {
           const from = positions.get(edge.from)!, to = positions.get(edge.to)!;
           const start = from * 220 + 198, end = to * 220 + 22;
-          const lane = 8 - branches.indexOf(edge) * 16;
-          const route = to === from + 1 ? `M${start} 136 H${end - 2}`
-            : `M${start} 136 h8 q6 0 6 -6 V${lane + 6} q0 -6 6 -6 H${end - 20} q6 0 6 6 V130 q0 6 6 6 h6`;
+          const lane = -4 - branches.indexOf(edge) * 16;
+          const route = to === from + 1 ? `M${start} ${nodeCenter} H${end - 2}`
+            : `M${start} ${nodeCenter} h8 q6 0 6 -6 V${lane + 6} q0 -6 6 -6 H${end - 20} q6 0 6 6 V${nodeCenter - 6} q0 6 6 6 h6`;
           const related = edge.from === selectedId || edge.to === selectedId;
           return <path key={`${edge.from}:${edge.to}`} d={route} markerEnd={`url(#${markerId}${related ? '-active' : ''})`}
             data-run-from={edge.from} data-run-to={edge.to}
             className={`run-edge ${related ? 'is-related' : ''}`} />;
         })}
         {task.steps.map((step, index) => step.artifacts.length > 0 && <path key={step.id}
-          className="run-output-link" d={`M${index * 220 + 110} 216 V246`} />)}
+          className="run-output-link" d={`M${index * 220 + 110} ${nodeBottom} V${outputTop - 4}`} />)}
       </svg>
-      {task.steps.map((step, index) => {
+      {task.steps.map(step => {
         const Icon = symbols[step.id] ?? Workflow;
         return <div className="run-node-column" key={step.id}>
-          <div className="run-node-caption"><span>{String(index + 1).padStart(2, '0')}</span>
-            {step.providers.length === 1 && <span>{step.providers[0]}</span>}
-          </div>
           <Button variant="ghost" className={`run-step ${selectedId === step.id ? 'selected' : ''} status-${step.status}`}
             onClick={() => onChoose(step.id)} aria-pressed={selectedId === step.id}
             aria-expanded={detailsOpen && selectedId === step.id}
