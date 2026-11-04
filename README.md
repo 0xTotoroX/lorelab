@@ -91,6 +91,17 @@ lorelab update --from /path/to/lorelab-checkout
 
 ## 开始使用
 
+### 建立自己的工作区
+
+通用提取、原件检查、GitHub 项目交付及清理流程都随产品分发。个人规则、来源材料与任务放在独立用户工作区，不依赖维护者的 Obsidian 或 Runbook。
+
+```sh
+lorelab workspace init /path/to/my-lorelab --activate
+lorelab workspace show
+```
+
+首次使用可采用工作区的默认知识目录；已有知识库按显式配置继续使用。Agent 读取工作区 profile 后执行通用 Skill。工作区可单独用私人 Git 管理，材料和状态默认排除；CLI 不自动建 Git 仓库或上传个人内容。目录关系见[本地文件架构](docs/layout.md)，参数和迁移边界见[工作区说明](docs/workspace.md)。
+
 ### 获取可供阅读和分析的原文
 
 ```sh
@@ -140,6 +151,12 @@ lorelab knowledge verify /path/to/job
 ```
 
 文章以足够理解和使用为准，不强制长文、固定要点数量或额外保存一份短笔记。默认在文章写入并回读后完成；只有明确选择同批交付大纲时，才在 `prepare` 加 `--with-outline` 并指定幕布目标。审阅字段、补抓、清理及恢复方法见 [LoreLab 知识流程](docs/knowledge.md)。
+
+### 提取 GitHub 项目并核验
+
+已准备的 X 来源集合可直接使用产品命令提取仓库候选，按 GitHub 身份查重并保存或复用 Cubox 项目卡。`scan/plan` 不写远端；`save --execute` 才保存项目卡，`verify` 回读真实交付。原帖的其他内容仍由 Agent 审阅，完整覆盖及适用授权核对后才走原 collection 清理。完整命令和不确定结果的恢复见[GitHub 提取与清理](docs/github-extraction.md)。
+
+原文与候选文章中的显式原件可用 `lorelab content check` 核对；代码、参数和链接的机械检查不代替语义审阅，详见[内容检查](docs/content.md)。
 
 ### 按主题建立知识图书馆
 
@@ -221,12 +238,14 @@ python3 packaging/build_plugin.py --output-dir dist
 | 配置台运行、构建与当前能力边界 | [配置台说明](web/README.md) |
 | Agent 安装指引 | [Agent 安装](docs/agent-install.md) |
 | 安装、更新、恢复与源码构建 | [安装说明](docs/installation.md) |
+| 源码、个人工作区与操作手册的分工 | [文件架构](docs/layout.md)、[工作区](docs/workspace.md) |
 | 四套独立 Skill 的插件与源码安装 | [插件说明](docs/plugins.md) |
 | 版本绑定、组件维护与独立导出 | [组件维护](docs/components.md) |
 | 组件单主源、自动同步与两包发布 | [同步与发布](docs/releases.md) |
 | 采集目标、任务状态与恢复 | [Soota 任务文档](modules/soota/docs/tasks.md) |
 | 单来源分析、笔记、文章、渲染与导出 | [LoreLab 内容处理](docs/content.md) |
 | 知识文章、学习任务与交付核对 | [LoreLab 知识流程](docs/knowledge.md) |
+| GitHub 项目提取、查重、回读与原帖清理 | [GitHub 提取](docs/github-extraction.md) |
 | Agent 的内容提取、旧文整理与学习提示词 | [LoreLab 提示词](skills/lorelab/references/prompts.md) |
 
 ## 许可证

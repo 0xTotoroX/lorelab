@@ -77,11 +77,11 @@ class BundleTests(unittest.TestCase):
         ):
             installer.install(self.root, self.base / "prefix")
 
-    def test_product_wheel_has_only_lorelab_entry_and_local_soota_dependency(self):
+    def test_product_wheel_has_lorelab_entry_local_soota_and_markdown_parser(self):
         metadata = tomllib.loads((PACKAGING.parent / "pyproject.toml").read_text())
         self.assertEqual(metadata["project"]["name"], "lorelab")
         self.assertEqual(metadata["project"]["version"], "0.1.0")
-        self.assertEqual(metadata["project"]["dependencies"], ["soota>=0.1.0"])
+        self.assertEqual(metadata["project"]["dependencies"], ["soota>=0.1.0", "markdown-it-py>=3,<5"])
         scripts = metadata["project"]["scripts"]
         self.assertEqual(scripts, {"lorelab": "lorelab.cli:main"})
         self.assertEqual(metadata["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"],

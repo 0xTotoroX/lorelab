@@ -34,6 +34,9 @@ def register(sub):
     init_arguments(commands.add_parser("init"))
     collection = commands.add_parser("collection", help="逐帖决策、外部交付核对、策略反馈与授权清理")
     collection_commands = collection.add_subparsers(dest="collection_action", required=True)
+    from . import collection_github
+
+    collection_github.register(collection_commands)
     collection_prepare = collection_commands.add_parser("prepare")
     collection_prepare.add_argument("--file", type=Path, required=True)
     collection_prepare.add_argument("--state-root", type=Path)
@@ -118,6 +121,8 @@ def parser():
 
 
 def dispatch(args):
+    from lorelab.workspace import task_config
+
     if getattr(args, "subdir", None) is not None:
         args.subdir = args.subdir.replace("\\", "/")
     if args.command == "init" or args.command in {"knowledge", "batch"} and args.action == "init":
@@ -129,6 +134,7 @@ def dispatch(args):
         if subdir.is_absolute() or not target.is_relative_to(vault) or target == vault:
             raise ValueError("subdir 必须是知识库内的子目录。")
         value = {
+            **runtime.read_config(),
             "vault": str(vault),
             "subdir": args.subdir,
             "mubu_doc": args.mubu_doc,
@@ -143,6 +149,10 @@ def dispatch(args):
         if args.action == "collection":
             from . import collection
 
+            if args.collection_action == "github":
+                from . import collection_github
+
+                return collection_github.dispatch(args)
             if args.collection_action == "prepare":
                 return collection.prepare(args.file, args.state_root)
             if args.collection_action in {"submit", "review", "feedback", "authorize"}:
@@ -165,11 +175,11 @@ def dispatch(args):
                 if args.evolve_action != "prepare":
                     function = getattr(library_evolution, args.evolve_action)
                     return function(args.job, args.file) if args.evolve_action in {"preview", "apply"} else function(args.job)
-                config = runtime.read_config()
+                config = task_config()
                 vault, subdir = args.vault or config.get("vault"), args.subdir or config.get("subdir")
                 require(vault and subdir, "缺少 vault/subdir。")
                 return library_evolution.prepare(Path(vault), subdir, args.feedback, args.context, args.state_root)
-            config = runtime.read_config()
+            config = task_config()
             vault = args.vault or config.get("vault")
             subdir = args.subdir or config.get("subdir")
             require(vault and subdir, "缺少 vault/subdir，请显式提供或先执行 knowledge init。")
@@ -184,7 +194,7 @@ def dispatch(args):
                         "tree": library.tree(taxonomy)}
             return {"ok": True, **library.catalog(root, taxonomy, args.query, args.category)}
         if args.action == "prepare":
-            config = runtime.read_config()
+            config = task_config()
             fields = {}
             for name in ["vault", "subdir", "mubu_doc", "mubu_parent", "delete_verified", "mubu_auth", "cleanup_after"]:
                 supplied = getattr(args, name)
@@ -215,7 +225,7 @@ def dispatch(args):
         from . import study
 
         if args.action == "prepare":
-            config = runtime.read_config()
+            config = task_config()
             fields = {
                 name: getattr(args, name) if getattr(args, name) is not None else config.get(name)
                 for name in ["vault", "mubu_doc", "mubu_parent", "mubu_auth"]

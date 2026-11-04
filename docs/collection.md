@@ -2,6 +2,10 @@
 
 `knowledge collection` 保存来源、Agent 决策、实际交付和策略版本，适合已经取得一批 X 导出、需要按 Cubox 收藏 ID 管理的任务。CLI 不生成全文、不调用模型、不推断帖子类型。普通 `knowledge prepare --source-bundles` 已能绑定 Cubox 与 Soota v2 补抓包；它仍适用于由 LoreLab 发布文章的批次，严格来源门槛不变。collection 补充的是开放决策、外部交付登记和整批完成检查，不要求每帖建立 Soota job。
 
+GitHub 提取、身份查重和项目卡交付已有产品命令 `knowledge collection github scan/plan/save/verify`，完整步骤见[GitHub 提取与清理](github-extraction.md)。它提供可核验的 repository outputs，原帖覆盖、review、authorize 和 cleanup 继续使用本页契约，不额外维护私人删除脚本。
+
+新 GitHub 流程输出在基础 `kind/url/cubox_id` 上增加 `repository_id` 和 `github_verification`，须原样复制到 review。后者绑定本 JOB 冻结的交付记录及来源；审阅、verify 和 cleanup 再次查询当前仓库 ID。不能去掉新增字段绕过身份核对。未使用新流程的既有三字段引用仍按历史契约读取。
+
 ## 命令与准备
 
 ```text

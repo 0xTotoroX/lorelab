@@ -1,4 +1,4 @@
-"""[INPUT]: 用户命令、受管运行时、产品工作流与只读运行观测。
+"""[INPUT]: 用户命令、独立工作区、受管运行时、产品工作流与只读运行观测。
 [OUTPUT]: LoreLab CLI 入口及结构化结果。
 [POS]: 参数路由层；语义内容由外部 Agent 提交。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -54,6 +54,9 @@ def parser() -> argparse.ArgumentParser:
     from lorelab.knowledge.cli import register
 
     register(sub)
+    from .workspace import register as workspace_register
+
+    workspace_register(sub)
     return app
 
 
@@ -100,6 +103,10 @@ def doctor() -> dict:
 
 
 def dispatch(args: argparse.Namespace) -> object:
+    if args.command == "workspace":
+        from .workspace import dispatch as workspace_dispatch
+
+        return workspace_dispatch(args)
     if args.command == "monitor":
         from .monitor.server import serve
 

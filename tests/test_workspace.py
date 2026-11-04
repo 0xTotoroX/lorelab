@@ -37,6 +37,35 @@ def cli(*args):
     return ws.dispatch(parser.parse_args(["workspace", *map(str, args)]))
 
 
+def test_product_cli_initializes_and_uses_selected_workspace(tmp_path, capsys):
+    from lorelab.cli import main
+
+    root = tmp_path / "personal"
+    assert main(["workspace", "init", str(root), "--activate"]) == 0
+    assert json.loads(capsys.readouterr().out)["activated"]
+    assert main(["workspace", "show"]) == 0
+    assert json.loads(capsys.readouterr().out)["destination"] == str(root / "knowledge")
+    assert main(["knowledge", "library", "init"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"]
+    assert (root / "knowledge/分类体系.json").is_file()
+
+
+def test_environment_workspace_destination_does_not_inherit_delete_authority(tmp_path, isolated, monkeypatch):
+    old = tmp_path / "old"
+    new = tmp_path / "new"
+    cli("init", old, "--activate")
+    config = json.loads(isolated.read_bytes())
+    config["delete_verified"] = True
+    write(isolated, config)
+    cli("init", new)
+    monkeypatch.setenv("LORELAB_WORKSPACE", str(new))
+    selected = ws.task_config()
+    assert selected["vault"] == str(new) and selected["subdir"] == "knowledge"
+    assert selected["delete_verified"] is False
+    assert ws.show()["destination"] == str(Path(selected["vault"]) / selected["subdir"])
+    assert json.loads(isolated.read_bytes()) == config
+
+
 def snapshot(root):
     return {p.relative_to(root).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
             for p in root.rglob("*") if p.is_file() and not p.is_symlink()}

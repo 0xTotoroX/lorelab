@@ -5,7 +5,7 @@ Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / Type
 ## 职责与目录
 
 - `modules/`：自有组件源码，各模块保留独立入口、Skill、测试和许可证。组件原有 AGENTS.md 继续适用。
-- `src/lorelab/`：产品 CLI、组件定位、安装检查；`content/` 唯一实现语义目标、分析提交校验、渲染与整包导出，复用 Soota 采集；`knowledge/` 管理文章、学习与交付，内部语义操作调用 `content/`。
+- `src/lorelab/`：产品 CLI、用户工作区、组件定位、安装检查；`content/` 唯一实现语义目标、原件检查、分析提交校验、渲染与整包导出，复用 Soota 采集；`knowledge/` 管理文章、GitHub 项目提取交付、学习与授权清理，内部语义操作调用 `content/`。
 - `web/`：配置与运行管理 GUI 源码；统一灰紫主题、可折叠导航与运行观测。运行观测经 `src/lorelab/monitor/` 只读展示实际任务记录；配置及组件诊断仍为内存示例。运行与验证见 `web/README.md`。
 - `skills/lorelab/`：单来源分析、笔记、文章、分类审阅、学习、交付、清理与产品维护。采集规则在 Soota Skill 维护，Cubox/幕布的服务操作约定留在各自 Skill。
 - `packaging/`：本地 Agent 源码安装、跨平台工具链、注册事务与纯 Skill 插件打包；只从本仓库构建组件，禁止自动切换到原作者发行包。
@@ -19,6 +19,8 @@ Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / Type
 Cubox、Soota、幕布的源码、测试、文档与 Skill 只修改对应 `modules/cubox-cli/`、`modules/soota/`、`modules/mubu-cli/`。三个独立仓库都是单向生成的发行出口；`components sync {cubox,soota,mubu}` 从已提交、指纹一致的主源生成后继提交，保留原历史，拒绝独立修改、倒退与强推。`release prepare/publish` 统一准备两包版本和配对标签，GitHub 工作流分发源码与纯 Skill 插件；具体契约见 `docs/releases.md`。首次历史接入只保留原提交图，不以旧根目录覆盖产品源码。
 
 所有个人账号、路径、原始收藏、执行记录与发布草稿保存到用户配置/状态目录，不进入本仓库或发行包。公开文档不写个人计划。流程默认保留收藏；仅按当前用户明确授权执行已核对项目的清理，GitHub 项目保护与资料不全保留由流程校验。
+
+用户工作区由 `workspace` 命令定位与初始化，个人 profile、材料、任务和结果按用户选择保存；旧配置与冻结任务原位兼容。通用提取提示词、检查与交付代码必须随产品分发，不依赖私人 Runbook。Runbook 只作操作参考，可链接到工作区 profile；工作区和冻结任务使用实际目录。架构与各目录边界见 `docs/layout.md`，工作区契约见 `docs/workspace.md`。
 
 内容理解、全文审阅、语义写作与分类查重合并由 Agent 按 LoreLab Skill 完成；CLI 不调用模型、不推断分类。LoreLab `content/` 校验并保存 Agent 提交、渲染与导出；`knowledge/` 管理来源快照、审阅冻结、交付核对、恢复和授权清理。普通 ingest 默认到原文 context 结束，不擅自改写。显式知识任务默认写成完整、连贯的文章并回读，可综合多个来源，不强制长文或双份归档；明确要求学习时才从选定文章发起独立 study，或显式启用同批大纲。学习节点保留完整含义，不固定分支数量，不建幕布返回 Obsidian 的索引。已有文件冲突由 Agent 在当前授权内另行审阅合并并回读，保留人工修改。`knowledge publish` 只写新路径或复用相同 bytes，不能宣称自动覆盖、合并或更新已有笔记。普通聊天总结不要求入库，不强加文章前置或三点格式。Cubox 与幕布只通过各自 CLI 操作，不接入服务私有 API。
 

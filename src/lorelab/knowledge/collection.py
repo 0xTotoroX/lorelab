@@ -1,5 +1,5 @@
 """[INPUT]: 外部 X 材料清单、Agent 开放式审阅、真实文章和 Cubox 仓库卡片。
-[OUTPUT]: 固定来源集合、实际交付与未交付的保留项清单、整体交付核对和版本化策略反馈。
+[OUTPUT]: 固定来源集合、交付与保留项、仓库稳定身份核对和版本化策略反馈。
 [POS]: knowledge 的轻量集合账本；不生成文章、不调用模型或更改分类。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -229,6 +229,7 @@ def validate_review(source, review, spec):
 
 def verify_outputs(run, job, state, spec, selected, *, cards=None):
     repositories, seen_articles = {}, {}
+    github_identities = {}
     source_ids = {s["id"] for s in unseal(job, state, "sources.json")}
     for source_id, review in selected.items():
         seen = set()
@@ -248,9 +249,15 @@ def verify_outputs(run, job, state, spec, selected, *, cards=None):
                 seen_articles[str(path)] = expected
                 key = (kind, str(path))
             elif kind == "repository":
-                require(set(output) == {"kind", "url", "cubox_id"}, "仓库引用必须含 url/cubox_id。")
                 identity = repository(output["url"])
                 card_id = identifier(output["cubox_id"])
+                if ("repository_id" in output or "github_verification" in output
+                        or card_id in state.get("github_deliveries", {})):
+                    from .collection_github import verify_bound_output
+
+                    verify_bound_output(job, state, output, source_id, github_identities)
+                else:
+                    require(set(output) == {"kind", "url", "cubox_id"}, "仓库引用必须含 url/cubox_id。")
                 require(card_id not in source_ids,
                         "仓库输出不能使用本批 X 来源 ID。")
                 require(card_id not in repositories or repositories[card_id] == identity, "仓库卡片身份冲突。")

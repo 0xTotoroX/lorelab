@@ -1,5 +1,5 @@
 """[INPUT]: 显式目录、LORELAB_WORKSPACE 与既有 runtime 配置。
-[OUTPUT]: register/dispatch、initialize/show、工作区定位与状态分离校验。
+[OUTPUT]: register/dispatch、initialize/show、任务目的地、工作区定位与状态分离校验。
 [POS]: 用户资料与个人规则的本地工作区；不读取 runbook，不执行自然语言。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -176,6 +176,18 @@ def show(path: str | Path | None = None) -> dict:
     root = resolve_workspace(path)
     require(root is not None, "尚未选择工作区；请提供 PATH、LORELAB_WORKSPACE 或先激活。")
     return _report(root, _load(root), runtime.read_config())
+
+
+def task_config() -> dict:
+    """新任务与 show 使用同一目的地；环境选择另一工作区不继承清理授权。"""
+    config = runtime.read_config()
+    root = resolve_workspace()
+    if root is None:
+        return config
+    active = _active_config(root, config)
+    vault, subdir, _ = _destination(root, _load(root), active)
+    return {**config, "vault": str(vault), "subdir": subdir,
+            **({"delete_verified": False} if not active else {})}
 
 
 def validate_state_location(state: Path, target: Path, workspace: Path):
