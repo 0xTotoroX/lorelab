@@ -18,6 +18,10 @@ export interface RunDetail extends RunSummary {
   steps: RunStep[]; events: RunEvent[]; eventCount: number; recordPath: string; historyAvailable: false;
 }
 export interface RunIndex { runs: RunSummary[]; unreadable: number; readOnly: true }
+export function runLabel(run: RunSummary) {
+  const suffix = ` · ${run.recordId}`;
+  return run.name.endsWith(suffix) ? run.name.slice(0, -suffix.length) : run.name;
+}
 export function currentStep(task: RunDetail) {
   return task.steps.find(step => ['running', 'failed', 'attention', 'waiting'].includes(step.status))?.id
     ?? task.steps.at(-1)?.id ?? '';
