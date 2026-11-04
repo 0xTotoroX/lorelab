@@ -1,5 +1,5 @@
-"""[INPUT]: 明确的内容目标、原文包和旧任务 ID。
-[OUTPUT]: LoreLab 内容任务命令；语义由 Agent 提交。
+"""[INPUT]: 明确的内容目标、原文包、旧任务 ID 与待检查的本地 Markdown。
+[OUTPUT]: LoreLab 内容任务命令与只读原件检查；语义由 Agent 提交。
 [POS]: content CLI，保留旧 Soota 参数以便迁移。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -11,17 +11,75 @@ from typing import Annotated
 
 import typer
 from soota.artifacts.bundle import bundle_folder
-from soota.cli_output import run
+from soota.cli_output import emit, run
 from soota.models import CommandResult, TranscriptMode
 from soota.platform_support import configure_stdio
 from soota.tasks.state import _bundle_lock
+from typer.core import TyperCommand
 
 from lorelab.content.api import ingest as ingest_cmd
 from lorelab.content.api import render as render_cmd
 from lorelab.content.api import resume as resume_task_cmd
+from lorelab.content.check import check_file
 from lorelab.content.export import _target, export_bundle
 
+try:
+    from typer._click.exceptions import UsageError
+except ImportError:
+    # 早期 Typer 使用外部 Click；当前锁定版本已将其内置。
+    from click import UsageError
+
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="分析、笔记、文章、内容交付与旧任务恢复。")
+
+
+def _emit_check(result: CommandResult, json_output: bool = True) -> None:
+    if json_output:
+        # 显式读取的本地原件需保留原值，不能套用采集日志的 URL/正文脱敏改写。
+        typer.echo(result.model_dump_json(indent=2))
+        raise typer.Exit(result.exit_code)
+    emit(result, json_output=False)
+
+
+class _CheckCommand(TyperCommand):
+    def parse_args(self, ctx, args):
+        try:
+            return super().parse_args(ctx, args)
+        except UsageError as exc:
+            _emit_check(
+                CommandResult(
+                    ok=False,
+                    status="error",
+                    code="content_check_failed",
+                    exit_code=1,
+                    message=exc.format_message(),
+                    data={"artifacts": [], "issues": [{"code": "invalid_arguments", "message": exc.format_message()}]},
+                ),
+            )
+
+
+@app.command(cls=_CheckCommand)
+def check(
+    file: Annotated[Path, typer.Argument(help="待检查的 UTF-8 Markdown 文件")],
+    before: Annotated[Path | None, typer.Option("--before", help="整理前的文件；逐项检查原件保全")] = None,
+    source_heading: Annotated[
+        str | None, typer.Option("--source-heading", help="可选：末尾来源区的完整标题，不含 #")
+    ] = None,
+    source_url: Annotated[
+        list[str] | None, typer.Option("--source-url", help="可选：仅允许出现在末尾来源区的完整链接；可重复")
+    ] = None,
+    h1_matches_filename: Annotated[
+        bool, typer.Option("--h1-matches-filename", help="可选：唯一正文 H1 必须等于文件名（不含扩展名）")
+    ] = False,
+    json_output: Annotated[bool, typer.Option("--json", help="JSON 输出（本命令默认开启）")] = True,
+) -> None:
+    result = check_file(
+        file,
+        before=before,
+        source_heading=source_heading,
+        source_urls=source_url,
+        h1_matches_filename=h1_matches_filename,
+    )
+    _emit_check(result, json_output)
 
 
 def run_settings(json_output, fn, *args, **kwargs):
