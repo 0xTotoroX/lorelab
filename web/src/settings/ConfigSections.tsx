@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置、来源文件、个人目录与运行组件。
- * [OUTPUT]: 文件用途、职责说明、个人规则及对应真实字段的设置表单。
+ * [OUTPUT]: 文件用途、职责说明、个人规则及概览/完整服务页共用的真实字段表单。
  * [POS]: 沿用统一分组和控件；不增加第二套默认值或工作流。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -43,7 +43,7 @@ function Setting({ field, store }: { field: SettingField; store: SettingsStore }
     </div>
   </div>;
 }
-function Group({ title, fields, store, collapsible = false }: { title: string; fields: SettingField[]; store: SettingsStore; collapsible?: boolean }) {
+export function SettingsGroup({ title, fields, store, collapsible = false }: { title: string; fields: SettingField[]; store: SettingsStore; collapsible?: boolean }) {
   const body = <>{fields.map(field => <Setting key={field.key} field={field} store={store} />)}
     <details className="config-source"><summary>配置保存到哪里</summary>{[...new Set(fields.map(f => f.source).filter(Boolean))].map(path => <code key={path}>{path}</code>)}</details></>;
   return <FormGroup title={title}>{collapsible ? <details className="settings-disclosure"><summary>查看与调整<ChevronDown size={16} /></summary>{body}</details> : body}</FormGroup>;
@@ -94,7 +94,7 @@ export function ConfigPage({ page, store }: { page: Category; store: SettingsSto
       </details>
     </FormGroup>}
     {page === 'capture' && <p className="settings-intro">这些是后续采集任务的默认设置。每次任务的来源、目标、最高费用与是否付费，在发起任务时指定。</p>}
-    {groups.map(group => <Group key={group} title={group} fields={fields.filter(field => field.group === group)} store={store}
+    {groups.map(group => <SettingsGroup key={group} title={group} fields={fields.filter(field => field.group === group)} store={store}
       collapsible={page === 'services' || (page === 'storage' && group !== '原帖保护') || ['更新检查', '音频与转写'].includes(group)} />)}
   </div>;
 }

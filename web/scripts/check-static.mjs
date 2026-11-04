@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
-import { Script } from 'node:vm';
+import { Script, runInNewContext } from 'node:vm';
+import { stripTypeScriptTypes } from 'node:module';
 import assert from 'node:assert/strict';
 const html = readFileSync('dist/lorelab-settings.html', 'utf8');
 const css = readFileSync('src/settings/settings.css', 'utf8');
@@ -38,6 +39,26 @@ pass('文件用途与流程分工可见，沿用导航、响应式与运行观�
   assert(readFileSync('src/settings/real-settings.css','utf8').includes('overflow-wrap: anywhere'));
 });
 function tokens(block) { return Object.fromEntries([...block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()])); }
+pass('连接图在宽窄屏保持节点边界、间距与曲线端点', () => {
+  const definitions = stripTypeScriptTypes(readFileSync('src/settings/connections.ts', 'utf8')).replace(/^export /gm, '');
+  const geometry = stripTypeScriptTypes(readFileSync('src/settings/flow-geometry.ts', 'utf8')).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
+  const sandbox = { exports: {} };
+  runInNewContext(`const providerDefinitions = (() => { ${definitions}; return providers; })();\n${geometry}\nexports.layout = flowGeometry; exports.point = curvePoint;`, sandbox);
+  for (const width of [280, 326, 354, 394, 564, 640, 700, 904, 1150, 1600]) {
+    const layout = sandbox.exports.layout(width);
+    assert.equal(layout.nodes.length, 13); assert.equal(layout.curves.length, 12);
+    for (const node of layout.nodes) {
+      assert(node.x - node.width / 2 >= 0 && node.x + node.width / 2 <= width, `${width} ${node.id} horizontal bounds`);
+      assert(node.y - 28 >= 0 && node.y + 28 <= layout.height, `${width} ${node.id} vertical bounds`);
+      for (const other of layout.nodes) if (node.id !== other.id) assert(Math.abs(other.x - node.x) >= (other.width + node.width) / 2 || Math.abs(other.y - node.y) >= 56, `${width} node collision ${node.id}/${other.id}`);
+    }
+    for (const curve of layout.curves) {
+      const start = sandbox.exports.point(curve, 0), end = sandbox.exports.point(curve, 1);
+      assert.equal(start.x, curve.points[0].x); assert.equal(start.y, curve.points[0].y);
+      assert.equal(end.x, curve.points[3].x); assert.equal(end.y, curve.points[3].y);
+    }
+  }
+});
 function resolve(palette, key, seen = new Set()) {
   assert(!seen.has(key), `Circular theme variable: ${key}`);
   seen.add(key);

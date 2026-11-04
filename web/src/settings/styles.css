@@ -4,6 +4,7 @@
 @import './layouts.css';
 @import './responsive.css';
 @import './obsidian-tokens.css';
+@import './flow.css';
 @import './unified.css';
 @import './runs/run-monitor.css';
 @import './real-settings.css';
