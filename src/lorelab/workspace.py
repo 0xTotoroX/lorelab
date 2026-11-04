@@ -1,0 +1,268 @@
+"""[INPUT]: 显式目录、LORELAB_WORKSPACE 与既有 runtime 配置。
+[OUTPUT]: register/dispatch、initialize/show、工作区定位与状态分离校验。
+[POS]: 用户资料与个人规则的本地工作区；不读取 runbook，不执行自然语言。
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from . import runtime
+from .knowledge.workflow_state import atomic, encoded, parts, path_key, read_json, require
+
+DIRECTORIES = (
+    "profile", "materials", "knowledge", "state", "state/jobs", "state/collections",
+    "state/studies", "state/library-evolution", "reports",
+)
+TEMPLATES = {
+    "AGENTS.md": """# 用户工作区
+
+个人规则在 `profile/AGENTS.md` 和 `profile/extraction.md`，由 Agent 按当前任务读取。
+这些文档是可编辑的偏好，不是 CLI 脚本；不依赖额外操作手册。
+
+- `materials/` 保存原材料与来源证据，`knowledge/` 是默认文章交付目录。
+- `state/` 保存任务身份、指纹和回执；按原绝对路径恢复任务，不手工移动。
+- `reports/` 保存核验结果；文章交付后须回读，保留人工修改与来源证据。
+- 原材料默认保留。删除必须另有明确授权，并通过既有流程核验。
+- 实际文章目的地以 workspace show 及任务冻结的目的地为准。
+""",
+    "profile/AGENTS.md": """# 个人规则
+
+可在这里记录语言、篇幅、关注领域与交付偏好，不填写账号或密钥。
+具体提炼偏好见 `extraction.md`。空白项不代表额外指令或删除授权。
+
+- 语言：简体中文。
+- 保留可追溯的来源，区分原文事实、推断与尚未核实的内容。
+- 合并既有文章前实读全文，保护人工修改；交付后回读确认。
+- 当前任务的明确要求优先；CLI 只处理结构化参数与配置。
+""",
+    "profile/extraction.md": """# 提炼偏好
+
+这是给 Agent 的个人规则模板，可按需要编辑。CLI 不解析或执行本文件。
+
+- 关注的主题：待填写。
+- 希望保留的细节：事实、条件、例外和来源依据。
+- 文章形式：完整、连贯，按材料需要组织，不固定段数或分支数。
+- 分类与合并：先查看已有知识，再决定新增或合并；保留人工修改。
+- 学习大纲：仅在明确要求学习时生成。
+- 核验：回读交付，记录未完成与无法核实的内容。
+- 原材料：默认保留，个人偏好本身不授予删除权限。
+""",
+    ".gitignore": """# 原材料、任务与交付默认保持私有；profile/ 可自行纳入 Git。
+/materials/
+/knowledge/
+/state/
+/reports/
+/workspace.json
+.DS_Store
+""",
+}
+
+
+def _absolute(value: str | Path) -> Path:
+    require(isinstance(value, (str, Path)) and bool(str(value).strip()), "工作区路径不能为空。")
+    path = Path(value).expanduser().absolute()
+    require(not path.is_symlink(), f"拒绝符号链接：{path}")
+    # 只规范化工作区外的父路径（例如 macOS 的 /var）；不跟随工作区自身的链接。
+    return path.parent.resolve() / path.name
+
+
+def _no_links(root: Path, path: Path):
+    require(path.is_relative_to(root), "路径超出工作区。")
+    current = root
+    for part in ("", *path.relative_to(root).parts):
+        current = current / part
+        require(not current.is_symlink(), f"拒绝工作区内部符号链接：{current}")
+
+
+def _scan(root: Path):
+    def unreadable(error):
+        raise error
+
+    for parent, dirs, files in os.walk(root, followlinks=False, onerror=unreadable):
+        for name in dirs + files:
+            path = Path(parent) / name
+            require(not path.is_symlink(), f"拒绝工作区内部符号链接：{path}")
+
+
+def _load(root: Path, *, scan: bool = False) -> dict:
+    require(root.is_dir() and not root.is_symlink(), "工作区必须是现有真实目录。")
+    for name in DIRECTORIES:
+        path = root / name
+        _no_links(root, path)
+        require(path.is_dir(), f"工作区目录缺失或类型冲突：{path}")
+    for name in ("workspace.json", *TEMPLATES):
+        path = root / name
+        _no_links(root, path)
+        require(path.is_file(), f"工作区文件缺失或类型冲突：{path}")
+    if scan:
+        _scan(root)
+    manifest = read_json(root / "workspace.json")
+    require(isinstance(manifest, dict) and type(manifest.get("version")) is int
+            and manifest["version"] == 1, "workspace.json 版本无效。")
+    _destination(root, manifest)
+    return manifest
+
+
+def resolve_workspace(path: str | Path | None = None) -> Path | None:
+    """显式目录 > 环境变量 > 既有配置；不回退到 cwd，不读取个人规则。"""
+    value = path if path is not None else os.environ.get("LORELAB_WORKSPACE")
+    if value is None or value == "":
+        value = runtime.read_config().get("workspace")
+    if value is None:
+        return None
+    root = _absolute(value)
+    _load(root)
+    return root
+
+
+def _separate(left: Path, right: Path):
+    # 与文章身份规则一致，保守拒绝大小写及 Unicode 等价的目录重叠。
+    left, right = Path(path_key(str(left))), Path(path_key(str(right)))
+    require(not left.is_relative_to(right) and not right.is_relative_to(left),
+            "材料、状态、规则、报告、文章目的地与源码必须分离。")
+
+
+def _check_destination(root: Path, target: Path):
+    if target.is_relative_to(root):
+        _no_links(root, target)
+    for name in ("profile", "materials", "state", "reports", "workspace.json", *TEMPLATES):
+        _separate(target, root / name)
+    _separate(target, Path(__file__).resolve().parents[2])
+
+
+def _destination(root: Path, manifest: dict, config: dict | None = None) -> tuple[Path, str, Path]:
+    settings = manifest.get("destination")
+    require(isinstance(settings, dict), "workspace.json 缺少 destination。")
+    values = {**settings, **{k: config[k] for k in ("vault", "subdir") if config and k in config}}
+    vault_value, subdir = values.get("vault"), values.get("subdir")
+    require(isinstance(vault_value, str) and bool(vault_value), "vault 必须是路径。")
+    require(vault_value == "." or Path(vault_value).expanduser().is_absolute(), "vault 须为绝对路径或 '.'。")
+    parts(subdir)
+    vault_path = root if vault_value == "." else Path(vault_value).expanduser().absolute()
+    if vault_path.is_relative_to(root):
+        _no_links(root, vault_path)
+    vault = vault_path.resolve()
+    require(vault == root or vault.is_dir(), "vault 必须是现有目录。")
+    target = vault
+    for part in parts(subdir):
+        target = target / part
+        require(not target.is_symlink(), f"目的地含符号链接：{target}")
+        require(not target.exists() or target.is_dir(), f"目的地与现有文件冲突：{target}")
+    require(target.resolve() == target, "目的地路径含歧义。")
+    _check_destination(root, target)
+    _separate(root, Path(__file__).resolve().parents[2])
+    return vault, subdir, target
+
+
+def _active_config(root: Path, config: dict) -> dict:
+    value = config.get("workspace")
+    return config if isinstance(value, str) and Path(value).expanduser().absolute() == root else {}
+
+
+def _report(root: Path, manifest: dict, config: dict) -> dict:
+    vault, subdir, target = _destination(root, manifest, _active_config(root, config))
+    return {
+        "ok": True, "version": 1, "workspace": str(root),
+        **{name: str(root / name) for name in ("profile", "materials", "state", "knowledge", "reports")},
+        **{name: str(root / "state" / name) for name in ("jobs", "collections", "studies", "library-evolution")},
+        "vault": str(vault), "subdir": subdir, "destination": str(target),
+    }
+
+
+def show(path: str | Path | None = None) -> dict:
+    root = resolve_workspace(path)
+    require(root is not None, "尚未选择工作区；请提供 PATH、LORELAB_WORKSPACE 或先激活。")
+    return _report(root, _load(root), runtime.read_config())
+
+
+def validate_state_location(state: Path, target: Path, workspace: Path):
+    """仅供新任务的已选工作区，或学习任务已冻结的工作区身份使用。"""
+    _load(workspace)
+    require(state.is_relative_to(workspace / "state"), "状态目录必须位于已配置工作区的 state/ 内。")
+    _no_links(workspace, state)
+    require(state.resolve() == state, "状态目录含链接或歧义。")
+    _separate(state, target)
+    _separate(state, Path(__file__).resolve().parents[2])
+    _check_destination(workspace, target)
+
+
+def _config_update(root: Path, manifest: dict, vault: Path | None, subdir: str | None) -> tuple[Path, dict]:
+    path = runtime.config_path().expanduser().absolute()
+    require(not path.is_symlink(), "配置文件不能是符号链接。")
+    require(not path.exists() or path.is_file(), "配置文件路径类型冲突。")
+    for parent in path.parents:
+        require(not (parent.exists() or parent.is_symlink()) or parent.is_dir(), "配置文件父目录类型冲突。")
+    config = runtime.read_config()
+    config["workspace"] = str(root)
+    if vault is not None:
+        config["vault"] = str(vault.expanduser().resolve())
+    if subdir is not None:
+        config["subdir"] = subdir
+    default_vault, default_subdir, _ = _destination(root, manifest)
+    config.setdefault("vault", str(default_vault))
+    config.setdefault("subdir", default_subdir)
+    config.setdefault("delete_verified", False)
+    _destination(root, manifest, config)
+    # 配置自身不可占用初始化文件、原材料、规则或任务路径。
+    _separate(path.resolve(), root)
+    return path, config
+
+
+def initialize(path: str | Path, *, activate: bool = False,
+               vault: Path | None = None, subdir: str | None = None) -> dict:
+    root = _absolute(path)
+    require(not root.exists() or root.is_dir(), "工作区路径必须是目录。")
+    existing = root.exists() and any(root.iterdir())
+    if existing:
+        require((root / "workspace.json").exists(), "只在新空目录初始化；已有内容不是工作区。")
+        manifest = _load(root, scan=True)
+    else:
+        manifest = {"version": 1, "destination": {
+            "vault": str(Path(vault).expanduser().resolve()) if vault is not None else ".",
+            "subdir": subdir if subdir is not None else "knowledge",
+        }}
+    _destination(root, manifest)
+    if existing and not activate and (vault is not None or subdir is not None):
+        requested = {k: v for k, v in {
+            "vault": str(Path(vault).expanduser().resolve()) if vault is not None else None,
+            "subdir": subdir,
+        }.items() if v is not None}
+        require(_destination(root, manifest, requested) == _destination(root, manifest),
+                "已有工作区目的地不同；保留 workspace.json，请显式编辑或通过 --activate 配置。")
+    update = _config_update(root, manifest, Path(vault) if vault is not None else None, subdir) if activate else None
+    config = update[1] if update else runtime.read_config()
+    result = _report(root, manifest, config)  # 所有结构与目的地冲突先预检，之后才开始写入。
+    if not existing:
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for name in DIRECTORIES:
+            (root / name).mkdir(mode=0o700)
+        for name, body in {**TEMPLATES, "workspace.json": encoded(manifest).decode("utf-8")}.items():
+            with (root / name).open("xb") as stream:
+                stream.write(body.encode("utf-8"))
+    if update and (not update[0].exists() or read_json(update[0]) != update[1]):
+        atomic(update[0], encoded(update[1]))
+    return {**result, "created": not existing, "activated": activate,
+            **({"config": str(update[0])} if update else {})}
+
+
+def register(subparsers):
+    command = subparsers.add_parser("workspace", help="初始化或查看用户工作区")
+    commands = command.add_subparsers(dest="workspace_action", required=True)
+    init = commands.add_parser("init", help="在新空目录创建工作区与个人规则模板")
+    init.add_argument("path", type=Path)
+    init.add_argument("--activate", action="store_true")
+    init.add_argument("--vault", type=Path)
+    init.add_argument("--subdir")
+    inspect = commands.add_parser("show", help="显示已选工作区的路径，不执行个人规则")
+    inspect.add_argument("path", type=Path, nargs="?")
+
+
+def dispatch(args):
+    if args.workspace_action == "init":
+        return initialize(args.path, activate=args.activate, vault=args.vault, subdir=args.subdir)
+    if args.workspace_action == "show":
+        return show(args.path)
+    raise ValueError("未知 workspace 命令。")

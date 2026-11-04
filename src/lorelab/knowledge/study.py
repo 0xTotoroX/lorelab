@@ -1,4 +1,4 @@
-"""[INPUT]: 显式选择的既有文章、共用标题解析、Agent 审阅和幕布发布器。
+"""[INPUT]: 显式文章、工作区新任务定位与冻结边界、标题解析、Agent 审阅和幕布发布器。
 [OUTPUT]: prepare/submit/publish/verify/status；私有文章快照及不可变学习大纲。
 [POS]: 按需学习流程；只读知识库，不采集来源，不调用 Cubox/Soota。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -25,6 +25,7 @@ from .workflow_state import (
     save,
     seal,
     unseal,
+    validate_state_root,
     write_json,
 )
 
@@ -63,7 +64,17 @@ def _spec(job: Path, state: dict) -> dict:
     )
     vault = destination(spec)
     require(vault.is_absolute() and vault.is_dir() and not vault.is_symlink(), "vault 必须是现有真实目录。")
-    require(not job.is_relative_to(vault) and not vault.is_relative_to(job), "状态目录必须与知识库分离。")
+    if "workspace" in spec:
+        from lorelab.workspace import validate_state_location
+
+        workspace = Path(spec["workspace"])
+        target = Path(spec["article_destination"])
+        require(workspace.is_absolute() and workspace.resolve() == workspace
+                and target.is_absolute() and target.resolve() == target and target.is_relative_to(vault),
+                "study 工作区或文章目的地已改变。")
+        validate_state_location(job, target, workspace)
+    else:
+        require(not job.is_relative_to(vault) and not vault.is_relative_to(job), "状态目录必须与知识库分离。")
     _mubu_options(spec)
     return spec
 
@@ -71,6 +82,8 @@ def _spec(job: Path, state: dict) -> dict:
 def _article_path(spec: dict, relative: str) -> Path:
     require(isinstance(relative, str) and relative, "文章相对路径不能为空。")
     path = destination(spec, relative)
+    if "article_destination" in spec:
+        require(path.is_relative_to(Path(spec["article_destination"])), "文章必须位于工作区实际文章目的地。")
     require(path.name.casefold() not in {"agents.override.md", "gemini.md", "skill.md"}, "拒绝选择指令文件。")
     return path
 
@@ -219,6 +232,17 @@ def prepare(
         "mubu_auth": mubu_auth,
     }
     _mubu_options(spec)
+    root = Path(state_root or default_root("studies")).expanduser().absolute()
+    target = vault
+    if root.resolve().is_relative_to(vault) or vault.is_relative_to(root.resolve()):
+        from lorelab.workspace import resolve_workspace, show
+
+        require(resolve_workspace() is not None, "状态目录必须与知识库分离。")
+        workspace = show()
+        target = Path(workspace["destination"])
+        require(target.is_relative_to(vault), "工作区文章目的地必须位于显式 vault 内。")
+        spec.update(workspace=workspace["workspace"], article_destination=str(target))
+    root = validate_state_root(root, vault, target)
     require(isinstance(article_files, list) and article_files, "必须显式选择至少一份 Markdown 文章。")
     articles = []
     for value in article_files:
@@ -244,8 +268,6 @@ def prepare(
             }
         )
     _unique(articles)
-    root = Path(state_root or default_root()).expanduser().resolve()
-    require(not root.is_relative_to(vault) and not vault.is_relative_to(root), "状态目录必须与知识库分离。")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     job = root / uuid4().hex
     job.mkdir(mode=0o700)
