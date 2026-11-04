@@ -1,20 +1,16 @@
 /**
  * [INPUT]: 真实只读任务、步骤与原始执行记录。
- * [OUTPUT]: 任务选择、状态与记录联动；按需详情，不提供脚本操作。
+ * [OUTPUT]: 任务选择、连线流程与记录联动；按需详情，不提供脚本操作。
  * [POS]: 正式运行观测页面；原版设计 Demo 保留在独立历史分支。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AlertCircle, CheckCircle2, ChevronDown, Circle, Clock3, RefreshCw, X } from 'lucide-react';
+import { Activity, ChevronDown, RefreshCw, X } from 'lucide-react';
 import { Button, SelectField, SwitchField } from '../../components/ui';
-import { currentStep, formatTime, type RunDetail, type RunStatus } from './model';
+import { currentStep, formatTime, type RunDetail } from './model';
+import { RunPipeline, StatusMark } from './RunPipeline';
 import type { RunStore } from './use-runs';
 
-function StatusMark({ status, size = 18 }: { status: RunStatus; size?: number }) {
-  const Icon = status === 'complete' ? CheckCircle2 : status === 'failed' || status === 'attention' ? AlertCircle
-    : status === 'running' ? Activity : status === 'waiting' ? Clock3 : Circle;
-  return <Icon size={size} className={`run-state-icon is-${status}`} aria-hidden="true" />;
-}
 function Records({ task }: { task: RunDetail }) {
   const [selectedId, setSelectedId] = useState(currentStep(task));
   const [follow, setFollow] = useState(true);
@@ -31,15 +27,10 @@ function Records({ task }: { task: RunDetail }) {
       <div className="run-section-heading"><h2 id="run-flow-heading">运行流程</h2>
         {!follow && <Button variant="ghost" onClick={() => { setFollow(true); setDetailsOpen(false); setEventId(null); }}><Activity size={16} />跟随状态</Button>}
       </div>
-      <div ref={flowRef} className="run-pipeline" aria-label="已记录的运行步骤">
-        {task.steps.map(step => <Button key={step.id} variant="ghost"
-          className={`run-step ${selected?.id === step.id ? 'selected' : ''} status-${step.status}`}
-          onClick={() => { setDetailsOpen(!(detailsOpen && selected?.id === step.id)); setSelectedId(step.id); setFollow(false); setEventId(null); }}
-          aria-pressed={selected?.id === step.id} aria-expanded={detailsOpen && selected?.id === step.id}
-          aria-controls={detailsOpen && selected?.id === step.id ? 'run-step-details' : undefined}
-          aria-label={`${step.name}，${step.statusLabel}`} title={step.statusLabel}>
-          <span className="run-step-symbol"><StatusMark status={step.status} size={22} /></span><span>{step.name}</span>
-        </Button>)}
+      <div ref={flowRef}>
+        <RunPipeline task={task} selectedId={selected?.id ?? ''} detailsOpen={detailsOpen} onChoose={id => {
+          setDetailsOpen(!(detailsOpen && selected?.id === id)); setSelectedId(id); setFollow(false); setEventId(null);
+        }} />
       </div>
       {detailsOpen && selected && <section id="run-step-details" className="inline-editor run-details" aria-label={`${selected.name}详情`}>
         <header><h3>{selected.name}</h3><span className="run-status"><StatusMark status={selected.status} />{selected.statusLabel}</span>
@@ -47,6 +38,8 @@ function Records({ task }: { task: RunDetail }) {
         </header>
         <dl><div><dt>记录</dt><dd>{selected.counts.map(count => `${count.label} ${count.count}`).join(' · ')}</dd></div>
           {selected.providers.length > 0 && <div><dt>执行器</dt><dd>{selected.providers.join('、')}</dd></div>}
+          {selected.artifacts.length > 0 && <div><dt>记录产物</dt><dd>{selected.artifacts.join('、')}
+            {selected.artifactCount > selected.artifacts.length && ` 等 ${selected.artifactCount} 个名称`}</dd></div>}
         </dl>
       </section>}
     </section>
@@ -67,6 +60,7 @@ function Records({ task }: { task: RunDetail }) {
     </section>
     <details className="run-provenance"><summary>记录来源</summary><p>{task.recordPath}</p>
       <p>这里显示脚本保存的步骤、错误和警告，不是完整的逐行日志历史。状态时间为记录更新时间，不代表进程仍在运行。</p>
+      <p>连线表示同一输入在脚本中的流程衔接，不是执行时间线。产物名称来自步骤记录，未验证文件是否仍存在。</p>
     </details>
   </div>;
 }

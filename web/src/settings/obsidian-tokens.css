@@ -88,7 +88,11 @@
   --nav-item-background-active: var(--color-base-30);
   --sidebar-width: 212px;
   --sidebar-width-collapsed: 64px;
-  --run-node-background: var(--background-primary-alt);
+  --run-canvas-background: var(--background-primary);
+  --run-canvas-dot: var(--color-base-30);
+  --run-edge: var(--color-base-50);
+  --run-edge-active: var(--text-accent);
+  --run-node-background: var(--background-primary);
   --run-node-border: var(--background-modifier-border);
   --run-node-selected-border: var(--text-accent);
   --run-event-related: var(--background-primary-alt);

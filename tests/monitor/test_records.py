@@ -102,3 +102,54 @@ def test_running_is_a_saved_state_not_a_process_liveness_claim(tmp_path):
     run = RecordStore(tmp_path / "soota", [tmp_path / "knowledge"]).list()["runs"][0]
     assert run["rawStatus"] == "running"
     assert run["statusLabel"] == "运行中（记录）"
+
+
+def test_connections_preserve_input_boundaries_and_analysis_export_branch(tmp_path):
+    writer = JobStore(tmp_path / "soota/jobs")
+    writer.create({"kind": "content-task", "status": "waiting_analysis", "expanded": True, "items": [
+        {"steps": {"images": {"status": "completed"}, "media": {"status": "completed"}}},
+        {"steps": {"analysis": {"status": "waiting_analysis"}, "export": {"status": "completed"},
+                   "content": {"status": "completed"}, "analysis-request": {"status": "completed"},
+                   "custom": {"status": "completed"}}},
+    ]})
+    reader = RecordStore(tmp_path / "soota", [tmp_path / "knowledge"])
+    before = snapshot(tmp_path)
+    result = reader.detail(reader.list()["runs"][0]["id"])
+    assert {(edge["from"], edge["to"]) for edge in result["connections"]} == {
+        ("inputs", "media"), ("media", "images"), ("inputs", "content"),
+        ("content", "analysis-request"), ("analysis-request", "analysis"), ("analysis-request", "export"),
+    }
+    assert [step["id"] for step in result["steps"]] == [
+        "inputs", "media", "content", "images", "analysis-request", "analysis", "export", "custom",
+    ]
+    assert snapshot(tmp_path) == before
+
+
+def test_artifact_names_are_bounded_without_opening_recorded_paths(tmp_path):
+    writer = JobStore(tmp_path / "soota/jobs")
+    writer.create({"kind": "content-task", "status": "completed", "items": [
+        {"steps": {"content": {"status": "completed", "artifacts": [
+            "/do/not/read/context.md", "C:\\private\\context.md", {"path": "/invalid"},
+            *[f"/private/file-{index:02}.md" for index in range(25)],
+        ]}}},
+    ]})
+    reader = RecordStore(tmp_path / "soota", [tmp_path / "knowledge"])
+    before = snapshot(tmp_path)
+    result = reader.detail(reader.list()["runs"][0]["id"])
+    step = result["steps"][0]
+    assert step["artifacts"][0] == "context.md"
+    assert len(step["artifacts"]) == 20 and step["artifactCount"] == 26
+    assert not any("/" in name or "\\" in name for name in step["artifacts"])
+    assert snapshot(tmp_path) == before
+
+
+def test_unrecorded_flow_and_unknown_steps_do_not_gain_connections(tmp_path):
+    writer = JobStore(tmp_path / "soota/jobs")
+    writer.create({"status": "completed", "expanded": False, "items": [
+        {"steps": {"custom": {"status": "completed"}}},
+        {"steps": {"media": {"status": "completed"}}},
+        {"steps": {"content": {"status": "completed"}}},
+    ]})
+    reader = RecordStore(tmp_path / "soota", [tmp_path / "knowledge"])
+    result = reader.detail(reader.list()["runs"][0]["id"])
+    assert result["connections"] == []

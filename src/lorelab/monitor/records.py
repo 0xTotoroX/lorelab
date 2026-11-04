@@ -1,5 +1,5 @@
 """[INPUT]: Soota jobs/*.json 与 LoreLab 状态目录中的 job.json。
-[OUTPUT]: 白名单字段组成的任务、步骤和执行记录；不补造历史事件。
+[OUTPUT]: 白名单任务、步骤衔接、产物名称和执行记录；不补造历史事件。
 [POS]: GUI 只读适配层；不实例化会创建目录/锁的 JobStore 或 open_job。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -13,6 +13,7 @@ import re
 import stat
 from collections import Counter
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -23,6 +24,8 @@ from lorelab.knowledge.workflow_state import default_root
 
 MAX_RECORD_BYTES = 16 * 1024 * 1024
 MAX_EVENTS = 500
+ACQUISITION_STEPS = ("native", "media", "content", "subtitle-export", "data", "images")
+STEP_ORDER = ("inputs", *ACQUISITION_STEPS, "analysis-request", "analysis", "export")
 STEP_NAMES = {
     "inputs": "展开来源", "native": "读取原始数据", "media": "采集媒体", "images": "提取图片",
     "content": "采集原文", "data": "采集数据", "subtitle-export": "导出字幕",
@@ -111,7 +114,7 @@ def _event(key, step, message, detail="", raw="pending") -> dict:
     return {"id": key, "step": step, "message": text(message), "detail": text(detail, 2400), "status": phase(raw)}
 
 
-def _step(key, name, values: list[str], providers=()) -> dict:
+def _step(key, name, values: list[str], providers=(), artifacts=()) -> dict:
     counts = Counter(values)
     statuses = {phase(value) for value in values}
     # 混合结果必须保留为部分完成，不能把整批标成成功。
@@ -121,11 +124,35 @@ def _step(key, name, values: list[str], providers=()) -> dict:
         raw = "running"
     else:
         raw = values[0] if values else "unknown"
+    # 只投影步骤自己登记的文件名，不访问路径，也不猜测其他产物的归属。
+    files = sorted({text(p.replace("\\", "/").rsplit("/", 1)[-1], 160) for p in artifacts if isinstance(p, str) and p})
     return {
         "id": key, "name": name, "status": phase(raw), "statusLabel": status_label(raw),
         "counts": [{"label": status_label(k), "count": v} for k, v in counts.items()],
         "providers": sorted({text(p, 80) for p in providers if p}),
+        "artifacts": files[:20], "artifactCount": len(files),
     }
+
+
+def soota_connections(record: dict) -> list[dict]:
+    """当前执行器内的逻辑衔接，不把多个输入串成一条时间线。
+
+    采集阶段顺序来自 soota.tasks.runner._execute_item；可选获取与续跑
+    可以多次经过这些阶段。分析是外部交接，导出不以分析完成为前提。
+    """
+    edges = set()
+    for item in _rows(record.get("items")):
+        present = {key for key, value in _mapping(item.get("steps")).items() if isinstance(value, dict)}
+        chain = (["inputs"] if record.get("expanded") is True else [])
+        chain += [key for key in ACQUISITION_STEPS if key in present]
+        if "analysis-request" in present:
+            chain.append("analysis-request")
+        edges.update(pairwise(chain))
+        if "analysis-request" in present and "analysis" in present:
+            edges.add(("analysis-request", "analysis"))
+        if "export" in present and chain:
+            edges.add((chain[-1], "export"))
+    return [{"from": source, "to": target} for source, target in sorted(edges)]
 
 
 def soota_detail(record: dict) -> tuple[list[dict], list[dict]]:
@@ -143,13 +170,15 @@ def soota_detail(record: dict) -> tuple[list[dict], list[dict]]:
                 continue
             raw = value.get("status") if isinstance(value.get("status"), str) else "unknown"
             name = STEP_NAMES.get(key, text(key, 80))
-            group = grouped.setdefault(key, {"states": [], "providers": []})
+            group = grouped.setdefault(key, {"states": [], "providers": [], "artifacts": []})
             group["states"].append(raw)
             group["providers"].append(value.get("provider"))
             error = _error(value.get("error"))
             if error:
                 step_errors.add(error)
             artifacts = value.get("artifacts", [])
+            if isinstance(artifacts, list):
+                group["artifacts"].extend(artifacts)
             detail = "\n".join(filter(None, [
                 f"项目：{item_id}",
                 f"执行器：{text(value['provider'], 80)}" if value.get("provider") else "",
@@ -163,8 +192,9 @@ def soota_detail(record: dict) -> tuple[list[dict], list[dict]]:
                 events.append(_event(f"{item_index}:error:{index}", None, message, f"项目：{item_id}", "failed"))
         for index, warning in enumerate(item.get("warnings", []) if isinstance(item.get("warnings"), list) else []):
             events.append(_event(f"{item_index}:warning:{index}", None, text(warning), f"项目：{item_id}", "blocked"))
-    for key, group in grouped.items():
-        steps.append(_step(key, STEP_NAMES.get(key, text(key, 80)), group["states"], group["providers"]))
+    for key in sorted(grouped, key=lambda key: STEP_ORDER.index(key) if key in STEP_ORDER else len(STEP_ORDER)):
+        group = grouped[key]
+        steps.append(_step(key, STEP_NAMES.get(key, text(key, 80)), group["states"], group["providers"], group["artifacts"]))
     if not steps:
         raw = record["status"]
         steps.append(_step("result", "任务结果", [raw], [record.get("provider")]))
@@ -264,6 +294,7 @@ class RecordStore:
             steps, events = soota_detail(record) if kind == "soota" else knowledge_detail(record)
             # 出错记录优先保留；大批次在界面明确标注截断数量。
             ordered = sorted(events, key=lambda event: event["status"] not in {"failed", "attention"})
-            return {**summary, "steps": steps, "events": ordered[:MAX_EVENTS], "eventCount": len(events),
+            return {**summary, "steps": steps, "connections": soota_connections(record) if kind == "soota" else [],
+                    "events": ordered[:MAX_EVENTS], "eventCount": len(events),
                     "recordPath": str(path), "historyAvailable": False}
         raise KeyError(key)
