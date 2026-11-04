@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机只读 API 的运行记录投影。
- * [OUTPUT]: 任务、步骤与执行记录类型及显示辅助函数。
+ * [OUTPUT]: 任务、步骤衔接、产物名称与执行记录类型及显示辅助函数。
  * [POS]: 运行观测契约；没有示例任务或模拟状态机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,10 +12,12 @@ export interface RunSummary {
 export interface RunStep {
   id: string; name: string; status: RunStatus; statusLabel: string;
   counts: { label: string; count: number }[]; providers: string[];
+  artifacts: string[]; artifactCount: number;
 }
 export interface RunEvent { id: string; step: string | null; message: string; detail: string; status: RunStatus }
 export interface RunDetail extends RunSummary {
   steps: RunStep[]; events: RunEvent[]; eventCount: number; recordPath: string; historyAvailable: false;
+  connections: { from: string; to: string }[];
 }
 export interface RunIndex { runs: RunSummary[]; unreadable: number; readOnly: true }
 export function currentStep(task: RunDetail) {

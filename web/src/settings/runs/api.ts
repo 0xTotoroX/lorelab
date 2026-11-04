@@ -30,7 +30,11 @@ export async function loadRun(id: string, signal: AbortSignal): Promise<RunDetai
     || data.historyAvailable !== false || typeof data.recordPath !== 'string' || typeof data.eventCount !== 'number'
     || !data.steps.every(s => s && typeof s.id === 'string' && typeof s.name === 'string' && typeof s.statusLabel === 'string'
       && statuses.has(s.status) && Array.isArray(s.counts) && s.counts.every(c => typeof c.label === 'string' && typeof c.count === 'number')
-      && Array.isArray(s.providers) && s.providers.every(p => typeof p === 'string'))
+      && Array.isArray(s.providers) && s.providers.every(p => typeof p === 'string')
+      && Array.isArray(s.artifacts) && s.artifacts.every(p => typeof p === 'string')
+      && Number.isInteger(s.artifactCount) && s.artifactCount >= s.artifacts.length)
+    || !Array.isArray(data.connections) || !data.connections.every(edge => edge && edge.from !== edge.to
+      && data.steps.some(step => step.id === edge.from) && data.steps.some(step => step.id === edge.to))
     || !data.events.every(e => e && typeof e.id === 'string' && typeof e.message === 'string' && typeof e.detail === 'string'
       && (e.step === null || typeof e.step === 'string') && statuses.has(e.status))) throw new Error('运行详情格式不正确。');
   return data;

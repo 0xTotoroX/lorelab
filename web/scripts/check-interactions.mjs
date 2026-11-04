@@ -19,8 +19,9 @@ function monitorFixture(id = firstRun) {
   const status = complete ? 'complete' : 'failed', statusLabel = complete ? '已完成' : '失败';
   return { id, name: id === firstRun ? '采集任务 A' : '采集任务 B', recordId: id, kind: 'soota', status, statusLabel,
     rawStatus: complete ? 'completed' : 'failed', updatedAt: '2026-11-04T00:00:00Z', itemCount: 1,
-    steps: [{ id: 'inputs', name: '展开来源', status: 'complete', statusLabel: '已完成', counts: [{ label: '已完成', count: 1 }], providers: [] },
-      { id: 'content', name: '采集原文', status, statusLabel, counts: [{ label: statusLabel, count: 1 }], providers: ['http'] }],
+    steps: [{ id: 'inputs', name: '展开来源', status: 'complete', statusLabel: '已完成', counts: [{ label: '已完成', count: 1 }], providers: [], artifacts: [], artifactCount: 0 },
+      { id: 'content', name: '采集原文', status, statusLabel, counts: [{ label: statusLabel, count: 1 }], providers: ['http'], artifacts: complete ? ['context.md'] : [], artifactCount: complete ? 1 : 0 }],
+    connections: [{ from: 'inputs', to: 'content' }],
     events: [{ id: 'inputs', step: 'inputs', message: '来源展开：已完成', detail: '', status: 'complete' },
       { id: 'content', step: 'content', message: complete ? '原文采集完成' : '正文请求超时', detail: '项目：one\n执行器：http', status }],
     eventCount: 2, recordPath: '/test-only/jobs/one.json', historyAvailable: false };
@@ -131,7 +132,8 @@ try {
     Object.defineProperty(w.document,'hidden',{configurable:true,value:false}); w.document.dispatchEvent(new w.Event('visibilitychange'));
     await wait(()=>assert.equal(stage().dataset.motion,'running'));
     stage().getBoundingClientRect=()=>({width:354}); resizeObservers.filter(o=>o.active&&o.target?.classList.contains('flow-stage')).forEach(o=>o.callback([]));
-    await wait(()=>assert.equal(stage().dataset.compact,'true')); assert.equal(w.document.querySelector('.flow-particles').width,708);
+    await wait(()=>assert.equal(stage().dataset.compact,'true'));
+    await wait(()=>assert.equal(w.document.querySelector('.flow-particles').width,708));
   });
   await check('连接图快捷入口也受未保存保护，取消或放弃后导航符合预期', async()=>{
     await user.click(doc.getByRole('switch',{name:'启用 Cubox'}));
@@ -248,6 +250,8 @@ try {
     await click('展开侧栏');
   });
   await check('真实记录契约的节点、错误与筛选联动，详情可收起并回焦', async()=>{
+    assert(w.document.querySelector('[data-run-from="inputs"][data-run-to="content"]'));
+    assert(!w.document.querySelector('.run-node-output'));
     await click('查看记录：正文请求超时');
     assert.equal(button('采集原文，失败').getAttribute('aria-pressed'),'true');
     assert(w.document.querySelector('.run-event-detail').textContent.includes('项目：one'));
@@ -261,6 +265,7 @@ try {
   await check('刷新同步脚本新状态，保留手动选中节点，任务选择可切换', async()=>{
     monitorComplete=true; await click('刷新');
     await wait(()=>assert(button('采集原文，已完成')));
+    assert.equal(w.document.querySelector('.run-node-output').textContent,'context.md');
     assert.equal(button('展开来源，已完成').getAttribute('aria-pressed'),'true');
     await select('选择任务','采集任务 B');
     await wait(()=>assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B'));
