@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 本机真实设置与只读运行记录。
- * [OUTPUT]: 文件与规则、服务、采集设置和运行观测；共享主题与草稿保护。
+ * [OUTPUT]: 文件与规则、交互连接图、服务设置和运行观测；共享主题与草稿保护。
  * [POS]: 唯一 GUI 入口，不再使用配置示例或模拟诊断。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, FileDiff, FolderCheck, RefreshCw, RotateCcw, Save } from 'lucide-react';
-import { Button, Modal } from '../components/ui';
+import { Button, Modal, Segments } from '../components/ui';
 import { ConfigPage } from './ConfigSections';
+import { ServiceOverview, type OverviewState } from './ServiceOverview';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { RunMonitor } from './runs/RunMonitor';
 import { useRuns } from './runs/use-runs';
@@ -22,6 +23,8 @@ export function SettingsApp({ initialPage = 'storage' }: { initialPage?: Categor
     return categories.some(c => c.id === page) ? page as Category : initialPage;
   });
   const runs = useRuns(category === 'diagnostics');
+  const [serviceView, setServiceView] = useState(() => new URLSearchParams(window.location.search).get('view') === 'settings' ? 'settings' : 'overview');
+  const [overview, setOverview] = useState<OverviewState>({ selected: 'yt-dlp', expanded: false, paused: false });
   const [modal, setModal] = useState<'changes' | 'unsaved' | null>(null);
   const [pending, setPending] = useState<Category | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -48,7 +51,9 @@ export function SettingsApp({ initialPage = 'storage' }: { initialPage?: Categor
         {category !== 'diagnostics' && <>
           {store.error && <div className="settings-feedback error-feedback" role="alert"><strong>{store.error}</strong>{store.changes.length > 0 && <p>“重新读取”会保留你的修改；重新核对后再保存。</p>}</div>}
           {!store.data && !store.error && <p role="status">正在读取本机配置与文件位置…</p>}
-          <ConfigPage page={category} store={store} />
+          {category === 'services' && store.data && <div className="service-view-switch"><Segments label="连接视图" value={serviceView} onChange={setServiceView}
+            items={[{ value: 'overview', label: '连接概览' }, { value: 'settings', label: '服务配置' }]} /></div>}
+          {category === 'services' && serviceView === 'overview' ? <ServiceOverview theme={theme} store={store} navigate={navigate} state={overview} update={setOverview} /> : <ConfigPage page={category} store={store} />}
         </>}
         {category === 'diagnostics' && <RunMonitor store={runs} />}
       </div></main>
