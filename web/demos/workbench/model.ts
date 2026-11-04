@@ -20,14 +20,11 @@ export interface Artifact {
   name: string;
   step: number;
   kind: string;
-  summary: string;
   content: string;
 }
 export interface Task {
   id: string;
   title: string;
-  subtitle: string;
-  source: string;
   sourceCount: number;
   status: RunStatus;
   active: number;
@@ -45,55 +42,40 @@ export const steps = [
   {
     id: "source",
     name: "选择来源",
-    owner: "Cubox",
     detail: "保留来源与引用",
-    icon: "source",
     output: "sources.json",
-    description: "读取选定来源，保留标题、链接与引用关系。",
     input: "已选择的收藏",
     result: "来源清单",
   },
   {
     id: "capture",
     name: "采集原文",
-    owner: "Soota",
     detail: "获取完整上下文",
-    icon: "capture",
     output: "context.md",
-    description: "采集完整原文，保留上下文。",
     input: "来源清单",
     result: "原文上下文",
   },
   {
     id: "analysis",
     name: "分析与审阅",
-    owner: "Agent",
     detail: "提交分析结果",
-    icon: "analysis",
     output: "analysis.json",
-    description: "阅读原文，核对观点与来源，再提交分析。",
     input: "原文上下文",
     result: "已审阅的分析提交",
   },
   {
     id: "render",
     name: "整理笔记",
-    owner: "LoreLab",
     detail: "校验并渲染内容",
-    icon: "render",
     output: "note.md",
-    description: "将已审阅的内容整理为笔记，保留来源依据。",
     input: "分析提交",
     result: "带来源的 Markdown 笔记",
   },
   {
     id: "delivery",
     name: "交付产物",
-    owner: "Obsidian",
     detail: "核对目标与产物",
-    icon: "delivery",
     output: "delivery.json",
-    description: "核对笔记、来源与目标位置，确认这次交付。",
     input: "渲染后的笔记",
     result: "交付记录",
   },
@@ -140,14 +122,12 @@ function artifactsFor(title: string): Artifact[] {
       name: "sources.json",
       step: 0,
       kind: "来源",
-      summary: "来源链接与引用关系",
       content: sourceContent,
     },
     {
       name: "context.md",
       step: 1,
       kind: "原文",
-      summary: "3 份来源，按原文整理",
       content:
         "# 原文上下文 · 示例\n\n## 为笔记保留来源\n\n理解一份材料时，应保留它回答的问题、适用条件与来源。脱离这些条件的摘要，可能会改变原文含义。\n\n## 从原文到可复用的知识\n\n把来源快照与自己的理解分开保存，有助于后续核对。来源可以支持多个主题，笔记也可以综合多个来源。\n\n## 建立轻量的审阅流程\n\n先完整阅读，再检查引用与推断，最后核对交付内容。\n\n---\n以上均为演示文案，并非网络采集结果。",
     },
@@ -155,7 +135,6 @@ function artifactsFor(title: string): Artifact[] {
       name: "analysis.json",
       step: 2,
       kind: "分析",
-      summary: "示例分析与来源映射",
       content: JSON.stringify(
         {
           demo: true,
@@ -172,14 +151,12 @@ function artifactsFor(title: string): Artifact[] {
       name: "note.md",
       step: 3,
       kind: "笔记",
-      summary: "完整笔记与来源依据",
       content: `# ${title}\n\n一篇能够长期使用的笔记，应当让后来的读者知道：它在回答什么问题，结论来自哪里，哪些部分是作者自己的理解。\n\n## 保留来源的上下文\n\n采集阶段保留原文与链接，分析阶段再建立观点和证据之间的关系。这样，即使观点后来发生变化，也能够回到来源重新判断。\n\n## 让审阅成为一个明确步骤\n\n内容整理完成后，检查适用条件、引用和推断是否清楚，再把核对过的版本交付到知识库。已有人工修改需要另行审阅。\n\n## 来源\n\n- [为笔记保留来源](https://example.com/notes-and-sources)\n- [从原文到可复用的知识](https://example.com/reusable-knowledge)\n- [建立轻量的审阅流程](https://example.com/review-workflow)\n\n> 独立工作台示例；以上内容预先编写，未访问真实来源或知识库。`,
     },
     {
       name: "delivery.json",
       step: 4,
       kind: "交付",
-      summary: "示例目标与内容核对",
       content: JSON.stringify(
         {
           demo: true,
@@ -198,15 +175,12 @@ export function initialState(): State {
   const create = (
     id: string,
     title: string,
-    subtitle: string,
     status: RunStatus,
     active: number,
     completed: number,
   ): Task => ({
     id,
     title,
-    subtitle,
-    source: "Cubox 收藏",
     sourceCount: 3,
     status,
     active,
@@ -216,14 +190,7 @@ export function initialState(): State {
     artifacts: artifactsFor(title),
     logs: [],
   });
-  const ready = create(
-    "DEMO-104",
-    "从收藏到知识笔记",
-    "3 篇文章 · 笔记整理",
-    "ready",
-    0,
-    0,
-  );
+  const ready = create("DEMO-104", "从收藏到知识笔记", "ready", 0, 0);
   ready.logs = [
     {
       id: 1,
@@ -233,14 +200,7 @@ export function initialState(): State {
       detail: "已选择 3 份演示来源，等待运行。",
     },
   ];
-  const failed = create(
-    "DEMO-103",
-    "一份待恢复的采集",
-    "网页原文 · 需要处理",
-    "failed",
-    1,
-    1,
-  );
+  const failed = create("DEMO-103", "一份待恢复的采集", "failed", 1, 1);
   failed.logs = [
     {
       id: 1,
@@ -264,14 +224,7 @@ export function initialState(): State {
       detail: "示例服务未在预期时间内返回正文。重试会保留已完成的来源步骤。",
     },
   ];
-  const done = create(
-    "DEMO-102",
-    "让知识保留来处",
-    "3 篇文章 · 5 份产物",
-    "complete",
-    4,
-    5,
-  );
+  const done = create("DEMO-102", "让知识保留来处", "complete", 4, 5);
   done.logs = steps.map((s, i) => ({
     id: i + 1,
     step: i,
@@ -328,7 +281,7 @@ function tick(task: Task): Task {
       2,
       "warning",
       "等待 Agent 分析提交",
-      "原文已就绪。查看示例分析后，点击“提交示例分析”继续。",
+      "原文已就绪。审阅示例分析后，提交并继续。",
     );
   return log(
     next,
