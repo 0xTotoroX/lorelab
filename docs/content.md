@@ -10,6 +10,7 @@
 | 单来源分析、笔记、阅读文章或大纲 | `lorelab content ingest`；提交使用 `lorelab content resume` |
 | 对已有包校验并保存分析结果 | `lorelab content render` |
 | 将已有包导出到明确目录 | `lorelab content export` |
+| 列出本地 Markdown 原件，或核对整理前后的原件保全 | `lorelab content check FILE [--before OLD]` |
 | 将选定 Cubox 收藏或内容包组织成知识文章并核对交付 | `lorelab knowledge`，见[知识流程](knowledge.md) |
 | 从明确选定的已有文章制作幕布学习树 | `lorelab study`，见[独立学习任务](knowledge.md#独立学习任务-study) |
 
@@ -74,6 +75,32 @@ lorelab content export --bundle /path/to/bundle --vault /path/to/KnowledgeVault 
 导出按来源生成稳定目录，保留包内相对附件链接，以历史文件名 `.soota-export.json` 记录受管文件 SHA。已有未登记文件或人工修改导致冲突时保留原文件；采集或渲染的 `--force` 不绕过导出保护。整包复制不等于按主题写成文章，也不等于完成分类、查重或知识合并。
 
 分类由 Agent 先读取指定目的地的 `AGENTS.md`、所引用的本地规则及相关既有笔记，再判断新增、补充、重复或分歧。需要合并已有笔记时，在当前授权内单独审阅修改并回读，保全人工内容，不为避开冲突另存重复主题。CLI 不解释个人规则、不推断分类，也不重组知识库。`knowledge publish` 只接受新路径或字节完全相同的已有文件，不会自动覆盖、合并或更新旧笔记。
+
+## 只读原件检查
+
+```sh
+lorelab content check /path/to/article.md
+lorelab content check /path/to/article.md --before /path/to/original.md --json
+# 布局检查按需启用；标题和来源 URL 均由调用者明确指定：
+lorelab content check /path/to/article.md --h1-matches-filename \
+  --source-heading "References" --source-url "https://example.org/source"
+```
+
+`check` 只读取本地 UTF-8 Markdown，默认输出 JSON（也接受 `--json`），不读取用户配置、不调用模型或网络、不创建任务、不修改文件。通过时退出 `0`；原件缺失或改动、可选布局不符、参数、文件读取或编码错误均以 JSON 报告并退出 `1`。结果沿用 content 的 `CommandResult`：`data.artifacts` 列出原件及行范围，`data.issues` 列出问题；`--before` 指定的文件只作为比较基线。
+
+解析使用 [markdown-it-py token API](https://markdown-it-py.readthedocs.io/en/latest/using.html)。原件包括围栏及缩进代码、行内代码、普通/引用式链接、自动链接、图片目标和显式 HTTP(S) 裸 URL。支持 `~~~`、三个或更多反引号、较长围栏包住较短围栏，以及列表/引用容器内的代码。代码原件内部不再递归解释 Markdown；其中的标题与链接不会参与正文布局检查。
+
+代码记录正文 `content`、完整语言信息 `info`、语言名 `language`（块代码）、原文 `raw` 和行范围。JSON 清单保留所读取的本地原件值，不套用采集日志的脱敏改写。比较保留正文空白、换行形式、行内代码内部的空格以及语言/附加信息；围栏符号和长度、`info` 两端空白不参与比较。块代码的 `raw` 保留原始包装，逻辑正文移除列表/引用前缀；遇到 Markdown 的制表符缩进展开时，逻辑正文沿用解析器结果，原始行仍在 `raw` 中。行内原件的行范围定位到其所属正文块。
+
+`--before` 按完整原件值检查，不用前缀或子串判断；`--port 8` 改成 `--port 80` 会失败。代码必须继续作为代码原件存在；将行内代码改为普通叙述不会视为保全。链接比较解析后的完整目标，包含参数和片段；引用式、普通及裸 URL 可以互换，链接标签和提示标题不作为保全对象。重复原件允许合并为一次，但每个不同的原件都必须保留；新增原件允许存在，不按数量或字数变化评分。
+
+可选布局参数彼此独立于原件比较：
+
+- `--h1-matches-filename`：正文根层级必须恰有一个 H1，其完整可见标题等于文件名（去扩展名），不限制语言或长度。
+- `--source-heading TEXT`：正文根层级必须恰有一个与 TEXT 完全相同的标题，且它是最后一个正文标题；不猜测“来源”的名字或站点。
+- `--source-url URL`：可重复，需同时指定 `--source-heading`。每个完整链接必须位于该来源区，且不能在来源区之前出现；代码原件内的 URL 不算正文链接，也不能代替来源区引用。未指定的链接没有位置约束。
+
+检查只覆盖显式 Markdown 原件，不证明论证、条件、含义或全文覆盖。HTML 内的代码/链接、Obsidian 专有语法和无协议的域名不在保证范围；裸 URL 按正文边界及配对括号识别，句末标点视为叙述标点，需要保留有歧义的 URL 尾字符时使用普通链接或 `<URL>`。CommonMark 允许未闭合围栏延续至容器或文件末尾，此命令按该规则提取内容，不另作 Markdown 语法审计。
 
 ## 旧入口与恢复
 
