@@ -1,0 +1,110 @@
+# 用户工作区
+
+工作区把个人规则、原材料、交付和任务状态放在独立目录中。初始化只需要本地文件系统，不读取个人 runbook、不连接账号、不安装组件，也不执行 Markdown 中的自然语言。
+
+## 命令
+
+```sh
+lorelab workspace init /path/to/workspace
+lorelab workspace init /path/to/workspace --activate
+lorelab workspace init /path/to/workspace --activate --vault /path/to/vault --subdir _AI/知识
+lorelab workspace show
+lorelab workspace show /path/to/workspace
+```
+
+`init` 接受不存在的目录或已有空目录；重复初始化同一完整 v1 工作区时保持已有文件的字节与修改时间，包括人工编辑的规则、忽略规则及 `workspace.json` 的未知字段。非空的普通目录、缺失结构、类型冲突、无效版本或内部符号链接会报错。所有结构、目的地和待激活配置的冲突均在写入前检查，不覆盖已有内容。运行中不应由其他进程同时改动初始化目录；磁盘故障等写入中断不保证跨文件事务恢复。
+
+已有工作区上的 `--activate --vault/--subdir` 只更新运行配置，保留原有 `workspace.json`。没有 `--activate` 时，显式目的地写入新工作区的元数据；已有工作区若目的地不同会拒绝，避免重写人工配置。外部 vault 必须已经存在；文章子目录可以稍后由既有交付流程创建。
+
+## 目录与元数据
+
+```text
+workspace/
+├── workspace.json
+├── AGENTS.md
+├── .gitignore
+├── profile/
+│   ├── AGENTS.md
+│   └── extraction.md
+├── materials/
+├── knowledge/
+├── state/
+│   ├── jobs/
+│   ├── collections/
+│   ├── studies/
+│   └── library-evolution/
+└── reports/
+```
+
+`profile/` 提供可编辑的个人偏好与提炼规则，供 Agent 在任务中实读。`materials/` 保存原始证据，`knowledge/` 是默认文章目录，`reports/` 保存核验结果。启用外部知识目的地后，空的 `knowledge/` 目录仍保留。
+
+新建 `workspace.json`：
+
+```json
+{
+  "version": 1,
+  "destination": {
+    "vault": ".",
+    "subdir": "knowledge"
+  }
+}
+```
+
+`vault` 为 `.` 时指工作区本身；外部 vault 存绝对路径。`subdir` 是非空、无路径穿越的相对目录。固定目录名不接受重定向。规则模板不含个人账号、密钥或个人路径；初始化程序不会读取规则正文。
+
+默认 `.gitignore` 排除 `materials/`、`knowledge/`、`state/`、`reports/` 和可能包含本机绝对路径的 `workspace.json`。可自行单独管理 `profile/` 或手动调整忽略规则。CLI 不执行 `git init`。初始化检查仅遍历工作区内部，不跟随其中的符号链接；工作区外某份 runbook 指向 `profile/` 的链接不属于其检查范围。`show` 检查固定结构及实际返回路径，不遍历全部原材料正文。
+
+## 激活与读取优先级
+
+`--activate` 写入既有 `runtime.config_path()` 指向的配置，包括历史兼容配置位置。只合并工作区绝对路径、显式传入的 `vault/subdir` 及缺失字段的默认值：
+
+- 已有且未显式指定的 `vault/subdir` 保持原值；缺失时分别补工作区默认 vault 和 subdir。
+- `delete_verified` 缺失时补 `false`；已有值、`cleanup_after`、幕布设置及未知字段原样保留。不触发删除或扩大清理条件。
+- 不激活时不写运行配置。配置文件不可与工作区内部路径重叠，也不接受符号链接配置文件。
+
+工作区选择依次为：显式 `PATH`、`LORELAB_WORKSPACE`、运行配置中的 `workspace`。没有选择时 `show` 报错，不猜测当前目录。已选择但损坏的工作区报错，不静默回退。`show` 返回 `workspace/profile/materials/knowledge/state/reports`、四类状态目录，以及 `vault/subdir/destination` 的绝对路径。所选工作区与运行配置中的 `workspace` 相同时，实际目的地采用运行配置；其他工作区采用自己的元数据。返回结果不包含未知配置或个人规则正文。
+
+## 新任务与旧任务
+
+`default_root()` 保留全部既有环境变量的优先级：
+
+1. `LORELAB_STATE_DIR`
+2. `SOOTA_KNOWLEDGE_STATE_DIR`
+3. `LOREHUB_STATE_DIR`
+4. `SOOTA_DATA_DIR` 下的 `knowledge/jobs`
+5. `XDG_STATE_HOME` 下的 `lorelab/jobs`
+6. 已选工作区的 `state/jobs`
+7. 原有 `~/.local/state/lorelab/jobs`
+
+显式任务 `state_root` 继续优先。仅在工作区决定默认位置时，学习任务使用 `state/studies`；没有工作区或由旧环境变量指定位置时，study 保留原位置。collection 与 library evolution 继续使用 `default_root().parent` 下的同级目录。
+
+激活不查找、迁移或重封旧任务。旧 JOB 继续以原绝对路径、身份与冻结指纹恢复。使用 Vault 内工作区例外创建的学习任务会额外冻结 `workspace` 和 `article_destination`，因此切换活动工作区不改变该任务的文章边界；没有这些字段的历史任务保持原校验。
+
+## Obsidian 中的分离边界
+
+允许工作区位于 Vault 的 `_AI/资料/workspace`，实际文章交付到 `_AI/知识`。默认的 `workspace/knowledge` 也可运行知识批次、学习和分类演进准备；学习仍须显式选择文章，分类演进仍须先初始化知识分类，所需服务参数遵循原有 CLI 契约。
+
+新任务原本要求状态目录与整个 vault 分离。例外只在已选择有效工作区时生效：状态必须位于该工作区的 `state/` 内，与实际文章目录及产品源码互不包含。文章目的地也不得与工作区的 `materials/`、`profile/`、`state/` 或 `reports/` 重叠。工作区和文章目的地均不可放入产品源码目录。不接受另一个工作区的状态目录、状态目录中的链接、把整个 vault 当文章目的地，或从材料目录创建学习任务来绕过这些边界。
+
+未选择工作区时保留原有状态目录与 vault 分离检查。已经冻结的任务不因新增默认位置而重新分配目录。
+
+## 主 CLI 接入 API
+
+本模块提供接线接口；主 CLI 的注册与分发由整合方完成：
+
+```python
+from lorelab import workspace
+
+# parser.add_subparsers(dest="command", required=True) 的返回值
+workspace.register(subparsers)
+
+# 主 dispatch 中
+if args.command == "workspace":
+    return workspace.dispatch(args)
+```
+
+`register` 注册 `workspace init PATH [--activate] [--vault PATH] [--subdir NAME]` 和 `workspace show [PATH]`，子命令字段名为 `workspace_action`。`dispatch` 返回可序列化字典，不自行打印；失败沿用 `RuntimeError/ValueError/OSError` 错误边界。
+
+可直接调用 `initialize(path, *, activate=False, vault=None, subdir=None)`、`show(path=None)` 和 `resolve_workspace(path=None)`。`resolve_workspace` 返回已验证的 `Path`，没有工作区时返回 `None`；`initialize/show` 返回上述结果字典。`workflow_state.validate_state_root(value, vault, target)` 供新任务共用分离校验，返回规范化的状态根目录。主 CLI 既有知识配置保存也须保留未知字段，避免后续知识初始化丢掉 `workspace`。
+
+离线验收使用临时目录、合成资料和 fake CLI，覆盖实际 prepare/status、旧任务冻结文件保全、符号链接、冲突预检、删除默认值及配置字段保全。它不代表真实账号或云端发布已验收。

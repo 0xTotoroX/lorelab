@@ -1,4 +1,4 @@
-"""[INPUT]: 真实文章清单、用户反馈、新材料与 Agent 分类审阅。
+"""[INPUT]: 真实文章清单、用户反馈、新材料、工作区状态边界与 Agent 分类审阅。
 [OUTPUT]: 可预览、可恢复、可撤回的分类及导航更新；原文保持原位。
 [POS]: library 的反馈闭环；语义判断由当前 Agent 完成，不调用额外模型。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -28,6 +28,7 @@ from .workflow_state import (
     save,
     seal,
     unseal,
+    validate_state_root,
     write_json,
 )
 
@@ -51,8 +52,7 @@ def prepare(vault: Path, subdir: str, feedback: str = "", context: Path | None =
             "destination": str(vault / subdir), "with_outline": False}
     target = destination(spec)
     require(target.is_dir(), "请先初始化知识目录。")
-    root = Path(state_root or default_root().parent / "library-evolution").expanduser().resolve()
-    require(not root.is_relative_to(vault) and not vault.is_relative_to(root), "演进记录必须与知识库分离。")
+    root = validate_state_root(state_root or default_root().parent / "library-evolution", vault, target)
     with writer(spec):
         taxonomy = library.load(target)
         require(taxonomy is not None, "请先运行 knowledge library init。")

@@ -1,5 +1,5 @@
 """[INPUT]: 私有 job 文件、固定目的地和 CLI JSON。
-[OUTPUT]: 持久化、线程/进程锁、不可变文件与路径校验、旧批次交付兼容。
+[OUTPUT]: 持久化、锁、不可变文件与路径校验、工作区新任务定位及旧批次兼容。
 [POS]: workflow 共用的本地状态边界；不调用服务。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
 """
@@ -105,14 +105,39 @@ def save(job: Path, state: dict):
     write_json(job / "job.json", state)
 
 
-def default_root() -> Path:
+def default_root(workspace_kind: str = "jobs") -> Path:
     for name in ("LORELAB_STATE_DIR", "SOOTA_KNOWLEDGE_STATE_DIR", "LOREHUB_STATE_DIR"):
         if os.environ.get(name):
             return Path(os.environ[name]).expanduser()
     if os.environ.get("SOOTA_DATA_DIR"):
         return Path(os.environ["SOOTA_DATA_DIR"]).expanduser() / "knowledge/jobs"
+    # 既有环境变量（包括 XDG_STATE_HOME）均优先；仅工作区启用新的任务分类目录。
+    if not os.environ.get("XDG_STATE_HOME"):
+        from lorelab.workspace import resolve_workspace
+
+        workspace = resolve_workspace()
+        if workspace is not None:
+            require(workspace_kind in {"jobs", "studies"}, "未知工作区任务类型。")
+            return workspace / "state" / workspace_kind
     base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))).expanduser()
     return base / "lorelab/jobs"
+
+
+def validate_state_root(value: Path, vault: Path, target: Path) -> Path:
+    """只为新任务放宽 vault 外层边界；未选工作区时保持原有检查。"""
+    from lorelab.workspace import resolve_workspace, validate_state_location
+
+    raw = Path(value).expanduser().absolute()
+    root = raw.resolve()
+    workspace = resolve_workspace()
+    overlap = root.is_relative_to(vault) or vault.is_relative_to(root)
+    in_workspace = workspace is not None and (
+        raw.is_relative_to(workspace) or root.is_relative_to(workspace)
+    )
+    if overlap or in_workspace:
+        require(workspace is not None, "状态目录必须与知识库分离。")
+        validate_state_location(raw, target, workspace)
+    return root
 
 
 _thread_locks: dict[str, threading.Lock] = {}

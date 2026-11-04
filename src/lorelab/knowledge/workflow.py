@@ -1,4 +1,4 @@
-"""[INPUT]: 显式收藏、目的地及可选分类体系、Agent 审阅与 runtime.run_json。
+"""[INPUT]: 显式收藏、目的地、工作区状态边界、可选分类体系、Agent 审阅与 runtime.run_json。
 [OUTPUT]: 默认文章交付及显式大纲交付的持久化知识流程。
 [POS]: LoreLab 知识交付编排；来源采集和跨来源文章任务分别保留恢复状态。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md。
@@ -26,6 +26,7 @@ from .workflow_state import (
     save,
     seal,
     unseal,
+    validate_state_root,
     wants_outline,
     write_json,
 )
@@ -136,8 +137,7 @@ def prepare(
     taxonomy = library.load(target)
     if taxonomy is not None:
         spec["library"] = taxonomy
-    root = Path(state_root or default_root()).expanduser().resolve()
-    require(not root.is_relative_to(vault) and not vault.is_relative_to(root), "状态目录必须与知识库分离。")
+    root = validate_state_root(state_root or default_root(), vault, target)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     job = root / uuid4().hex
     job.mkdir(mode=0o700)
