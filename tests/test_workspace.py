@@ -111,7 +111,9 @@ def test_init_show_templates_and_no_runbook_reads(tmp_path, isolated, monkeypatc
         assert (root / name).is_dir()
     for name in ("materials", "knowledge", "state", "reports"):
         assert f"/{name}/" in (root / ".gitignore").read_text()
-    assert "/profile/" not in (root / ".gitignore").read_text()
+    assert "/profile/" in (root / ".gitignore").read_text()
+    assert (root / "profile/workflows").is_dir()
+    assert not (root / "profile/tracking.json").exists()
     assert all("/Users/" not in (root / p).read_text() for p in ws.TEMPLATES)
 
 
@@ -128,6 +130,16 @@ def test_idempotent_preserves_all_human_edits_and_unknown_metadata(tmp_path):
     before = snapshot(root)
     assert not cli("init", root)["created"]
     assert snapshot(root) == before
+
+
+def test_older_workspace_without_workflows_stays_valid_and_untouched(tmp_path):
+    root = tmp_path / "workspace"
+    cli("init", root)
+    (root / "profile/workflows").rmdir()
+    before = snapshot(root)
+    assert cli("show", root)["workflows"] == str(root / "profile/workflows")
+    assert not cli("init", root)["created"]
+    assert snapshot(root) == before and not (root / "profile/workflows").exists()
 
 
 @pytest.mark.parametrize("kind", ["occupied", "file", "version", "wrong-dir", "wrong-file", "incomplete"])

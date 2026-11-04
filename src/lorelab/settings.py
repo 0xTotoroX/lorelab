@@ -144,12 +144,15 @@ class SettingsStore:
                     locations.append({"key": key, "label": label, "path": str(path), "purpose": purpose,
                                       "exists": path.exists(), "directory": path.is_dir()})
 
-            location("source", "LoreLab 程序", runtime.root(), "通用功能、流程与检查在这里开发。")
+            location("source", "LoreLab 程序", runtime.root(), "通用功能、检查与经明确选入的公共流程在这里开发。")
             if report:
                 location("workspace", "个人工作目录", report["workspace"], "普通文件夹；规则、材料、任务和报告留在这里。")
                 location("destination", "文章保存位置", report["destination"], "完成并核验的文章交付到这里。")
                 for key, label, purpose in [
                     ("profile", "个人规则", "分类偏好与提炼要求。"), ("materials", "原始材料", "待处理内容和来源副本。"),
+                    ("workflows", "我的流程", "你自己的步骤与产物要求，由 Agent 读取并组合通用功能。"),
+                    ("tracking_registry", "关注名单", "公开博主账号和启用状态；首次登记时创建。"),
+                    ("tracking_state", "追踪进度", "目录基线、新视频差异、检查批次与产物回执。"),
                     ("state", "任务进度", "新任务的步骤、核验和恢复记录。"), ("reports", "核验报告", "批次结果和检查证据。"),
                     ("knowledge", "工作目录内的文章目录", "初始化保留位置；实际文章去向以上面的保存位置为准。"),
                 ]:
