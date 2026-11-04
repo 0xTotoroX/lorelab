@@ -27,6 +27,7 @@ function monitorFixture(id = firstRun) {
     eventCount: 2, recordPath: '/test-only/jobs/one.json', historyAvailable: false };
 }
 let settingsOnline=true, rejectSave=false, settingsRevision=1;
+const settingsWrites=[];
 const field=(key,label,group,page,kind,value,locked='')=>({key,label,group,page,kind,value,locked,options:[],note:'',source:'/test-only/config.json'});
 let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:true,
  fields:[field('workspace','个人工作目录','文章与个人文件','storage','path','/test-only/personal'),
@@ -35,8 +36,16 @@ let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:t
  {...field('soota.routing.disabled_providers','停用的来源','来源选择','capture','list',[]),options:['yt-dlp','opencli','opencli-mcp','tikhub','monid','treg','weir']},
  field('soota.monid.enabled','启用','Monid','services','boolean',false),field('soota.monid.base_url','服务地址','Monid','services','text','https://test-only.invalid/monid'),
  field('soota.treg.enabled','启用','Treg','services','boolean',false),field('soota.weir.enabled','启用','Weir','services','boolean',true),
- field('soota.opencli_mcp.enabled','启用','OpenCLI MCP','services','boolean',false)],
- locations:[{key:'workspace',label:'个人工作目录',path:'/test-only/personal',purpose:'普通个人文件夹。',exists:true,directory:true},{key:'destination',label:'文章保存位置',path:'/test-only/personal/knowledge',purpose:'完成的文章。',exists:true,directory:true}],
+ field('soota.opencli_mcp.enabled','启用','OpenCLI MCP','services','boolean',false),
+ field('soota.monid.timeout_seconds','请求超时（秒）','Monid','services','number',75),
+ field('soota.opencli.binary','命令位置','OpenCLI','services','text','/test-only/opencli'),
+ field('soota.routing.priorities','按平台与内容设置顺序','来源选择','capture','json',{youtube:['yt-dlp']}),
+ field('soota.asr.model','转写模型','音频与转写','capture','text','existing-model'),
+ field('runbook','操作手册（可选）','文章与个人文件','storage','path','/test-only/runbook.md'),
+ field('future.technical','未来内部参数','新内部设置','storage','text','keep-in-file'),
+ {...field('soota.payment.mode','付费确认方式','费用确认','capture','select','ask'),options:['ask','auto']}],
+ locations:[{key:'workspace',label:'个人工作目录',path:'/test-only/personal',purpose:'普通个人文件夹。',exists:true,directory:true},{key:'destination',label:'文章保存位置',path:'/test-only/personal/knowledge',purpose:'完成的文章。',exists:true,directory:true},
+ {key:'soota-cache',label:'采集缓存',path:'/test-only/internal-cache',purpose:'内部缓存。',exists:true,directory:true}],
  tools:['LoreLab','Soota','Cubox CLI','幕布 CLI'].map(name=>({name,purpose:'测试入口',available:true,path:'/test-only/cli'}))};
 const response=(value,status=200)=>({ok:status===200,status,headers:{get:()=> 'application/json'},json:async()=>structuredClone(value)});
 const options = {
@@ -64,6 +73,7 @@ const options = {
         if(path==='/api/settings/check') return response({ok:true,message:'设置和目录检查通过；尚未保存。'});
         if(path==='/api/settings/open') return response({ok:true,message:'已打开所在文件夹。'});
         assert.equal(request.method,'PATCH');
+        settingsWrites.push(body.changes);
         if(rejectSave) return response({error:'配置已在其他地方修改，请重新读取。'},409);
         savedSettings={...savedSettings,revision:String(++settingsRevision),fields:savedSettings.fields.map(f=>Object.hasOwn(body.changes,f.key)?{...f,value:body.changes[f.key]}:f)};
         return response(savedSettings);
@@ -139,17 +149,46 @@ try {
     assert(button('选择连接 Cubox').textContent.includes('入口可用')); assert(button('选择连接 幕布').textContent.includes('入口可用'));
     assert.equal(edge('Monid-soota').dataset.active,'false'); assert.equal(edge('Weir-soota').dataset.active,'true');
     assert(!doc.queryByRole('button',{name:'测试当前连接'}));
-    await click('选择连接 Monid'); assert.equal(doc.getByRole('textbox',{name:'服务地址'}).value,'https://test-only.invalid/monid');
-    await user.click(doc.getByRole('switch',{name:'启用'})); assert.equal(edge('Monid-soota').dataset.active,'true');
-    await tab('服务配置'); const section=await expand('Monid'); assert.equal(section.getByRole('switch',{name:'启用'}).getAttribute('aria-checked'),'true');
+    await click('选择连接 Monid'); assert(!w.document.querySelector('[aria-label="服务地址"]'));
+    await user.click(doc.getByRole('switch',{name:'使用 Monid'})); assert.equal(edge('Monid-soota').dataset.active,'true');
+    await tab('服务配置'); assert.equal(doc.getByRole('switch',{name:'使用 Monid'}).getAttribute('aria-checked'),'true');
     await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
     await tab('连接概览'); assert.equal(edge('Monid-soota').dataset.active,'true'); assert.equal(button('选择连接 Monid').getAttribute('aria-pressed'),'true');
-    await click('选择连接 yt-dlp'); await user.click(doc.getByRole('checkbox',{name:'monid',exact:true}));
-    assert.equal(edge('Monid-soota').dataset.active,'false'); assert(button('选择连接 Monid').textContent.includes('已停用'));
-    await click('撤销'); assert.equal(edge('Monid-soota').dataset.active,'true');
-    await click('选择连接 Monid'); await input(doc.getByRole('textbox',{name:'服务地址'}),'https://draft-only.invalid/monid');
+    await click('选择连接 TikHub'); await user.click(doc.getByRole('switch',{name:'使用 TikHub'}));
+    assert.equal(edge('TikHub-soota').dataset.active,'false'); assert(button('选择连接 TikHub').textContent.includes('已停用'));
+    await click('撤销'); assert.equal(edge('TikHub-soota').dataset.active,'true');
+    await click('选择连接 Monid'); await user.click(doc.getByRole('switch',{name:'使用 Monid'}));
     await click('Soota：打开采集与费用'); assert(doc.getByRole('dialog')); await click('继续编辑',dialog());
-    assert.equal(doc.getByRole('textbox',{name:'服务地址'}).value,'https://draft-only.invalid/monid'); await click('撤销');
+    assert.equal(doc.getByRole('switch',{name:'使用 Monid'}).getAttribute('aria-checked'),'false'); await click('撤销');
+  });
+  await check('GUI 仅保留日常设置，底层参数不渲染也不随保存改写',async()=>{
+    const hiddenKeys=['soota.monid.base_url','soota.monid.timeout_seconds','soota.opencli.binary','soota.routing.priorities','soota.asr.model','runbook','future.technical'];
+    const hiddenBefore=savedSettings.fields.filter(field=>hiddenKeys.includes(field.key));
+    await tab('服务配置');
+    for(const label of ['服务地址','请求超时（秒）','命令位置']) assert(!w.document.querySelector(`[aria-label="${label}"]`));
+    await click('采集与费用');
+    assert(!w.document.querySelector('[aria-label="按平台与内容设置顺序"]')); assert(!w.document.querySelector('[aria-label="转写模型"]'));
+    assert(!doc.queryByRole('checkbox',{name:'monid',exact:true}));
+    await select('付费确认方式','在任务预算内自动确认'); await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    assert.deepEqual(settingsWrites.at(-1),{'soota.payment.mode':'auto'});
+    assert.deepEqual(savedSettings.fields.filter(field=>hiddenKeys.includes(field.key)),hiddenBefore);
+    await click('文件与规则'); assert(!w.document.querySelector('[aria-label="操作手册（可选）"]')); assert(!w.document.querySelector('[aria-label="未来内部参数"]'));
+    assert(!w.document.body.textContent.includes('/test-only/internal-cache'));
+    await click('连接与服务'); await tab('连接概览');
+  });
+  await check('来源开关协调组件开关和停用名单，保留其他来源且遵守只读字段',async()=>{
+    savedSettings={...savedSettings,revision:String(++settingsRevision),fields:savedSettings.fields.map(field=>
+      field.key==='soota.monid.enabled'?{...field,value:false}:field.key==='soota.routing.disabled_providers'?{...field,value:['monid','tikhub']}:field)};
+    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled));
+    assert.equal(doc.getByRole('switch',{name:'使用 Monid'}).getAttribute('aria-checked'),'false');
+    await user.click(doc.getByRole('switch',{name:'使用 Monid'})); await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    assert.deepEqual(settingsWrites.at(-1),{'soota.routing.disabled_providers':['tikhub'],'soota.monid.enabled':true});
+    assert.equal(edge('Monid-soota').dataset.active,'true'); assert.equal(edge('TikHub-soota').dataset.active,'false');
+    savedSettings.fields=savedSettings.fields.map(field=>field.key==='soota.routing.disabled_providers'?{...field,locked:'由环境变量指定'}:field);
+    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled));
+    const locked=doc.getByRole('switch',{name:'使用 Monid'}); assert(locked.hasAttribute('disabled')||locked.getAttribute('aria-disabled')==='true');
+    savedSettings.fields=savedSettings.fields.map(field=>({...field,locked:field.key==='soota.routing.disabled_providers'?'':field.locked}));
+    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled));
   });
   await check('流光在暂停、减少动效、后台和离屏时停止，缩放与离页正确释放', async()=>{
     const stage=()=>w.document.querySelector('.flow-stage');

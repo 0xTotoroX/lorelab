@@ -16,7 +16,9 @@ export const providers = [
   { id: 'Treg', key: 'treg', group: 'Treg', enabledKey: 'soota.treg.enabled', purpose: '通过 Treg 获取内容与字幕。' },
   { id: 'Weir', key: 'weir', group: 'Weir', enabledKey: 'soota.weir.enabled', purpose: '按积分与费用设置采集内容。' },
 ] as const;
+export type Provider = typeof providers[number];
 export type ServiceId = typeof providers[number]['id'] | 'Cubox' | '幕布';
+export const isProviderSwitch = (field: { key: string }) => providers.some(provider => 'enabledKey' in provider && provider.enabledKey === field.key);
 export interface ConnectionState { enabled: boolean; caption: string }
 export function localTool(data: Snapshot, name: string) {
   return data.tools.find(tool => tool.name === name)?.available === true;

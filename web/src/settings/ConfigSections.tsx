@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置、来源文件、个人目录与运行组件。
- * [OUTPUT]: 文件用途、职责说明、个人规则及概览/完整服务页共用的真实字段表单。
+ * [OUTPUT]: 文件用途、个人规则、来源开关及概览/服务页共用的日常设置。
  * [POS]: 沿用统一分组和控件；不增加第二套默认值或工作流。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,7 +8,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, Copy, FolderOpen } from 'lucide-react';
 import { Button, Input, SelectField, SwitchField } from '../components/ui';
 import type { Location, SettingField } from './api';
-import type { Category } from './model';
+import { isVisibleSetting, type Category } from './model';
+import { connectionStates, isProviderSwitch, providers, type Provider } from './connections';
 import type { SettingsStore } from './use-settings';
 export function FormGroup({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) {
   const id = useId();
@@ -44,9 +45,30 @@ function Setting({ field, store }: { field: SettingField; store: SettingsStore }
   </div>;
 }
 export function SettingsGroup({ title, fields, store, collapsible = false }: { title: string; fields: SettingField[]; store: SettingsStore; collapsible?: boolean }) {
+  fields = fields.filter(isVisibleSetting);
+  if (!fields.length) return null;
   const body = <>{fields.map(field => <Setting key={field.key} field={field} store={store} />)}
     <details className="config-source"><summary>配置保存到哪里</summary>{[...new Set(fields.map(f => f.source).filter(Boolean))].map(path => <code key={path}>{path}</code>)}</details></>;
   return <FormGroup title={title}>{collapsible ? <details className="settings-disclosure"><summary>查看与调整<ChevronDown size={16} /></summary>{body}</details> : body}</FormGroup>;
+}
+export function SourceSwitch({ provider, store }: { provider: Provider; store: SettingsStore }) {
+  const listKey = 'soota.routing.disabled_providers';
+  const listField = store.data?.fields.find(field => field.key === listKey);
+  const switchKey = 'enabledKey' in provider ? provider.enabledKey : undefined;
+  const switchField = switchKey ? store.data?.fields.find(field => field.key === switchKey) : undefined;
+  const stopped = store.draft[listKey];
+  const unavailable = !listField?.options.includes(provider.key) || !Array.isArray(stopped) || (switchKey && !switchField);
+  const locked = listField?.locked || switchField?.locked;
+  const checked = connectionStates(store)[provider.id].enabled;
+  return <div className="real-setting form-row"><div className="form-label"><strong>{provider.id}</strong></div><div className="form-control">
+    <SwitchField label={`使用 ${provider.id}`} checked={checked} disabled={store.busy || !!unavailable || !!locked} onChange={value => {
+      if (!Array.isArray(stopped)) return;
+      if (switchKey) store.update(switchKey, value);
+      if (value && stopped.includes(provider.key)) store.update(listKey, stopped.filter(key => key !== provider.key));
+      if (!switchKey && !value) store.update(listKey, [...stopped.filter(key => key !== provider.key), provider.key]);
+    }} />
+    {(locked || unavailable) && <p className="control-help">{locked || '来源设置尚未读取'}</p>}
+  </div></div>;
 }
 function PathRow({ location, store }: { location: Location; store: SettingsStore }) {
   const [copied, setCopied] = useState(false);
@@ -74,7 +96,7 @@ function Explanation() {
 }
 export function ConfigPage({ page, store }: { page: Category; store: SettingsStore }) {
   if (!store.data) return null;
-  const fields = store.data.fields.filter(field => field.page === page);
+  const fields = store.data.fields.filter(field => field.page === page && isVisibleSetting(field) && !isProviderSwitch(field));
   const groups = [...new Set(fields.map(field => field.group))];
   const primary = store.data.locations.filter(row => ['source', 'workspace', 'destination', 'runbook'].includes(row.key));
   return <div className="configuration-groups real-config" data-od-id={`${page}-config`}>
@@ -83,18 +105,17 @@ export function ConfigPage({ page, store }: { page: Category; store: SettingsSto
       <FormGroup title="文件放在哪里" note="这是当前生效的位置">
         {primary.map(location => <PathRow key={location.key} location={location} store={store} />)}
         {!store.data.workspaceReady && <p className="settings-empty">尚未选择个人工作目录。先用 <code>lorelab workspace init PATH --activate</code> 初始化普通文件夹，再重新读取。</p>}
-        <details className="location-details"><summary>展开子目录与配置文件</summary>{store.data.locations.filter(row => !primary.includes(row)).map(location => <PathRow key={location.key} location={location} store={store} />)}</details>
+        <details className="location-details"><summary>查看材料、规则与任务目录</summary>{store.data.locations.filter(row => ['profile', 'materials', 'state', 'reports', 'soota-output'].includes(row.key)).map(location => <PathRow key={location.key} location={location} store={store} />)}</details>
       </FormGroup>
     </>}
-    {page === 'services' && <FormGroup title="组件分工" note="检测本机入口，不代表账号已登录">
-      <div className="component-list">{store.data.tools.map(tool => <div key={tool.name}><strong>{tool.name}</strong><span>{tool.purpose}</span><span className={tool.available ? 'component-available' : 'text-error'}>{tool.available ? '入口可用' : '未找到入口'}</span></div>)}</div>
-      <details className="account-help"><summary>Cubox、幕布与服务账号如何管理</summary><p>Cubox 收藏与幕布文档通过各自 CLI 操作；账号登录、密钥和浏览器会话仍由对应组件管理。本页不读取或显示密钥，也不自动发起网络测试。</p>
-        <p>目标文档在“文件与规则”设置。TikHub、Monid、Treg、Weir 等采集服务的参数在下面调整。</p>
-        <code>lorelab tool cubox -- auth status</code><code>lorelab tool mubu -- --agent auth-status</code><code>lorelab tool soota -- providers show --json</code>
-      </details>
-    </FormGroup>}
+    {page === 'services' && <FormGroup title="采集来源">{providers.map(provider => <SourceSwitch key={provider.id} provider={provider} store={store} />)}</FormGroup>}
     {page === 'capture' && <p className="settings-intro">这些是后续采集任务的默认设置。每次任务的来源、目标、最高费用与是否付费，在发起任务时指定。</p>}
-    {groups.map(group => <SettingsGroup key={group} title={group} fields={fields.filter(field => field.group === group)} store={store}
-      collapsible={page === 'services' || (page === 'storage' && group !== '原帖保护') || ['更新检查', '音频与转写'].includes(group)} />)}
+    {groups.map(group => <SettingsGroup key={group} title={group === 'Weir' ? 'Weir 免费积分上限' : group} fields={fields.filter(field => field.group === group)} store={store}
+      collapsible={page === 'storage' && group !== '原帖保护'} />)}
+    {page === 'services' && <details className="account-help"><summary>查看组件分工与账号入口</summary>
+      <div className="component-list">{store.data.tools.map(tool => <div key={tool.name}><strong>{tool.name}</strong><span>{tool.purpose}</span><span className={tool.available ? 'component-available' : 'text-error'}>{tool.available ? '入口可用' : '未找到入口'}</span></div>)}</div>
+      <p>入口可用不代表账号已登录；登录与密钥由各自 CLI 管理。幕布目标在“文件与规则”设置。</p>
+      <code>lorelab tool cubox -- auth status</code><code>lorelab tool mubu -- --agent auth-status</code>
+    </details>}
   </div>;
 }

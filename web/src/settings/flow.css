@@ -17,6 +17,5 @@
 .motion-status { flex-shrink: 0; }
 .service-view-switch { margin-bottom: 12px; }
 .connection-settings { min-width: 0; }
-.connection-routing { align-self: flex-start; }
 .connection-account { color: var(--muted); line-height: 1.8; }
 .connection-account code { display: block; color: var(--fg); overflow-wrap: anywhere; margin-top: 8px; }
