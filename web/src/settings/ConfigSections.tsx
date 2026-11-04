@@ -82,8 +82,8 @@ function PathRow({ location, store }: { location: Location; store: SettingsStore
   </div>;
 }
 const steps = [
-  { title: '你定任务', detail: '你指定从哪些材料开始，以及要得到文章、GitHub 项目还是学习大纲。任务并不强制走完所有分支。' },
-  { title: 'Agent 提取与分类', detail: 'Agent 读取 LoreLab 的通用方法、你的个人规则和目标知识库，理解原文、判断分类并合并已有知识。分类不是 CLI 自行推断的。' },
+  { title: '你定任务', detail: '流程属于你，保存在个人目录里。你决定处理谁、执行哪些步骤和产出什么；只有明确选入的公共流程才随 LoreLab 分发。' },
+  { title: 'Agent 提取与分类', detail: 'Agent 读取你的流程、个人规则和目标知识库，组合 LoreLab 的通用功能，理解原文并整理知识。分类不是 CLI 自行推断的。' },
   { title: 'LoreLab 核验与交付', detail: 'LoreLab 保存步骤、校验结果、核对交付并记录完成情况。中断后从任务记录继续；需要删除原帖时，还要针对具体任务明确授权。' },
 ];
 function Explanation() {
@@ -98,14 +98,14 @@ export function ConfigPage({ page, store }: { page: Category; store: SettingsSto
   if (!store.data) return null;
   const fields = store.data.fields.filter(field => field.page === page && isVisibleSetting(field) && !isProviderSwitch(field));
   const groups = [...new Set(fields.map(field => field.group))];
-  const primary = store.data.locations.filter(row => ['source', 'workspace', 'destination', 'runbook'].includes(row.key));
+  const primary = store.data.locations.filter(row => ['source', 'workspace', 'workflows', 'destination', 'runbook'].includes(row.key));
   return <div className="configuration-groups real-config" data-od-id={`${page}-config`}>
     {page === 'storage' && <>
       <FormGroup title="流程由谁决定"><Explanation /></FormGroup>
       <FormGroup title="文件放在哪里" note="这是当前生效的位置">
         {primary.map(location => <PathRow key={location.key} location={location} store={store} />)}
         {!store.data.workspaceReady && <p className="settings-empty">尚未选择个人工作目录。先用 <code>lorelab workspace init PATH --activate</code> 初始化普通文件夹，再重新读取。</p>}
-        <details className="location-details"><summary>查看材料、规则与任务目录</summary>{store.data.locations.filter(row => ['profile', 'materials', 'state', 'reports', 'soota-output'].includes(row.key)).map(location => <PathRow key={location.key} location={location} store={store} />)}</details>
+        <details className="location-details"><summary>查看材料、规则与任务目录</summary>{store.data.locations.filter(row => ['profile', 'tracking_registry', 'tracking_state', 'materials', 'state', 'reports', 'soota-output'].includes(row.key)).map(location => <PathRow key={location.key} location={location} store={store} />)}</details>
       </FormGroup>
     </>}
     {page === 'services' && <FormGroup title="采集来源">{providers.map(provider => <SourceSwitch key={provider.id} provider={provider} store={store} />)}</FormGroup>}
