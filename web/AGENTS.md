@@ -2,9 +2,10 @@
 
 > L2 | 父级: ../AGENTS.md
 
-React 18 + TypeScript + Vite + Base UI + Lucide。当前 GUI 开发主源，只包含已确认的配置台，不恢复旧阅读工作台或实验布局入口。
+React 18 + TypeScript + Vite + Base UI + Lucide。正式 GUI 包含配置、运行观测与诊断，共用一份设计系统；不恢复旧阅读工作台或风格选择器。
 
-- `src/`：配置台入口、共享控件、主题与内存示例状态。
+- `src/`：唯一界面实现、共享控件、主题与内存示例状态。
+- `demos/`：独立启动的预览入口，已采纳界面直接引用 `src/`，不维护实现副本。
 - `scripts/`：独立 HTML 打包、静态和交互检查，见该目录地图。
 - `package.json` / `package-lock.json`：唯一 npm 依赖与版本锁，不引入第二套组件库。
 - `tsconfig.json` / `vite.config.ts`：类型检查、以 src 为根目录的相对资源构建。

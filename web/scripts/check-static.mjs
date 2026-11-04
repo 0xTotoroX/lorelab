@@ -32,8 +32,10 @@ pass('当前配置源码无网络/配置持久化/系统访问调用，不引入
 });
 pass('统一导航、连接与配置分开，诊断列和手机单列规则存在；不作像素验收声明', () => {
   const app=readFileSync('src/settings/SettingsApp.tsx','utf8');
+  const sidebar=readFileSync('src/settings/WorkspaceSidebar.tsx','utf8');
   const diagnostic=readFileSync('src/settings/DiagnosticWorkspace.tsx','utf8');
-  for (const cls of ['workbench-header','workbench-sidebar','connection-overview']) assert(app.includes(cls));
+  for (const cls of ['workbench-header','workbench-sidebar']) assert(sidebar.includes(cls));
+  assert(app.includes('connection-overview'));
   assert(!app.includes('comparison-toolbar')); assert(app.includes('连接概览')); assert(app.includes('服务配置'));
   for (const cls of ['diagnostic-groups','diagnostic-inspector','diagnostic-detail-row']) assert(diagnostic.includes(cls));
   assert(diagnostic.includes('<FormGroup title="服务状态">'));

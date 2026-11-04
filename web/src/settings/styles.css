@@ -1,0 +1,10 @@
+/* 正式 GUI 与独立预览共用的唯一样式入口，顺序保持一致。 */
+@import '../theme.css';
+@import './settings.css';
+@import './layouts.css';
+@import './responsive.css';
+@import './flow.css';
+@import './obsidian-tokens.css';
+@import './unified.css';
+@import './diagnostic-groups.css';
+@import './runs/run-monitor.css';

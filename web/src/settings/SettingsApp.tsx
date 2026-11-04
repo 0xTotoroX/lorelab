@@ -1,20 +1,22 @@
 /**
- * [INPUT]: 共享配置、连接关系、任务与诊断。
- * [OUTPUT]: 品牌、主题与导航组成完整侧栏；右侧保留三列分组、诊断、草稿与流光。
+ * [INPUT]: 共享配置、连接关系、运行观测与诊断。
+ * [OUTPUT]: 统一可折叠侧栏；配置分组与运行工作区共用外壳、主题和草稿保护。
  * [POS]: 唯一配置台界面入口；业务状态来自内存示例 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Check, Circle, FileDiff, FolderOpen, Plug, RotateCcw, Save, SlidersHorizontal, Sun, Moon } from 'lucide-react';
+import { ArrowRight, Check, Circle, FileDiff, RotateCcw, Save } from 'lucide-react';
 import { Button, Modal, Segments, SwitchField } from '../components/ui';
 import { Capture, Storage } from './ConfigSections';
 import { FlowMap } from './FlowMap';
 import { DiagnosticWorkspace } from './DiagnosticWorkspace';
+import { WorkspaceSidebar } from './WorkspaceSidebar';
+import { RunMonitor } from './runs/RunMonitor';
+import { useRuns } from './runs/use-runs';
 import { ConnectionBadge, Services } from './Services';
 import { categories, serviceDefinitions, type Category, type Change, type ServiceId } from './model';
 import { useSettings, type SettingsStore } from './use-settings';
 
-const icons = { services: Plug, capture: SlidersHorizontal, storage: FolderOpen, diagnostics: Activity };
 type Destination = { category: Category; service?: ServiceId };
 function Changes({ changes }: { changes: Change[] }) {
   return <div className="changes-list" data-od-id="configuration-diff">{changes.map(c =>
@@ -37,14 +39,19 @@ function SaveBar({ store, review }: { store: SettingsStore; review: () => void }
   </footer>;
 }
 
-export function SettingsApp() {
+export function SettingsApp({ initialPage = 'services', initialDiagnosticView = 'diagnostics' }: { initialPage?: Category; initialDiagnosticView?: 'runs' | 'diagnostics' } = {}) {
   const store = useSettings();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [category, setCategory] = useState<Category>(() => {
     const page = new URLSearchParams(window.location.search).get('page');
-    return categories.some(c => c.id === page) ? page as Category : 'services';
+    return categories.some(c => c.id === page) ? page as Category : initialPage;
   });
   const [serviceView, setServiceView] = useState(() => new URLSearchParams(window.location.search).get('view') === 'overview' ? 'overview' : 'settings');
+  const [diagnosticView, setDiagnosticView] = useState(() => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    return view === 'runs' || view === 'diagnostics' ? view : initialDiagnosticView;
+  });
+  const runs = useRuns(category === 'diagnostics' && diagnosticView === 'runs');
   const [selected, setSelected] = useState<ServiceId>('yt-dlp');
   const [expanded, setExpanded] = useState(() => new URLSearchParams(window.location.search).get('view') !== 'overview');
   const [flowPaused, setFlowPaused] = useState(false);
@@ -93,29 +100,16 @@ export function SettingsApp() {
   };
   return <div className={'settings-preview style-unified layout-original page-' + category} data-od-id="settings-preview">
     <div className="configuration-app">
-      <aside className="workbench-sidebar" aria-label="LoreLab 工作区">
-        <header className="workbench-header">
-          <div className="workbench-brand"><span className="brand-mark" aria-hidden="true" /><strong>LoreLab</strong></div>
-          <Button variant="ghost" className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label={theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}
-            title={theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}>
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          </Button>
-        </header>
-        <nav className="category-navigation" aria-label="配置分类">{categories.map(c => {
-          const Icon = icons[c.id];
-          return <Button key={c.id} variant="ghost" className={'category-button ' + (category === c.id ? 'current-category' : '')}
-            aria-current={category === c.id ? 'page' : undefined} onClick={() => navigate(c.id)}
-            data-od-focus-fallback={category === c.id ? '' : undefined}><Icon size={18} /><span>{c.label}</span></Button>;
-        })}</nav>
-        <div className="sidebar-foot"><span className="preview-label" title="所有操作使用示例数据，刷新后还原">交互预览 · 示例配置</span></div>
-      </aside>
+      <WorkspaceSidebar category={category} navigate={navigate} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <div className="app-content">
         <main className="settings-scroll" ref={content} data-od-id="configuration-content">
           <div className="content-width">
             <header className="page-heading"><h1>{current.label}</h1>
-              {category === 'services' && <Segments label="连接视图" value={serviceView} onChange={setServiceView}
+              {category === 'services' && <Segments className="page-view-switch" label="连接视图" value={serviceView} onChange={setServiceView}
                 items={[{ value: 'overview', label: '连接概览' }, { value: 'settings', label: '服务配置' }]} />}
+              {category === 'diagnostics' && <Segments className="page-view-switch" label="诊断视图" value={diagnosticView} onChange={value => setDiagnosticView(value === 'runs' ? 'runs' : 'diagnostics')}
+                items={[{value:'runs',label:'运行观测'},{value:'diagnostics',label:'组件诊断'}]} />}
+              <span className="simulation-label">示例数据</span>
             </header>
             {category === 'services' && <>
               {serviceView === 'overview' ? <div className="connection-overview">
@@ -132,11 +126,11 @@ export function SettingsApp() {
             </>}
             {category === 'capture' && <Capture store={store} />}
             {category === 'storage' && <Storage store={store} />}
-            {category === 'diagnostics' && <DiagnosticWorkspace store={store} selectedService={selected} selectService={setSelected}
-              selectedJob={selectedJob} selectJob={setSelectedJob} configure={id => navigate('services', id)} />}
+            {category === 'diagnostics' && (diagnosticView === 'runs' ? <RunMonitor store={runs} /> : <DiagnosticWorkspace store={store} selectedService={selected} selectService={setSelected}
+              selectedJob={selectedJob} selectJob={setSelectedJob} configure={id => navigate('services', id)} />)}
           </div>
         </main>
-        <SaveBar store={store} review={() => open('changes')} />
+        {(category !== 'diagnostics' || store.changes.length > 0) && <SaveBar store={store} review={() => open('changes')} />}
       </div>
     </div>
     <Modal open={modal === 'changes'} close={close} title="查看修改" description="对比上次保存与当前草稿。" returnFocus={returnFocus.current}>
