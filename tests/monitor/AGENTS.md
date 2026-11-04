@@ -1,0 +1,10 @@
+# monitor tests
+
+> L2 | 父级: ../../AGENTS.md
+
+- `test_records.py`：真实 JobStore 写入后的只读投影、更新、聚合、脱敏、缺失/损坏/符号链接与大批次截断。
+- `test_server.py`：本机 HTTP 接口、同源与 Host 边界、写入拒绝、路径限制和 CLI 注册。
+
+所有写入仅发生于 pytest 临时目录，不调用真实采集、模型或知识库。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

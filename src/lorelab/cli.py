@@ -1,4 +1,4 @@
-"""[INPUT]: 用户命令、受管运行时和产品工作流。
+"""[INPUT]: 用户命令、受管运行时、产品工作流与只读运行观测。
 [OUTPUT]: LoreLab CLI 入口及结构化结果。
 [POS]: 参数路由层；语义内容由外部 Agent 提交。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -18,6 +18,11 @@ def parser() -> argparse.ArgumentParser:
     app.add_argument("--version", action="version", version=f"LoreLab {__version__}")
     sub = app.add_subparsers(dest="command", required=True)
     sub.add_parser("content", help="分析、笔记、文章、内容交付与旧任务恢复", add_help=False)
+    monitor = sub.add_parser("monitor", help="打开本机只读运行观测，不执行任务")
+    monitor.add_argument("--port", type=int, default=43177)
+    monitor.add_argument("--web-root", type=Path, help="已构建的 web/dist 目录")
+    monitor.add_argument("--soota-data-dir", type=Path, help="Soota 数据目录，默认沿用现有环境约定")
+    monitor.add_argument("--knowledge-root", type=Path, action="append", help="知识任务根目录，可重复；默认沿用现有环境约定")
     check = sub.add_parser("doctor", help="核对源码、Skill 和受管 CLI，不查询账号")
     check.add_argument("--plugin-root", type=Path, help="额外核对插件包与当前 CLI 同版")
     tool = sub.add_parser("tool", help="调用当前产品绑定的独立 CLI")
@@ -95,6 +100,11 @@ def doctor() -> dict:
 
 
 def dispatch(args: argparse.Namespace) -> object:
+    if args.command == "monitor":
+        from .monitor.server import serve
+
+        return serve(port=args.port, web_root=args.web_root or runtime.root() / "web/dist",
+                     soota_data=args.soota_data_dir, knowledge_roots=args.knowledge_root)
     if args.command == "release":
         from .releases import dispatch as release_dispatch
 

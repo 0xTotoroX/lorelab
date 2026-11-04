@@ -10,7 +10,9 @@ export default defineConfig({
   base: "./",
   plugins: [react()],
   cacheDir: ".cache",
-  server: { host: "127.0.0.1", port: 43174, strictPort: true },
+  server: { host: "127.0.0.1", port: 43174, strictPort: true,
+    proxy: { "/api/runs": { target: "http://127.0.0.1:43177", changeOrigin: false } },
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

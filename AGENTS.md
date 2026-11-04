@@ -6,7 +6,7 @@ Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / Type
 
 - `modules/`：自有组件源码，各模块保留独立入口、Skill、测试和许可证。组件原有 AGENTS.md 继续适用。
 - `src/lorelab/`：产品 CLI、组件定位、安装检查；`content/` 唯一实现语义目标、分析提交校验、渲染与整包导出，复用 Soota 采集；`knowledge/` 管理文章、学习与交付，内部语义操作调用 `content/`。
-- `web/`：配置与运行管理 GUI 源码；统一灰紫深浅主题、可折叠导航、配置分组、运行观测、流光与诊断。当前使用内存示例数据，未接真实 CLI / HTTP / 配置文件；运行与验证见 `web/README.md`。
+- `web/`：配置与运行管理 GUI 源码；统一灰紫主题、可折叠导航与运行观测。运行观测经 `src/lorelab/monitor/` 只读展示实际任务记录；配置及组件诊断仍为内存示例。运行与验证见 `web/README.md`。
 - `skills/lorelab/`：单来源分析、笔记、文章、分类审阅、学习、交付、清理与产品维护。采集规则在 Soota Skill 维护，Cubox/幕布的服务操作约定留在各自 Skill。
 - `packaging/`：本地 Agent 源码安装、跨平台工具链、注册事务与纯 Skill 插件打包；只从本仓库构建组件，禁止自动切换到原作者发行包。
 - `tests/`：产品安装、版本绑定、旧入口移除及数据兼容测试；知识状态恢复及写入边界测试位于 `tests/knowledge/`。
