@@ -66,6 +66,19 @@ def test_environment_workspace_destination_does_not_inherit_delete_authority(tmp
     assert json.loads(isolated.read_bytes()) == config
 
 
+def test_managed_source_is_protected_separately_from_python_package(tmp_path, monkeypatch):
+    source = tmp_path / "installed-source"
+    source.mkdir()
+    monkeypatch.setattr(ws.runtime, "root", lambda: source)
+    with pytest.raises(WorkflowError, match="源码必须分离"):
+        ws.initialize(source / "personal")
+    assert not (source / "personal").exists()
+    elsewhere = tmp_path / "personal"
+    with pytest.raises(WorkflowError, match="源码必须分离"):
+        ws.initialize(elsewhere, vault=source, subdir="notes")
+    assert not elsewhere.exists()
+
+
 def snapshot(root):
     return {p.relative_to(root).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
             for p in root.rglob("*") if p.is_file() and not p.is_symlink()}
