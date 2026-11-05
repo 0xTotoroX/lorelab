@@ -15,7 +15,7 @@ from bs4 import BeautifulSoup
 
 from soota.content.native_types import NativeContent
 from soota.content.wechat import check_page, parse_article
-from soota.errors import ContractError, InputError, SourceError
+from soota.errors import ContractError, InputError, SourceError, VerificationRequired
 from soota.media.download import http_response, response_chunks
 from soota.models import CatalogPage, RequestRecord, SourceRef
 from soota.wechat import ALBUM_ENDPOINT, USER_AGENT, catalog_item, query, recognize
@@ -40,7 +40,12 @@ def capture(url: str) -> NativeContent:
     source = recognize(url)
     if source.kind != "article":
         raise InputError("正文获取需要微信单篇链接。")
-    return parse_article(fetch(source.canonical_url), source.canonical_url)
+    try:
+        return parse_article(fetch(source.canonical_url), source.canonical_url)
+    except (VerificationRequired, ContractError):
+        if "chksm=" in url and url != source.canonical_url:
+            return parse_article(fetch(url), source.canonical_url)
+        raise
 
 
 def album_page(source: SourceRef, payload: Any) -> CatalogPage:
