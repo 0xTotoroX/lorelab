@@ -10,12 +10,13 @@ from . import checks, comparison, identity, index, store
 
 
 def register(subparsers):
-    command = subparsers.add_parser("tracking", help="管理关注账号、比对新视频和查看待处理项")
+    command = subparsers.add_parser("tracking", help="管理关注账号、比对内容目录和查看待处理项")
     command.add_argument("--workspace", type=Path, help="个人目录；省略使用已选工作区")
     actions = command.add_subparsers(dest="tracking_action", required=True)
     add = actions.add_parser("add", help="登记博主及明确关联的公开账号，不访问网站")
     add.add_argument("name")
     add.add_argument("--account", action="append", required=True)
+    add.add_argument("--wechat-biz", help="明确登记此公众号的 __biz，用于导入公开合集")
     actions.add_parser("list", help="查看关注名单、账号 ID 与最后检查情况")
     for name in ("enable", "disable"):
         action = actions.add_parser(name, help="启用或暂停；保留已有材料与进度")
@@ -26,7 +27,7 @@ def register(subparsers):
     check.add_argument("--max-items", type=int, default=100, help="每账号的累计条数上限")
     check.add_argument("--max-pages", type=int, default=10, help="每账号的累计页数上限")
     check.add_argument("--full", action="store_true", help="全目录核对；默认有基线后增量检查")
-    check.add_argument("--provider", choices=("auto", "tikhub", "monid", "treg"))
+    check.add_argument("--provider", choices=("auto", "http", "tikhub", "monid", "treg"))
     check.add_argument("--dry-run", action="store_true", help="离线预估，不访问网站")
     resume = actions.add_parser("resume", help="恢复同一检查，不重置预留或重抓完成账号")
     resume.add_argument("check_id")
@@ -34,17 +35,20 @@ def register(subparsers):
         resume.add_argument("--" + name, type=kind)
     status = actions.add_parser("status", help="只读查看一次检查与累计预算")
     status.add_argument("check_id")
-    imported = actions.add_parser("import", help="离线导入 Soota catalog.json 并比较差异")
+    imported = actions.add_parser("import", help="离线导入 Soota catalog.json 或 wx biz-articles JSON 并比较差异")
     imported.add_argument("path", type=Path)
     imported.add_argument("--account", required=True, help="tracking list 中的账号 ID 或规范主页")
-    pending = actions.add_parser("pending", help="列出指定阶段尚未登记有效文件的视频")
+    pending = actions.add_parser("pending", help="核对指定阶段的有效文件、确认删除和待补项")
     pending.add_argument("--stage", required=True, help="调用者自己的阶段名，例如 transcript、text、article")
     pending.add_argument("--creator", action="append")
     pending.add_argument("--output", type=Path, help="可选：导出给 Soota --inputs-file 的 URL 清单，不覆盖旧文件")
     record = actions.add_parser("record", help="登记实际产物并回读 hash，不代替语义审阅")
     record.add_argument("item_id")
     record.add_argument("--stage", required=True)
-    record.add_argument("--file", type=Path, action="append", required=True)
+    record.add_argument("--file", type=Path, action="append", default=[])
+    record.add_argument("--status", choices=("stored", "remote_deleted", "failed"), default="stored")
+    record.add_argument("--evidence", type=Path, help="确认删除的 Soota 错误或任务 JSON")
+    record.add_argument("--reason", default="", help="失败原因或回执说明")
     verify = actions.add_parser("verify-accounts", help="小量读取公开资料，核对跨平台账号关联")
     verify.add_argument("name")
     verify.add_argument("--anchor", help="可信起点的账号 ID 或规范主页；默认首个登记账号")
@@ -73,7 +77,7 @@ def dispatch(args):
     local = store.TrackingStore(args.workspace)
     action = args.tracking_action
     if action == "add":
-        return store.add(local, args.name, args.account)
+        return store.add(local, args.name, args.account, wechat_biz=args.wechat_biz)
     if action == "list":
         return store.listing(local)
     if action in {"enable", "disable"}:
@@ -91,7 +95,8 @@ def dispatch(args):
     if action == "pending":
         return index.pending(local, args.stage, args.creator, args.output)
     if action == "record":
-        return index.record(local, args.item_id, args.stage, args.file)
+        return index.record(local, args.item_id, args.stage, args.file, status=args.status,
+                            evidence=args.evidence, reason=args.reason)
     if action == "verify-accounts":
         return identity.verify(local, args.name, anchor=args.anchor, samples=args.sample, provider=args.provider)
     if action == "identity-status":

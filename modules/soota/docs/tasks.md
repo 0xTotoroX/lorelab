@@ -251,3 +251,16 @@ soota jobs resume JOB_ID --weir-max-credits 100 --json
 ```
 
 `providers limits weir --monthly-credits N --task-credits N` 配置跨任务月度上限和新任务默认上限；单任务参数覆盖默认值，续跑参数是新总上限。所有 worker 和 Key 共用持久账本；月度上限按统一 UTC 自然月累计，跨月不清除任务累计，缓存不重复扣费。`providers auth weir --key-name NAME` 添加备用，`providers keys weir` 查看顺序及启用状态。新的数据请求按配置顺序持久轮询；只有明确认证 401 才在同一请求内尝试下一个 Key，余额不足、限流、上游错误与未知扣费停止。`weir_credits` 分别报告实际扣费、未决预留及累计值；不能把 credits 混入 USD 估算。默认仅免费模式，付费等级或购买余额会被拒绝；`--max-cost 0` 继续禁止新的 credits 计费请求。来源、计费估算、外部并发和失败恢复的完整边界见 [Weir](weir.md)。
+
+## 微信单篇匿名获取
+
+```sh
+soota ingest 'https://mp.weixin.qq.com/s/ARTICLE_TOKEN' --want context,markdown,data --max-cost 0 --json
+soota ingest 'https://mp.weixin.qq.com/s?__biz=BIZ&mid=MID&idx=1&sn=SN' --want context,images --provider http --max-cost 0 --json
+```
+
+微信单篇在 `auto` 下默认使用内部 HTTP 入口；`--provider http` 显式选择同一入口。请求使用固定桌面 User-Agent，不读取个人 Cookie/浏览器指纹，去掉分享链接中的无关访问参数，重定向也不携带 Cookie。显式 `opencli` 仍使用原有命令绑定。
+
+`content/wechat.py` 只解析格式：读取 `#js_content`，保留原文顺序、懒加载图片和代码行，去除平台二维码/赞赏容器。标题、公众号名、DOM 或脚本发布时间、`__biz/mid/idx/sn` 和页面挂载的 `album_ids` 写入 `manifest.json` 的 `metadata.provenance.wechat`；短链接包保留原任务身份，`metadata.provenance.resolved_source` 记录已解析的稳定文章身份。正文进入 `body.md/content.json/context.md`；选择 `data` 时保存原始页面及元数据到 `data.json`。选择 `images` 时携带文章 Referer 下载，写入附件并更新 Markdown 引用，同时保留作者和发布时间。图片下载仍执行现有大小限制及媒体验证。
+
+只有状态页明确表示发布者删除或违规无法查看才返回 `remote_deleted`，携带 `retryable=false`、来源 URL、原因、响应 SHA-256 和状态文本。普通续跑保留此证据并跳过该条目，显式 `--force` 可重新核查。环境异常或去验证页面返回 `verification_required`，不自动打开浏览器、绕过验证或换源。HTTP 403/404、未知页面、正文为空都不证明文章已删除。错误页不生成成功正文；任务仍报告必需产物未完成。LoreLab tracking 可用该错误/任务 JSON 登记确认删除回执。

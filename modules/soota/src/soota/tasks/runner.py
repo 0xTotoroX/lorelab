@@ -564,6 +564,8 @@ def execute(
                     break
 
                 def acquire_stage(row: TaskItem, stage: TaskSpec = stage) -> None:
+                    if not stage.force and any(error.get("code") == "remote_deleted" for error in row.errors):
+                        return
                     _execute_item(settings, stage, job, row, inputs[row.input_index])
 
                 run_items(

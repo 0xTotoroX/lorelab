@@ -31,9 +31,9 @@ def public_source(url: str, *, account: bool = True) -> dict:
         source = recognize(url)
     except SootaError as exc:
         raise ValueError("无法识别公开的视频或账号地址。") from exc
-    kinds = {"channel", "user"} if account else {"video"}
-    require(source.platform in {"youtube", "bilibili"} and source.kind in kinds,
-            "追踪支持 YouTube 频道和 Bilibili UP 主；条目须为视频。")
+    kinds = {"channel", "user", "album"} if account else {"video", "article"}
+    require(source.platform in {"youtube", "bilibili", "wechat_mp"} and source.kind in kinds,
+            "追踪支持 YouTube、Bilibili 与微信公众号账号/合集；条目须为视频或文章。")
     return {**source.model_dump(mode="json"), "url": source.canonical_url}
 
 
@@ -91,6 +91,9 @@ class TrackingStore:
                 require(isinstance(account, dict) and isinstance(account.get("source"), dict), "账号格式无效。")
                 source = public_source(account["source"].get("canonical_url"))
                 require(account["source"] == source and account.get("id") == account_key(source), "账号身份不一致。")
+                if account.get("wechat_biz") is not None:
+                    require(source["platform"] == "wechat_mp" and isinstance(account["wechat_biz"], str)
+                            and re.fullmatch(r"[A-Za-z0-9+/=_-]{1,256}", account["wechat_biz"]), "公众号 __biz 无效。")
                 require(account["id"] not in accounts, "同一账号不能重复登记或分属不同博主。")
                 accounts.add(account["id"])
         return value
@@ -114,10 +117,14 @@ class TrackingStore:
         raise ValueError("找不到追踪账号；使用 tracking list 查看账号 ID 或规范主页。")
 
 
-def add(store: TrackingStore, name: str, urls: list[str]) -> dict:
+def add(store: TrackingStore, name: str, urls: list[str], *, wechat_biz: str | None = None) -> dict:
     require(bool(name.strip()) and len(name.strip()) <= 200, "博主名称须为 1–200 字。")
     require(bool(urls), "至少提供一个明确属于该博主的账号。")
     sources = [public_source(url) for url in urls]
+    if wechat_biz is not None:
+        require(len(sources) == 1 and sources[0]["platform"] == "wechat_mp"
+                and re.fullmatch(r"[A-Za-z0-9+/=_-]{1,256}", wechat_biz),
+                "--wechat-biz 需要一个微信账号及有效 __biz。")
     with store.guard():
         registry = store.registry()
         before = encoded(registry)
@@ -129,6 +136,12 @@ def add(store: TrackingStore, name: str, urls: list[str]) -> dict:
             require(not owners or owners[0]["id"] == creator["id"], "账号已归另一博主；不会按名称自动合并。")
             if not any(a["id"] == key for a in creator["accounts"]):
                 creator["accounts"].append({"id": key, "source": source, "association": "user_declared"})
+            if wechat_biz is not None:
+                target = next(a for a in creator["accounts"] if a["id"] == key)
+                observed = store.state()["accounts"].get(key, {}).get("wechat_biz")
+                require(target.get("wechat_biz", wechat_biz) == wechat_biz and observed in (None, wechat_biz),
+                        "公众号 __biz 已绑定，不能静默更换。")
+                target["wechat_biz"] = wechat_biz
         if not rows:
             registry["creators"].append(creator)
         if encoded(registry) != before:

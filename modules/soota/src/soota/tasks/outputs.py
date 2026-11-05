@@ -94,7 +94,14 @@ def _images(
                     raise InputError("local 模式不能获取远程图片。")
                 selected_provider(settings, "http")
                 absolute = urljoin(base, url)
-                asset = service.from_descriptor(MediaDescriptor(url=absolute, source_provider="http"), kind="image")
+                headers = {}
+                if bundle.source.platform == "wechat_mp":
+                    from soota.wechat import USER_AGENT
+
+                    headers = {"Referer": bundle.source.canonical_url, "User-Agent": USER_AGENT}
+                asset = service.from_descriptor(
+                    MediaDescriptor(url=absolute, source_provider="http", headers=headers), kind="image"
+                )
             else:
                 if urlsplit(url).scheme:
                     raise InputError("不支持正文中的本地文件 URL 协议。")
@@ -129,6 +136,9 @@ def _images(
         source=bundle.source,
         title=bundle.metadata.get("title"),
         creator=bundle.metadata.get("creator"),
+        published_at=bundle.metadata.get("published_at"),
+        duration_seconds=bundle.metadata.get("duration_seconds"),
+        language=bundle.metadata.get("language"),
         provenance=bundle.metadata.get("provenance", {}),
     )
     updated = write_bundle(folder, item, content=content, force=spec.force)
