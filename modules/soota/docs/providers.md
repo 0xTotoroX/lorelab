@@ -31,7 +31,7 @@ flowchart TD
     H -.逐项进度合并与同目录串行.-> S[任务状态与内容包锁]
     C -.排序和收费前检查.-> P[有时效报价：任务内共享与过期刷新]
     C -.计费请求前持久预留.-> Q[全批 USD 预算、结算差异暂停与 Weir 月度/任务 credits]
-    C --> D[内容处理：含 Weir 正文绑定与目标 ID 校验]
+    C --> D[内容处理：含 Weir 绑定、微信 DOM 解析与目标 ID 校验]
     D --> E[校验与保存 context、媒体及所选产物]
     E -.请求分析、笔记、文章或大纲.-> F[外部 Agent 写作]
     F --> L[LoreLab content：校验提交、渲染与恢复]
@@ -43,6 +43,7 @@ flowchart TD
 
 | 黑盒 | 职责 | 代码入口 |
 | --- | --- | --- |
+| 微信匿名采集 | 单篇 HTTP、删除/验证状态识别与公开合集分页；复用共享有界 HTTP，不带个人 Cookie | `providers/wechat.py`、`content/wechat.py`、`wechat.py` |
 | 规划与预设 | 结构匹配、比较方案、确认后保存、执行前核价；不采集、不后台轮询、不扩大费用权限 | `planning/`、`tasks/policy.py` |
 | 输入与目标 | 识别链接、本地文件、清单与旧内容包，声明必需和可选产物；规划与执行共用依赖判断 | `tasks/entry.py`、`tasks/inputs.py`、`tasks/models.py`、`tasks/dependencies.py` |
 | 采集任务编排 | 有序枚举与去重；有界条目并行，同目录串行；传播上下文，锁内合并进度，复用产物，中断收尾；全批请求前预留 | `tasks/runner.py`、`tasks/scheduler.py`、`tasks/enumeration.py`、`tasks/state.py`、`storage/task_budget.py`、`storage/credit_budget.py` |

@@ -357,6 +357,10 @@ def _collect_text(
         )
     )
     record: dict[str, Any] = {}
+    if native.operation == "wechat_mp.article":
+        record = native.raw
+        item.provenance["resolved_source"] = record["source"]
+        item.provenance["wechat"] = {key: value for key, value in record.items() if key not in {"html", "source"}}
     if isinstance(native.raw, list):
         if native.raw and isinstance(native.raw[0], dict) and "field" not in native.raw[0]:
             record = native.raw[0]
@@ -372,7 +376,12 @@ def _collect_text(
         except ValueError:
             item.provenance["published_label"] = published
     base = str(Path(record["saved"]).parent) if isinstance(record.get("saved"), str) else native.source_url
-    content = content_from_markdown(item.source, public_text(native.body), native.title, "unknown")
+    content = content_from_markdown(
+        item.source,
+        public_text(native.body),
+        native.title,
+        "full" if native.operation == "wechat_mp.article" else "unknown",
+    )
     return Collection(
         item,
         content=content,

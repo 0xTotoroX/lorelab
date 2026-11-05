@@ -1,8 +1,8 @@
-# 关注账号与视频差异
+# 关注账号与内容差异
 
 `lorelab tracking` 提供关注名单、目录检查、差异比较和阶段回执。个人步骤、产物和写作要求位于工作区 `profile/workflows/`，由 Agent 实读后组合功能；CLI 不执行 Markdown，不决定是否生成文章或上传幕布。
 
-当前支持 Soota 已适配的 YouTube 频道和 Bilibili UP 主目录，复用同一 Python 环境的 Soota，不另写网站 API，不调用模型或创建定时任务。账号关联由用户声明；同名账号和相似标题不自动证明同一人或同一期。
+当前支持 Soota 已适配的 YouTube 频道、Bilibili UP 主、微信公众号全号和公开合集目录，复用同一 Python 环境的 Soota，不另写网站 API，不调用模型或创建定时任务。账号关联由用户声明；同名账号和相似标题不自动证明同一人或同一期。
 
 ## 名单
 
@@ -35,7 +35,7 @@ lorelab tracking resume CHECK_ID
 
 每账号默认最多 100 条、10 页，可用 `--max-items`、`--max-pages` 调整。有基线后增量检查，`--full` 从头核对，仍受限制。增量整页已知即停止，依赖页面排序；补档、重排或覆盖未知时需全目录核对。`check_complete` 表示本次目录窗口完成；`full_history` 只在非增量且到达末页时为真。部分结果不证明整个账号或历史已追平。
 
-`--max-cost` 是全部账号共享的美元总上限，默认 0，不为每个博主重新分配额度。零上限不能使用计费目录接口时明确失败，不假称没有更新。`--provider auto|tikhub|monid|treg` 只选择已有来源，不启用服务或改变支付策略。`--dry-run` 仅本地结构和报价快照估算，不读取网站。预留不等于账单，`actual_cost_usd` 未核对时保持 null。
+`--max-cost` 是全部账号共享的美元总上限，默认 0，不为每个博主重新分配额度。零上限不能使用计费目录接口时明确失败，不假称没有更新。`--provider auto|http|tikhub|monid|treg` 只选择已有来源，不启用服务或改变支付策略；http 目录只支持微信合集，全号标准目录只绑定 TikHub。`--dry-run` 仅本地结构和报价快照估算，不读取网站。预留不等于账单，`actual_cost_usd` 未核对时保持 null。
 
 同批继续用 `resume CHECK_ID`。恢复参数是新的累计总上限，不能降低或清零，扩大额度须在授权范围内。完成账号不重抓，未完成账号保留原子任务、游标和费用预留；首个请求前保存子任务关联。目录完成但索引中断时，恢复只读原目录。一个账号失败后，在剩余额度内检查其他已选账号，总结果为 partial；失败项不自动重试。`check` 创建新批次，不能代替恢复未完成批次。
 
@@ -114,3 +114,31 @@ lorelab tracking comparison-status COMPARISON_ID
 `list` 同时返回最近 20 次账号核验与成本比较 ID，便于找回查看或恢复。
 
 测试使用临时工作区、合成目录和真实 Soota 执行器的替身请求，覆盖多博主差异、基线、失败隔离、共享费用、恢复、个人阶段和文件漂移；不代表真实网站、历史全量或账单已验收。
+
+## 微信公众号导入与完整核对
+
+```sh
+lorelab tracking add '示例公众号' --account gh_example
+# 已明确知道公众号的 __biz 时可登记；否则从匹配 username 的全号/wx 目录取得证据。
+lorelab tracking add '示例公众号' --account gh_example --wechat-biz BIZ
+lorelab tracking import /path/to/catalog.json --account ACCOUNT_ID
+lorelab tracking import /path/to/wx-export.json --account ACCOUNT_ID
+lorelab tracking pending --stage text
+lorelab tracking record ITEM_ID --stage text --file /path/to/body.md
+lorelab tracking record ITEM_ID --stage text --status remote_deleted --evidence /path/to/soota-result.json
+lorelab tracking record ITEM_ID --stage text --status failed --reason verification_required
+```
+
+也可直接把公开合集 URL 登记为 `--account`，其核对范围始终是该合集。全号账号导入合集时必须已有匹配的 __biz：由此前匹配 gh_username 的全号/wx 目录建立，或通过 `--wechat-biz` 明确声明。不能用一个未经核实的合集覆盖账号身份，已有 __biz 不能静默改绑。
+
+`wx-export.json` 接受本机 `wx biz-articles --json` 的顶层对象数组：每行含 `account_username/title/url`，`account` 为显示名称，`timestamp` 为文章发布时间（不使用接收时间代替）。导入只选当前 gh_username，报告忽略的其他账号数；没有匹配项则拒绝建立空基线。外部格式参考 [wxcli 的 biz-articles 说明](https://github.com/anyshu/wxcli#公众号文章)。本机记录覆盖范围为 `local/unknown`，即使文件全部落盘也不代表完整历史。
+
+按 `__biz + mid + idx` 去重，分享参数和 sn 差异不重复计数；同一作者的多个合集可以共用同篇文章及已有阶段回执。原始快照不可变保存，重新导入相同快照不制造新发现，目录中消失的文章不自动删除。
+
+每次导入返回 `continuity`：合集检查 `pos_num` 从 1 到已知末位/声明总数的缺口、重复和未知位置；群发按 `__biz/mid` 分组，检查从 1 到最大已见 idx 的缺口。群发最后一篇序号未知时明确 `broadcast_tail_known=false`。合集可以只收一条群发中的部分文章，因此群发缺口是独立提示；全号目录存在这些缺口时不能宣称完整。仅靠连续编号不能证明上游未遗漏整次群发。
+
+`record` 默认 `stored`，只接受非空真实文件并记录 SHA-256；`pending` 每次重新回读文件。`remote_deleted` 要求 Soota 错误或任务结果 JSON 中有同篇身份、明确删除原因、非重试标记、响应哈希和状态文字；冻结证据后才计为确认删除。验证页、超时、HTTP 错误、目录中找不到都不能登记成删除。`failed` 必须说明原因，继续留在队列中。已存文件或冻结删除证据损坏也回到待补。
+
+`pending` 和 `record` 返回 `reconciliation`，区分 `stored_valid_count/remote_deleted_count/failed_count`。已登记文章满足 **应有总数 = 已存有效数 + 确认已删数，失败数 = 0** 时 `balanced=true`；每个目录另有计数，把已知缺失的合集位置计入该目录的待补数。缺口没有 URL 时不会编造一个可抓取的队列条目。只有目录覆盖也完整时 `complete=true`，导入回执中的 `coverage_scope` 区分 account/album/local，`scope_complete` 不把截断目录、未知本机覆盖或无完整基线的增量窗口称为完整历史。合集的 `full_history` 始终为 false。
+
+有效文件的哈希只证明文件仍在且未变；全文和图片内容是否完整仍需调用者审阅。以上能力不生成文章、不调用模型、不运行 wx、不读取微信数据库、不修改或删除远端内容。
