@@ -10,6 +10,6 @@ import "../../src/settings/styles.css";
 import { SettingsApp } from "../../src/settings/SettingsApp";
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <SettingsApp initialPage="diagnostics" initialDiagnosticView="runs" />
+    <SettingsApp initialPage="diagnostics" />
   </React.StrictMode>,
 );

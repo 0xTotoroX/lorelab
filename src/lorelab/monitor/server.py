@@ -140,7 +140,7 @@ def handler(store: RecordStore, web_root: Path, settings: SettingsStore | None =
 def serve(*, port: int, web_root: Path, soota_data: Path | None, knowledge_roots: list[Path] | None):
     store = RecordStore(soota_data, knowledge_roots)
     server = ThreadingHTTPServer(("127.0.0.1", port), handler(store, web_root))
-    print(f"LoreLab 配置与运行管理：http://127.0.0.1:{server.server_port}/?page=storage", file=sys.stderr, flush=True)
+    print(f"LoreLab 配置与运行管理：http://127.0.0.1:{server.server_port}/", file=sys.stderr, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
