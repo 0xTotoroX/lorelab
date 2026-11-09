@@ -36,8 +36,8 @@ def global_config_path() -> Path:
 
 
 def _config_object(path: Path) -> dict:
-    if path.is_symlink():
-        raise ToolError("配置文件不能是符号链接。")
+    if path.is_symlink() or path.exists() and not path.is_file():
+        raise ToolError("配置文件必须是普通文件，不能是符号链接或目录。")
     value = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     if not isinstance(value, dict):
         raise ToolError("知识配置必须是 JSON 对象。")
