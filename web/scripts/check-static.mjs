@@ -31,10 +31,12 @@ pass('真实设置与运行请求分别集中在同源接口', () => {
   const runs=readFileSync('src/settings/runs/api.ts','utf8'); assert(runs.includes("method: 'GET'"));
   assert(!html.includes('DEMO_ONLY')); assert(!html.includes('/示例工作区/'));
 });
-pass('文件用途与流程分工可见，沿用导航、响应式与运行观测', () => {
+pass('设置只呈现实际目录与个人要求，沿用导航、响应式与运行观测', () => {
   const app=readFileSync('src/settings/SettingsApp.tsx','utf8'), sections=readFileSync('src/settings/ConfigSections.tsx','utf8');
   assert(app.includes('RunMonitor')); assert(app.includes('ConfigPage'));
-  for(const label of ['文件放在哪里','流程由谁决定','以提取 GitHub 项目为例','组件分工']) assert(sections.includes(label));
+  for(const label of ['文件位置','个人要求','内部运行位置','组件分工']) assert(sections.includes(label));
+  assert(sections.includes("['destination', 'materials', 'config']"));
+  assert(!sections.includes('article-preview'));
   assert(unified.includes('@media (max-width: 760px)')); assert(unified.includes('env(safe-area-inset-bottom)'));
   assert(readFileSync('src/settings/real-settings.css','utf8').includes('overflow-wrap: anywhere'));
 });
@@ -43,16 +45,22 @@ pass('连接图在宽窄屏保持节点边界、间距与曲线端点', () => {
   const definitions = stripTypeScriptTypes(readFileSync('src/settings/connections.ts', 'utf8')).replace(/^export /gm, '');
   const geometry = stripTypeScriptTypes(readFileSync('src/settings/flow-geometry.ts', 'utf8')).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
   const sandbox = { exports: {} };
-  runInNewContext(`const providerDefinitions = (() => { ${definitions}; return providers; })();\n${geometry}\nexports.layout = flowGeometry; exports.point = curvePoint;`, sandbox);
+  runInNewContext(`const providerDefinitions = (() => { ${definitions}; return providers; })();\n${geometry}\nexports.layout = flowGeometry; exports.point = curvePoint; exports.path = curvePath;`, sandbox);
   for (const width of [280, 326, 354, 394, 564, 640, 700, 904, 1150, 1600]) {
     const layout = sandbox.exports.layout(width);
     assert.equal(layout.nodes.length, 13); assert.equal(layout.curves.length, 12);
+    assert.equal(layout.nodes.find(node => node.id === 'content').label, '资料目录');
+    assert.equal(layout.nodes.find(node => node.id === 'obsidian').label, '知识目录');
+    const trunk = layout.curves.find(curve => curve.id === 'soota-lorelab');
+    assert(trunk.straight); assert(sandbox.exports.path(trunk).includes(' L '));
+    assert(trunk.points.every(point => width < 640 ? point.x === trunk.points[0].x : point.y === trunk.points[0].y));
     for (const node of layout.nodes) {
       assert(node.x - node.width / 2 >= 0 && node.x + node.width / 2 <= width, `${width} ${node.id} horizontal bounds`);
       assert(node.y - 28 >= 0 && node.y + 28 <= layout.height, `${width} ${node.id} vertical bounds`);
       for (const other of layout.nodes) if (node.id !== other.id) assert(Math.abs(other.x - node.x) >= (other.width + node.width) / 2 || Math.abs(other.y - node.y) >= 56, `${width} node collision ${node.id}/${other.id}`);
     }
     for (const curve of layout.curves) {
+      if (curve !== trunk) assert(sandbox.exports.path(curve).includes(' C '));
       const start = sandbox.exports.point(curve, 0), end = sandbox.exports.point(curve, 1);
       assert.equal(start.x, curve.points[0].x); assert.equal(start.y, curve.points[0].y);
       assert.equal(end.x, curve.points[3].x); assert.equal(end.y, curve.points[3].y);

@@ -1,4 +1,4 @@
-"""[INPUT]: 现有产品配置、Soota 配置、已选择的个人目录。
+"""[INPUT]: 全局工作区选择器、v1/v2 本地覆盖、Soota 生效偏好与路径布局。
 [OUTPUT]: 白名单设置、真实文件位置、经过校验的局部保存和目录检查。
 [POS]: GUI 配置适配层；复用原配置模型，不执行采集、模型调用或服务操作。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 
 import tomlkit
 from pydantic import ValidationError
-from soota.config import SootaSettings, load_settings
+from soota.config import load_settings
+from soota.errors import InputError
 
 from . import runtime, workspace
 from .knowledge import runtime as knowledge_runtime
@@ -74,15 +75,20 @@ class SettingsStore:
     def _state(self):
         settings = load_settings()
         config_path = runtime.config_path().expanduser().absolute()
-        paths = {"lorelab": config_path, "soota": settings.config_path,
+        preferences = settings.preferences_file
+        paths = {"global": runtime.global_config_path().expanduser().absolute(),
+                 "lorelab": config_path, "soota-global": settings.config_path,
+                 "soota": preferences or settings.config_path,
                  "providers": settings.config_dir / "providers.json",
                  "payment": settings.config_dir / "payment-policy.json"}
-        config = _json(_bytes(config_path))
         root = workspace.resolve_workspace()
         report = workspace.show() if root else None
         if root:
-            paths.update(profile=root / "profile/extraction.md", manifest=root / "workspace.json")
+            layout = workspace.layout(root)
+            paths.update(profile=layout["profile"] / "extraction.md", manifest=layout["manifest"])
+        paths = {name: path.expanduser().absolute() for name, path in paths.items()}
         raw = {name: _bytes(path) for name, path in paths.items()}
+        config = runtime.read_config()
         values = settings.model_dump(mode="json")
         if root:
             config = {**config, **{key: report[key] for key in ("workspace", "vault", "subdir")}}
@@ -98,7 +104,8 @@ class SettingsStore:
             else:
                 field_values[field.key] = config.get(field.key, defaults[field.key])
         identity = {"paths": {name: str(path) for name, path in paths.items()},
-                    "hashes": {name: hashlib.sha256(data or b"").hexdigest() for name, data in raw.items()},
+                    "hashes": {name: hashlib.sha256(data).hexdigest() if data is not None else None
+                               for name, data in raw.items()},
                     "values": field_values}
         revision = hashlib.sha256(encoded(identity)).hexdigest()
         return settings, config, report, paths, raw, field_values, revision
@@ -106,14 +113,21 @@ class SettingsStore:
     def _target(self, field, paths, raw):
         if field.key == "profile":
             return "profile", []
+        if field.key == "workspace":
+            return "global", [field.key]
         if not field.key.startswith("soota."):
             return "lorelab", [field.key]
         keys = field.key.split(".")[1:]
         if keys[0] in {"routing", "monid", "treg", "weir"}:
+            if paths["soota"] != paths["soota-global"]:
+                preferences = tomlkit.parse((raw["soota"] or b"").decode())
+                if keys[1] in preferences.get(keys[0], {}):
+                    return "soota", keys
             return "providers", keys
         if keys[0] == "payment":
             return "payment", keys[1:]
-        if len(keys) == 1 and "soota" in tomlkit.parse((raw["soota"] or b"").decode()):
+        if len(keys) == 1 and (paths["soota"] != paths["soota-global"]
+                              or "soota" in tomlkit.parse((raw["soota"] or b"").decode())):
             keys = ["soota", *keys]
         return "soota", keys
 
@@ -144,34 +158,31 @@ class SettingsStore:
                     locations.append({"key": key, "label": label, "path": str(path), "purpose": purpose,
                                       "exists": path.exists(), "directory": path.is_dir()})
 
-            location("source", "LoreLab 程序", runtime.root(), "通用功能、检查与经明确选入的公共流程在这里开发。")
+            location("source", "LoreLab 程序", runtime.root(), "程序源码与公共功能。")
             if report:
-                location("workspace", "个人工作目录", report["workspace"], "普通文件夹；规则、材料、任务和报告留在这里。")
-                location("destination", "文章保存位置", report["destination"], "完成并核验的文章交付到这里。")
+                location("workspace", "LoreLab 目录", report["workspace"], "当前选择的个人工作区。")
+                location("destination", "知识目录", report["destination"], "")
+                location("materials", "资料目录", report["materials"], "")
+                location("config", "配置目录", report["config"], "")
                 for key, label, purpose in [
-                    ("profile", "个人规则", "分类偏好与提炼要求。"), ("materials", "原始材料", "待处理内容和来源副本。"),
+                    ("profile", "个人要求", "分类偏好与提炼要求。"),
                     ("workflows", "我的流程", "你自己的步骤与产物要求，由 Agent 读取并组合通用功能。"),
                     ("tracking_registry", "关注名单", "公开博主账号和启用状态；首次登记时创建。"),
                     ("tracking_state", "追踪进度", "目录基线、新视频差异、检查批次与产物回执。"),
                     ("state", "任务进度", "新任务的步骤、核验和恢复记录。"), ("reports", "核验报告", "批次结果和检查证据。"),
-                    ("knowledge", "工作目录内的文章目录", "初始化保留位置；实际文章去向以上面的保存位置为准。"),
                 ]:
                     location(key, label, report[key], purpose)
             elif config.get("vault") and config.get("subdir"):
-                location("destination", "文章保存位置", Path(config["vault"]) / config["subdir"], "新任务默认文章去向。")
-            destination = next((row["path"] for row in locations if row["key"] == "destination"), None)
-            if destination:
-                from .knowledge.library import TAXONOMY_FILE
-                for key, label, name in [("taxonomy", "知识分类", TAXONOMY_FILE),
-                                         ("target-rules", "文章目录规则", "AGENTS.md"),
-                                         ("index", "知识导航", "图书馆目录.md")]:
-                    location(key, label, Path(destination) / name, "Agent 分类和合并时参考；修改须审阅已有知识。")
+                location("destination", "知识目录", Path(config["vault"]) / config["subdir"], "")
             location("runbook", "操作手册", config.get("runbook"), "Agent 的可选操作说明；不属于程序依赖。")
             for name, path in paths.items():
                 if name not in {"profile", "manifest"}:
-                    location("config-" + name, {"lorelab": "LoreLab 配置", "soota": "Soota 配置",
+                    if any(row["path"] == str(path) for row in locations):
+                        continue
+                    location("config-" + name, {"global": "工作区选择与全局设置", "lorelab": "知识交付设置",
+                             "soota-global": "Soota 全局配置", "soota": "采集偏好",
                              "providers": "来源策略", "payment": "费用策略"}[name], path, "本机配置文件。")
-            location("soota-output", "采集产物", settings.output_dir, "Soota 采集的原文、字幕和媒体。")
+            location("soota-output", "单独设置的采集目录", settings.output_dir.resolve(), "Soota 的输出覆盖；工作区资料目录保持原位置。")
             location("soota-cache", "采集缓存", settings.cache_dir, "由 SOOTA_CACHE_DIR 或系统目录决定。")
             location("soota-state", "采集任务", settings.jobs_dir, "Soota 的独立任务与恢复记录。")
             for key, label, path in [
@@ -200,11 +211,60 @@ class SettingsStore:
             raise SettingsError("配置已在其他地方修改。请重新读取后再保存；你的草稿仍保留。", 409)
         if not isinstance(changes, dict) or not changes:
             raise SettingsError("没有需要保存的修改。")
-        documents = {key: (tomlkit.parse((data or b"").decode()) if key == "soota" else _json(data))
-                     for key, data in raw.items() if key not in {"profile"}}
-        effective = settings.model_dump(mode="json")
+        before = {paths[name]: data for name, data in raw.items()}
+        documents = {key: (tomlkit.parse((raw[key] or b"").decode()) if key.startswith("soota") else _json(raw[key]))
+                     for key in ("global", "lorelab", "soota-global", "soota", "providers", "payment")}
+        # v1 的选择器与知识设置是同一个文件，必须共享同一个待写对象。
+        if paths["global"] == paths["lorelab"]:
+            documents["lorelab"] = documents["global"]
+        if paths["soota-global"] == paths["soota"]:
+            documents["soota"] = documents["soota-global"]
         updated = dict(config)
         touched = set()
+        switching = "workspace" in changes and changes["workspace"] != values["workspace"]
+        if switching:
+            if self._readonly(BY_KEY["workspace"], report) or not isinstance(changes["workspace"], str) or not changes["workspace"].strip():
+                raise SettingsError("请选择已初始化的 LoreLab 目录。")
+            if "profile" in changes:
+                raise SettingsError("先保存 LoreLab 目录，再编辑新目录中的个人要求。")
+            root = workspace.resolve_workspace(changes["workspace"])
+            layout = workspace.layout(root)
+            manifest = workspace._load(root)
+            target = (layout["config_file"] if manifest["version"] == 2 else paths["global"]).expanduser().absolute()
+            before.setdefault(target, _bytes(target))
+            before[layout["manifest"]] = _bytes(layout["manifest"])
+            paths["lorelab"], raw["lorelab"] = target, before[target]
+            local = _json(raw["lorelab"]) if target != paths["global"] else {}
+            if "workspace" in local:
+                raise SettingsError("工作区选择只能保存在全局配置。")
+            documents["lorelab"] = local if target != paths["global"] else documents["global"]
+            vault, subdir, _ = workspace._destination(root, manifest, local)
+            updated = {**documents["global"], **local, "workspace": str(root), "vault": str(vault), "subdir": subdir}
+            if target == paths["global"]:
+                documents["global"].update(vault=str(vault), subdir=subdir)
+            # 切换目录只保存新选择与明确覆盖，不把继承设置复制进局部文件。
+            documents["lorelab"]["delete_verified"] = False
+            touched.add("lorelab")
+            selection = workspace._collection_selection(root, manifest)
+            if selection:
+                selection_path, selection_bytes = selection
+                if selection_path.expanduser().absolute() != paths["soota-global"]:
+                    raise SettingsError("采集配置位置已变化，请重新读取。", 409)
+                selected = tomlkit.parse(selection_bytes.decode())
+                pointer = selected.get("soota", {}).get("preferences_file")
+                preferences = Path(pointer).expanduser() if pointer else None
+                if preferences is not None:
+                    preferences = (settings.config_dir / preferences if not preferences.is_absolute() else preferences).resolve()
+                if os.environ.get("SOOTA_PREFERENCES_FILE") and settings.preferences_file != preferences:
+                    raise SettingsError("采集偏好由 SOOTA_PREFERENCES_FILE 指定；请先解除环境覆盖，再切换 LoreLab 目录。")
+                documents["soota-global"] = selected
+                touched.add("soota-global")
+                target = preferences or paths["soota-global"]
+                before.setdefault(target, _bytes(target))
+                paths["soota"], raw["soota"] = target, before[target]
+                documents["soota"] = (selected if target == paths["soota-global"]
+                                      else tomlkit.parse((raw["soota"] or b"").decode()))
+        previous_doc = updated.get("mubu_doc", "")
         for key, value in changes.items():
             field = BY_KEY.get(key)
             if not field or self._readonly(field, report):
@@ -228,24 +288,22 @@ class SettingsStore:
                 url = urlsplit(value)
                 if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or url.query:
                     raise SettingsError("服务地址须为不含密码或查询参数的 HTTP(S) 地址。")
-            if key.startswith("soota."):
-                _set(effective, key.split(".")[1:], value)
-            elif key != "profile":
+            if not key.startswith("soota.") and key != "profile":
                 updated[key] = value
             name, keys = self._target(field, paths, raw)
             if name == "profile":
-                if "workspace" in changes:
-                    raise SettingsError("先保存个人工作目录，再编辑新目录中的个人规则。")
                 documents[name] = value
             else:
                 _set(documents[name], keys, value, remove_none=name == "soota")
             touched.add(name)
         try:
-            SootaSettings.model_validate(effective)
-        except ValidationError as exc:
-            names = ["soota." + ".".join(str(x) for x in e["loc"]) for e in exc.errors()]
-            labels = [BY_KEY[name].label if name in BY_KEY else name for name in names]
-            raise SettingsError("请检查设置值：" + "、".join(labels)) from None
+            load_settings(
+                config_document=documents["soota-global"],
+                preferences_document=documents["soota"] if paths["soota"] != paths["soota-global"] else None,
+                providers_document=documents["providers"], payment_document=documents["payment"],
+            )
+        except (InputError, ValidationError, ValueError, TypeError):
+            raise SettingsError("采集设置校验未通过，请检查目标库的采集偏好和来源、费用设置。") from None
         if "soota.output_dir" in changes:
             output = Path(changes["soota.output_dir"]).expanduser()
             if not output.is_absolute():
@@ -256,24 +314,28 @@ class SettingsStore:
                 raise SettingsError("请先通过 lorelab workspace init 初始化个人工作目录，再在这里选择。")
             root = workspace.resolve_workspace(updated["workspace"])
             workspace._destination(root, workspace._load(root), updated)
-            workspace._separate(paths["lorelab"].resolve(), root)
-            if "workspace" in changes and changes["workspace"] != values["workspace"]:
-                # 新目录不得继承旧目录的清理许可；旧任务中的授权仍由原记录管理。
-                documents["lorelab"]["delete_verified"] = False
+            workspace._separate(paths["global"].resolve(), root)
         if "runbook" in changes and updated["runbook"]:
             path = Path(updated["runbook"]).expanduser()
             if not path.is_absolute() or not path.exists():
                 raise SettingsError("操作手册须填写已存在的完整路径，也可以留空。")
-        if "mubu_doc" in changes and changes["mubu_doc"] != values["mubu_doc"] and "mubu_parent" not in changes:
-            documents["lorelab"].pop("mubu_parent", None)
+        if "mubu_doc" in changes and changes["mubu_doc"] != previous_doc and "mubu_parent" not in changes:
+            if paths["lorelab"] != paths["global"]:
+                # 空覆盖阻止旧全局父节点在切换目标文档后重新生效。
+                documents["lorelab"]["mubu_parent"] = ""
+            else:
+                documents["lorelab"].pop("mubu_parent", None)
         output = {}
-        for name in touched:
+        # 先准备目标文件，最后更换全局选择器。
+        for name in ("lorelab", "soota", "providers", "payment", "profile", "soota-global", "global"):
+            if name not in touched:
+                continue
             document = documents[name]
-            data = (tomlkit.dumps(document).encode() if name == "soota" else
+            data = (tomlkit.dumps(document).encode() if name.startswith("soota") else
                     document.encode() if name == "profile" else encoded(document))
             if data != raw.get(name):
                 output[paths[name]] = data
-        return output, {paths[name]: data for name, data in raw.items()}
+        return output, before
 
     def save(self, revision, changes, *, check=False):
         with self.lock:
@@ -282,19 +344,24 @@ class SettingsStore:
                 if check:
                     return {"ok": True, "message": "设置和目录检查通过；尚未保存。"}
                 written = []
+                expected = dict(before)
                 try:
                     for path, data in output.items():
-                        if _bytes(path) != before[path]:
+                        if any(_bytes(source) != content for source, content in expected.items()):
                             raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
                         atomic(path, data)
                         written.append(path)
+                        expected[path] = data
+                    if any(_bytes(source) != content for source, content in expected.items()):
+                        raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
+                    result = self.snapshot()
                 except Exception:
                     for path in reversed(written):
                         # 只恢复自己写下的字节；不覆盖并发外部修改。
                         if _bytes(path) == output[path]:
                             atomic(path, before[path]) if before[path] is not None else path.unlink()
                     raise
-                return self.snapshot()
+                return result
             except WorkflowError as exc:
                 raise SettingsError(str(exc)) from None
 

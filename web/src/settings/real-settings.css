@@ -28,12 +28,7 @@
 .location-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 4px; }
 .location-details[open] { margin-top: 8px; }
 .location-details[open] > summary { margin-bottom: 20px; }
-.explanation-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.explanation-steps > div { display: flex; align-items: center; gap: 4px; }
-.explanation-steps button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
-.explanation-detail, .workflow-explanation details p, .account-help p, .settings-intro, .settings-empty { margin: 12px 0; color: var(--muted); font-size: 14px; line-height: 1.8; max-width: 72ch; }
-.explanation-detail { min-height: 76px; }
-.workflow-explanation details { margin-top: 4px; }
+.account-help p, .settings-intro, .settings-empty { margin: 12px 0; color: var(--muted); font-size: 14px; line-height: 1.8; max-width: 72ch; }
 .component-list { display: grid; gap: 20px; }
 .component-list > div { display: grid; grid-template-columns: 110px 1fr auto; align-items: start; gap: 16px; font-size: 14px; line-height: 1.6; }
 .component-available { color: var(--muted); }
@@ -56,10 +51,6 @@
   .real-setting .form-label { margin-bottom: 12px; }
   .location-row { flex-direction: column; gap: 8px; }
   .location-actions { align-self: flex-end; }
-  .explanation-detail { min-height: 0; }
-  .explanation-steps { display: grid; gap: 8px; }
-  .explanation-steps > div { flex-direction: column; align-items: start; gap: 0; }
-  .explanation-steps > div > svg { transform: rotate(90deg); margin-left: 16px; }
   .component-list > div { grid-template-columns: 1fr auto; gap: 4px 12px; }
   .component-list > div > span:first-of-type { grid-column: 1 / -1; grid-row: 2; }
   .save-bar { gap: 12px; }
