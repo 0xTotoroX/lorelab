@@ -709,8 +709,9 @@ if a[:2] == ["card", "batch"]:
 else:
     raise SystemExit("Synthetic CLI rejects unexpected commands")
 ''')
+    product = Path(__file__).resolve().parents[2]
     env = {**os.environ, "LORELAB_CUBOX_COMMAND": json.dumps([sys.executable, str(script)]),
-           "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src")}
+           "PYTHONPATH": os.pathsep.join(str(product / path) for path in ("src", "modules/soota/src"))}
     for key in ("SOOTA_KNOWLEDGE_RUNTIME_FILE", "SOOTA_KNOWLEDGE_COMPONENTS_LOCK", "LORELAB_RUNTIME_FILE",
                 "LORELAB_ROOT", "LOREHUB_RUNTIME_FILE", "LOREHUB_ROOT"):
         env.pop(key, None)
