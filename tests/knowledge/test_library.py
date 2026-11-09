@@ -176,7 +176,11 @@ def test_invalid_or_changed_classification_blocks_submission(tmp_path, monkeypat
 
 def test_library_cli_uses_config_without_altering_it(tmp_path, monkeypatch):
     config = {"vault": str(tmp_path), "subdir": "Knowledge", "delete_verified": True}
-    monkeypatch.setattr(cli.runtime, "read_config", lambda: dict(config))
+    config_file = tmp_path / "config.json"
+    write(config_file, config)
+    before = config_file.read_bytes()
+    monkeypatch.setenv("LORELAB_CONFIG_FILE", str(config_file))
+    monkeypatch.delenv("LORELAB_WORKSPACE", raising=False)
     result = cli.dispatch(cli.parser().parse_args(["knowledge", "library", "init"]))
     assert result["ok"]
     result = cli.dispatch(cli.parser().parse_args(["knowledge", "library", "tree"]))
@@ -184,6 +188,7 @@ def test_library_cli_uses_config_without_altering_it(tmp_path, monkeypatch):
     result = cli.dispatch(cli.parser().parse_args(["knowledge", "library", "catalog", "--query", "AI"]))
     assert result["count"] == 0
     assert cli.runtime.read_config() == config
+    assert config_file.read_bytes() == before
 
 
 def test_init_rejects_symlink_destination(tmp_path, monkeypatch):

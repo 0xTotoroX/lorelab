@@ -127,7 +127,8 @@ def test_cli_article_init_needs_no_mubu(tmp_path, monkeypatch):
 
 
 def test_cli_without_legacy_config_defaults_to_article_cleanup(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli.runtime, "read_config", dict)
+    monkeypatch.setenv("LORELAB_CONFIG_FILE", str(tmp_path / "config.json"))
+    monkeypatch.delenv("LORELAB_WORKSPACE", raising=False)
     calls = []
     monkeypatch.setattr(w, "prepare", lambda *args, **kwargs: calls.append(kwargs))
     cli.dispatch(
