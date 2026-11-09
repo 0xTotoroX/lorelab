@@ -1,0 +1,104 @@
+"""阅读目录和内部状态的真实文件隔离，以及旧工作区并存。"""
+
+import json
+
+import pytest
+
+from lorelab import runtime, workspace
+from lorelab.knowledge.workflow_state import WorkflowError, default_root, validate_state_root
+from lorelab.tracking.store import TrackingStore, add
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    for name in ("LORELAB_WORKSPACE", "LORELAB_STATE_DIR", "SOOTA_KNOWLEDGE_STATE_DIR", "LOREHUB_STATE_DIR",
+                 "SOOTA_DATA_DIR", "XDG_STATE_HOME", "SOOTA_KNOWLEDGE_CONFIG_FILE", "SOOTA_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LORELAB_CONFIG_FILE", str(tmp_path / "global.json"))
+
+
+def test_default_layout_and_effective_config_are_shared(tmp_path):
+    root = tmp_path / "LoreLab"
+    result = workspace.initialize(root, activate=True)
+    assert result["version"] == 2
+    assert result["destination"] == str(root / "知识")
+    assert {p.name for p in root.iterdir()} == {"知识", "资料", "配置", ".lorelab", ".gitignore"}
+    assert default_root() == root / ".lorelab/state/jobs"
+    assert runtime.read_config()["subdir"] == "知识"
+    assert json.loads(runtime.global_config_path().read_bytes()) == {"workspace": str(root)}
+    assert runtime.config_path() == root / "配置/知识/交付设置.json"
+    assert json.loads(runtime.config_path().read_bytes()) == {}
+    assert validate_state_root(default_root(), root, root / "知识") == default_root()
+    with pytest.raises(WorkflowError):
+        validate_state_root(root / "资料/jobs", root, root / "知识")
+    assert not workspace.initialize(root)["created"]
+
+
+def test_external_knowledge_uses_actual_destination_without_empty_shell(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    root = vault / "LoreLab"
+    workspace.initialize(root, activate=True, vault=vault, subdir="existing")
+    assert workspace.show()["destination"] == str(vault / "existing")
+    assert not (root / "知识").exists()
+    assert not (vault / "existing").exists()
+
+
+def test_local_overrides_preserve_global_and_do_not_inherit_cleanup(tmp_path):
+    global_file = runtime.global_config_path()
+    global_file.write_text(json.dumps({"unknown": {"future": 1}, "mubu_doc": "inherited", "delete_verified": True}))
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root, activate=True)
+    before = global_file.read_bytes()
+    runtime.config_path().write_text(json.dumps({"mubu_doc": "local", "unknown_local": 2}))
+    config = workspace.task_config()
+    assert config["mubu_doc"] == "local" and config["unknown"] == {"future": 1}
+    assert config["delete_verified"] is False
+    assert global_file.read_bytes() == before
+    assert runtime.read_config_overrides() == {"mubu_doc": "local", "unknown_local": 2}
+
+
+def test_explicit_destination_update_is_local_and_manifest_stays_frozen(tmp_path):
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root, activate=True)
+    manifest = (root / ".lorelab/workspace.json").read_bytes()
+    global_config = runtime.global_config_path().read_bytes()
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    result = workspace.initialize(root, activate=True, vault=vault, subdir="notes")
+    assert result["destination"] == workspace.show()["destination"] == str(vault / "notes")
+    assert runtime.global_config_path().read_bytes() == global_config
+    assert (root / ".lorelab/workspace.json").read_bytes() == manifest
+
+
+def test_tracking_registry_and_control_evidence_are_not_raw_materials(tmp_path):
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root, activate=True)
+    store = TrackingStore()
+    add(store, "Example", ["https://www.youtube.com/@example"])
+    assert (root / "配置/资料/关注名单.json").is_file()
+    assert store.path("state/tracking/index.json") == root / ".lorelab/state/tracking/index.json"
+    assert store.path("materials/tracking/identity/test.json").is_relative_to(root / ".lorelab")
+    assert list((root / "资料").iterdir()) == []
+
+
+def test_v1_and_v2_switch_do_not_rewrite_old_files(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    workspace.initialize(old, activate=True, layout_version=1)
+    before = {str(p): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+    workspace.initialize(new, activate=True)
+    assert workspace.show(old)["version"] == 1
+    assert workspace.show()["version"] == 2
+    assert before == {str(p): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("part", ["配置", ".lorelab", "资料", "配置/知识/交付设置.json"])
+def test_new_layout_rejects_links_and_conflicting_targets(tmp_path, part):
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root)
+    original = root / part
+    moved = tmp_path / "moved"
+    original.rename(moved)
+    original.symlink_to(moved, target_is_directory=moved.is_dir())
+    with pytest.raises(WorkflowError, match="链接"):
+        workspace.show(root)

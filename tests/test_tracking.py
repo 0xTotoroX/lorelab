@@ -38,7 +38,7 @@ def local(tmp_path, monkeypatch):
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
     monkeypatch.setattr("soota.providers.opencli.OpenCLIProvider._run", forbidden)
-    workspace.initialize(tmp_path / "personal", activate=True)
+    workspace.initialize(tmp_path / "personal", activate=True, layout_version=1)
     return store.TrackingStore()
 
 
@@ -331,7 +331,7 @@ def test_cli_import_pending_record_and_workspace_isolation(local, tmp_path, caps
     assert main(["tracking", "record", f"youtube:video:{VIDEO_A}", "--stage", "my_stage", "--file", str(artifact)]) == 0
     capsys.readouterr()
     other = tmp_path / "another-person"
-    workspace.initialize(other)
+    workspace.initialize(other, layout_version=1)
     assert main(["tracking", "--workspace", str(other), "list"]) == 0
     assert json.loads(capsys.readouterr().out)["creators"] == []
     assert index.pending(local, "my_stage")["count"] == 0

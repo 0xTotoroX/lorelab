@@ -18,7 +18,7 @@ from . import maintenance, runtime
 def knowledge_settings(args):
     path = runtime.config_path()
     old = runtime.read_config()
-    value = dict(old)
+    value = runtime.read_config_overrides()
     if not args.non_interactive and sys.stdin.isatty():
         if args.vault is None:
             answer = input(f"知识库目录（回车保留或跳过：{old.get('vault', '未配置')}）：").strip()
@@ -36,11 +36,12 @@ def knowledge_settings(args):
         value.pop("mubu_parent", None)
     if args.vault is not None and not value.get("subdir"):
         value["subdir"] = "知识"
-    changed = value != old
+    changed = value != runtime.read_config_overrides()
     if changed:
-        if not value.get("vault") or not value.get("subdir"):
+        effective = {**old, **value}
+        if not effective.get("vault") or not effective.get("subdir"):
             raise ValueError("请先设置 --vault 和 --subdir；学习目标不代替知识库配置。")
-        vault, subdir = Path(value["vault"]), Path(value["subdir"])
+        vault, subdir = Path(effective["vault"]), Path(effective["subdir"])
         target = (vault / subdir).resolve()
         if not vault.is_dir() or subdir.is_absolute() or target == vault or not target.is_relative_to(vault):
             raise ValueError("知识库须存在，subdir 须是其中的子目录。")

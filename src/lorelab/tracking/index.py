@@ -228,7 +228,7 @@ def pending(store: TrackingStore, stage: str, names: list[str] | None = None, ou
         workspace._separate_from_product(path)
         if path.is_relative_to(store.root):
             workspace._no_links(store.root, path)
-            require(path.is_relative_to(store.root / "reports"), "工作区内的输入清单须保存到 reports/。")
+            require(path.is_relative_to(workspace.layout(store.root)["reports"]), "工作区内的输入清单须保存到 reports/。")
         immutable(path, ("\n".join(urls) + ("\n" if urls else "")).encode())
         result["inputs_file"] = str(path)
     return result

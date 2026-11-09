@@ -113,12 +113,12 @@ def default_root(workspace_kind: str = "jobs") -> Path:
         return Path(os.environ["SOOTA_DATA_DIR"]).expanduser() / "knowledge/jobs"
     # 既有环境变量（包括 XDG_STATE_HOME）均优先；仅工作区启用新的任务分类目录。
     if not os.environ.get("XDG_STATE_HOME"):
-        from lorelab.workspace import resolve_workspace
+        from lorelab.workspace import layout, resolve_workspace
 
         workspace = resolve_workspace()
         if workspace is not None:
             require(workspace_kind in {"jobs", "studies"}, "未知工作区任务类型。")
-            return workspace / "state" / workspace_kind
+            return layout(workspace)[workspace_kind]
     base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))).expanduser()
     return base / "lorelab/jobs"
 

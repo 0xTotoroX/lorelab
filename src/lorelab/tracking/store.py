@@ -65,7 +65,16 @@ class TrackingStore:
 
     def path(self, relative: str) -> Path:
         require(not Path(relative).is_absolute() and ".." not in Path(relative).parts, "路径必须位于个人工作区。")
-        path = self.root / relative
+        paths = workspace.layout(self.root)
+        if relative == "profile/tracking.json":
+            path = paths["tracking_registry"]
+        else:
+            head, _, tail = relative.partition("/")
+            # 追踪账号证据与运行快照属于内部材料；原件由采集存储契约另行定位。
+            base = paths.get(head, self.root / head)
+            if head == "materials" and paths["manifest"].parent != self.root:
+                base = paths["tracking_state"] / "materials"
+            path = base / tail
         workspace._no_links(self.root, path)
         return path
 

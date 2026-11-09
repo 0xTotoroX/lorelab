@@ -136,3 +136,21 @@ def read_config() -> dict:
     from lorelab.knowledge.runtime import read_config as knowledge_read_config
 
     return knowledge_read_config()
+
+
+def global_config_path() -> Path:
+    from lorelab.knowledge.runtime import global_config_path as path
+
+    return path()
+
+
+def read_global_config() -> dict:
+    from lorelab.knowledge.runtime import read_global_config as read
+
+    return read()
+
+
+def read_config_overrides() -> dict:
+    from lorelab.knowledge.runtime import read_config_overrides as read
+
+    return read()

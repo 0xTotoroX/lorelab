@@ -26,7 +26,7 @@ BILI_VIDEO = "https://www.bilibili.com/video/BV1xx411c7mD"
 @pytest.fixture
 def local(tmp_path, monkeypatch):
     monkeypatch.setenv("LORELAB_CONFIG_FILE", str(tmp_path / "config.json"))
-    workspace.initialize(tmp_path / "personal", activate=True)
+    workspace.initialize(tmp_path / "personal", activate=True, layout_version=1)
     settings = SootaSettings(config_dir=tmp_path / "config", data_dir=tmp_path / "data",
                              cache_dir=tmp_path / "cache", output_dir=tmp_path / "output",
                              auto_update=AutoUpdateConfig(enabled=False))

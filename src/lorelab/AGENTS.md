@@ -4,14 +4,14 @@
 
 - `__init__.py`：统一产品版本。
 - `cli.py`：安装检查、组件与 Skill 管理；content/knowledge/study 以及 init/batch 别名进入产品工作流。
-- `runtime.py`：受管组件版本绑定和命令转交；知识配置委派产品 knowledge 模块。
+- `runtime.py`：受管组件版本绑定和命令转交；知识配置委派产品 knowledge 模块，区分全局选择器和当前库显式覆盖。
 - `components.py`：组件及 Skill 指纹、来源记录与独立源码导出。
 - `component_sync.py`：已提交 Cubox、Soota、幕布的单向导出、历史衔接、分歧检查与普通快进推送。
 - `release_versions.py`：两包版本、Python/uv 元数据和组件锁的一次性准备及回滚。
 - `releases.py`：两仓库标签预检、配对发布与中断后核对恢复；不覆盖既有版本。
 - `maintenance.py`：源码/旧包 setup/update 参数及受管 prefix 定位，复用 packaging 安装器。
 - `setup.py`：合并用户配置、注册路径和 shell PATH；可选只读账号检查。
-- `workspace.py`：独立用户工作区初始化、个人规则与材料定位、新任务状态归位；不依赖 Runbook，不迁移旧任务。
+- `workspace.py`：v1/v2 工作区初始化与统一路径解析；新目录区分知识、资料、配置与 .lorelab 内部状态；不依赖 Runbook，不迁移旧任务。
 - `settings.py`：真实 GUI 配置、个人规则与文件位置适配；版本校验、局部保存及目录检查。
 - `settings_fields.py`：配置字段白名单、显示分组与环境覆盖说明。
 - `updates.py`：本地包和 HTTPS 清单、哈希下载缓存、安全展开及整套更新。

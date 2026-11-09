@@ -134,7 +134,7 @@ def dispatch(args):
         if subdir.is_absolute() or not target.is_relative_to(vault) or target == vault:
             raise ValueError("subdir 必须是知识库内的子目录。")
         value = {
-            **runtime.read_config(),
+            **runtime.read_config_overrides(),
             "vault": str(vault),
             "subdir": args.subdir,
             "mubu_doc": args.mubu_doc,

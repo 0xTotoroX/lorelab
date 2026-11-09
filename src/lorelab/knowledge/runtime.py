@@ -20,7 +20,7 @@ class ToolError(RuntimeError):
     """组件执行失败；公开错误不复制原始输出。"""
 
 
-def config_path() -> Path:
+def global_config_path() -> Path:
     explicit = os.environ.get("LORELAB_CONFIG_FILE") or os.environ.get("SOOTA_KNOWLEDGE_CONFIG_FILE")
     if explicit:
         return Path(explicit).expanduser()
@@ -35,12 +35,55 @@ def config_path() -> Path:
     return canonical
 
 
-def read_config() -> dict:
-    path = config_path()
+def _config_object(path: Path) -> dict:
+    if path.is_symlink():
+        raise ToolError("配置文件不能是符号链接。")
     value = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     if not isinstance(value, dict):
         raise ToolError("知识配置必须是 JSON 对象。")
     return value
+
+
+def read_global_config() -> dict:
+    return _config_object(global_config_path())
+
+
+def config_path() -> Path:
+    config = read_global_config()
+    selected = os.environ.get("LORELAB_WORKSPACE") or config.get("workspace")
+    if selected:
+        root = Path(selected).expanduser().absolute()
+        candidate = root / ".lorelab/workspace.json"
+        if candidate.exists() or candidate.is_symlink():
+            from lorelab.workspace import _no_links, layout
+
+            paths = layout(root)
+            _no_links(root, paths["config_file"])
+            return paths["config_file"]
+    return global_config_path()
+
+
+def read_config_overrides() -> dict:
+    """用于保存：只读当前文件，避免把继承值复制成第二份配置。"""
+    return _config_object(config_path())
+
+
+def read_config() -> dict:
+    global_config = read_global_config()
+    path = config_path()
+    if path == global_config_path():
+        return global_config
+    local = _config_object(path)
+    if "workspace" in local:
+        raise ToolError("工作区选择保存在全局配置，不能写入局部交付设置。")
+    selected = os.environ.get("LORELAB_WORKSPACE") or global_config.get("workspace")
+    manifest = _config_object(Path(selected).expanduser() / ".lorelab/workspace.json")
+    defaults = manifest.get("destination", {})
+    vault = defaults.get("vault")
+    if vault == ".":
+        vault = str(Path(selected).expanduser().absolute())
+    return {**global_config, "vault": vault, "subdir": defaults.get("subdir"),
+            "delete_verified": False, **local, "workspace": str(selected)}
 
 
 def private_json(path: Path, value: object) -> None:
