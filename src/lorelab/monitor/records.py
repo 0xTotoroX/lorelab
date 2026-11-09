@@ -17,7 +17,7 @@ from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from soota.config import default_dirs
+from soota.config import default_dirs, load_settings
 from soota.secrets import redact_text
 
 from lorelab.knowledge.workflow_state import default_root
@@ -32,7 +32,8 @@ STEP_NAMES = {
     "analysis-request": "准备分析", "analysis": "分析与审阅", "render": "整理笔记", "export": "导出内容",
 }
 STATUS_NAMES = {
-    "pending": "等待", "running": "运行中（记录）", "completed": "已完成", "cached": "已缓存",
+    "recorded": "已登记", "stored": "已归档", "remote_deleted": "来源已删除", "planned": "已计划",
+    "linked": "已核对关联", "unlinked": "关联待核对", "pending": "等待", "running": "运行中（记录）", "completed": "已完成", "cached": "已缓存",
     "failed": "失败", "partial": "部分完成", "blocked": "受阻", "waiting_analysis": "等待分析",
     "waiting_review": "等待审阅", "preparing": "准备中（记录）", "prepare_failed": "准备失败",
     "submitting": "提交中（记录）", "approved": "已审阅", "publishing": "交付中（记录）",
@@ -60,15 +61,15 @@ def text(value, limit=1200) -> str:
 
 
 def phase(raw) -> str:
-    if raw in {"completed", "cached", "approved", "verified", "cleaned", "applied", "rolled_back", "ok", "success"}:
+    if raw in {"stored", "linked", "completed", "cached", "approved", "verified", "cleaned", "applied", "rolled_back", "ok", "success"}:
         return "complete"
     if raw in {"failed", "error", "prepare_failed"}:
         return "failed"
     if raw in {"running", "preparing", "submitting", "publishing", "cleaning", "applying", "rolling_back"}:
         return "running"
-    if raw in {"partial", "blocked", "publish_uncertain", "cleanup_uncertain", "cleanup_blocked", "uncertain"}:
+    if raw in {"remote_deleted", "unlinked", "partial", "blocked", "publish_uncertain", "cleanup_uncertain", "cleanup_blocked", "uncertain"}:
         return "attention"
-    if raw in {"pending", "waiting_analysis", "waiting_review", "intent"}:
+    if raw in {"planned", "pending", "waiting_analysis", "waiting_review", "intent"}:
         return "waiting"
     return "unknown"
 
@@ -77,7 +78,7 @@ def status_label(raw) -> str:
     return STATUS_NAMES.get(raw, text(raw, 80) or STATUS_NAMES["unknown"])
 
 
-def read_record(path: Path) -> dict:
+def read_record(path: Path, *, require_status: bool = True) -> dict:
     """不跟随记录符号链接，也不读取私有 request、配置或正文。"""
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RECORD_BYTES:
@@ -91,7 +92,7 @@ def read_record(path: Path) -> dict:
     if len(raw) > MAX_RECORD_BYTES:
         raise ValueError("记录过大")
     result = json.loads(raw)
-    if not isinstance(result, dict) or not isinstance(result.get("status"), str):
+    if not isinstance(result, dict) or require_status and not isinstance(result.get("status"), str):
         raise TypeError("记录格式无效")
     return result
 
@@ -236,10 +237,59 @@ def knowledge_detail(record: dict) -> tuple[list[dict], list[dict]]:
     return steps, events
 
 
+def tracking_detail(record: dict) -> tuple[list[dict], list[dict]]:
+    """只呈现登记过的账号/阶段回执；不读取产物验证完整性。"""
+    steps, events = [], []
+    if isinstance(record.get("items"), dict):
+        stages = {}
+        for item_id, item in record["items"].items():
+            for stage, receipt in _mapping(_mapping(item).get("outputs")).items():
+                receipt = _mapping(receipt)
+                raw = receipt.get("status", "unknown")
+                if not isinstance(raw, str):
+                    raw = "unknown"
+                files = [f.get("path") for f in _rows(receipt.get("files"))]
+                stages.setdefault(stage, []).append((raw, files))
+                events.append(_event(f"{item_id}:{stage}", stage, _mapping(item).get("title", item_id),
+                                     _error(receipt.get("error")) or status_label(raw), raw=raw))
+        for stage, rows in stages.items():
+            steps.append(_step(stage, {"text": "原文归档", "article": "知识交付", "transcript": "字幕归档"}.get(stage, text(stage)),
+                               [raw for raw, _ in rows], artifacts=[p for _, files in rows for p in files]))
+    else:
+        rows = _rows(record.get("accounts")) or _rows(record.get("rows"))
+        for index, row in enumerate(rows):
+            key = str(index)
+            raw = row.get("status", "unknown")
+            if not isinstance(raw, str):
+                raw = "unknown"
+            name = text(row.get("creator") or row.get("provider") or row.get("id") or "已登记账号")
+            steps.append(_step(key, name, [raw]))
+            events.append(_event(key, key, f"{name}：{status_label(raw)}", _error(row.get("error")), raw=raw))
+    if not steps:
+        raw = record.get("status", "unknown")
+        steps.append(_step("record", "登记状态", [raw]))
+        events.append(_event("record", "record", status_label(raw), raw=raw))
+    return steps, events
+
+
 class RecordStore:
-    def __init__(self, soota_data: Path | None = None, knowledge_roots: list[Path] | None = None):
+    def __init__(self, soota_data: Path | None = None, knowledge_roots: list[Path] | None = None,
+                 tracking_roots: list[Path] | None = None):
         self.soota_jobs = (soota_data or default_dirs()[2]).expanduser().resolve() / "jobs"
+        self._soota_explicit = soota_data is not None
         self._knowledge_roots = knowledge_roots
+        self._tracking_roots = tracking_roots
+
+    @property
+    def tracking_roots(self):
+        if self._tracking_roots is not None:
+            return self._tracking_roots
+        if self._knowledge_roots is not None:
+            return []
+        from lorelab.workspace import layout, resolve_workspace
+
+        root = resolve_workspace()
+        return [layout(root)["tracking_state"]] if root else []
 
     @property
     def knowledge_roots(self):
@@ -253,9 +303,13 @@ class RecordStore:
         return list(dict.fromkeys(path.expanduser().resolve() for path in roots))
 
     def _files(self):
-        for path in self.soota_jobs.glob("*.json"):
-            if re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{8}\.json", path.name):
-                yield "soota", path
+        jobs = [self.soota_jobs]
+        if not self._soota_explicit:
+            jobs.append(load_settings().jobs_dir)
+        for root in dict.fromkeys(jobs):
+            for path in root.glob("*.json"):
+                if re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{8}\.json", path.name):
+                    yield "soota", path
         seen = set()
         for root in self.knowledge_roots:
             for path in root.glob("*/job.json"):
@@ -264,12 +318,36 @@ class RecordStore:
                 seen.add(path)
                 yield "knowledge", path
 
+        for root in self.tracking_roots:
+            if root.is_symlink():
+                continue
+            for directory in ("checks", "comparisons", "identities"):
+                folder = root / directory
+                if folder.is_symlink():
+                    continue
+                for path in folder.glob("*.json"):
+                    if re.fullmatch(r"[0-9a-f]{32}\.json", path.name):
+                        yield "tracking", path
+            index = root / "index.json"
+            if index.exists() or index.is_symlink():
+                yield "tracking", index
+
     @staticmethod
     def key(path: Path) -> str:
         return hashlib.sha256(str(path).encode()).hexdigest()[:24]
 
     def _load(self, kind: str, path: Path) -> tuple[dict, dict]:
-        record = read_record(path)
+        record = read_record(path, require_status=kind != "tracking" or path.name != "index.json")
+        if kind == "tracking":
+            if path.name == "index.json":
+                if record.get("version") != 1 or not all(isinstance(record.get(k), dict) for k in ("items", "accounts", "snapshots")):
+                    raise ValueError("追踪索引格式无效")
+                record = {**record, "status": "recorded"}
+                times = [r.get("recorded_at") for item in record["items"].values()
+                         for r in _mapping(_mapping(item).get("outputs")).values() if isinstance(r, dict)]
+                record["updated_at"] = max((t for t in times if isinstance(t, str)), default="")
+            elif record.get("id") != path.stem or record.get("version") != 1:
+                raise ValueError("追踪记录身份不符")
         if kind == "soota" and record.get("id") != path.stem:
             raise ValueError("任务身份不符")
         if kind == "knowledge" and record.get("job") != str(path.parent):
@@ -277,7 +355,10 @@ class RecordStore:
         raw = record["status"]
         item_count = len(_rows(record.get("items")))
         title = "学习任务" if record.get("kind") == "study" else "知识任务" if kind == "knowledge" else "采集任务"
-        identifier = path.stem if kind == "soota" else path.parent.name
+        if kind == "tracking":
+            title = {"checks": "目录检查", "comparisons": "采集比较", "identities": "账号核对"}.get(path.parent.name, "归档回执")
+            item_count = len(record.get("items", {})) if path.name == "index.json" else len(_rows(record.get("accounts")) or _rows(record.get("rows")))
+        identifier = path.parent.name if kind == "knowledge" else path.stem
         summary = {
             "id": self.key(path), "name": f"{title} · {identifier}", "recordId": identifier,
             "kind": kind, "status": phase(raw), "statusLabel": status_label(raw), "rawStatus": text(raw, 80),
@@ -302,7 +383,8 @@ class RecordStore:
             if self.key(path) != key:
                 continue
             record, summary = self._load(kind, path)
-            steps, events = soota_detail(record) if kind == "soota" else knowledge_detail(record)
+            steps, events = (soota_detail(record) if kind == "soota" else tracking_detail(record)
+                             if kind == "tracking" else knowledge_detail(record))
             # 出错记录优先保留；大批次在界面明确标注截断数量。
             ordered = sorted(events, key=lambda event: event["status"] not in {"failed", "attention"})
             return {**summary, "steps": steps, "connections": soota_connections(record) if kind == "soota" else [],
