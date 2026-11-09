@@ -12,6 +12,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `collection_cleanup.py`：精确收藏及失效/无新知识授权、完整 active/archived 快照和只读对账；首批派发前阻塞可按精确保全确认追加非目标变化，或以旧快照证明文章完整保留的追加，原基线/意图/review不改，另行明确 resume。目标变化、正文改写、无真实他批删除证据的缺失继续阻塞。文本收藏可无网址，旧授权缺少 no_yield_ids 按空数组处理。
 - `collection_cleanup_batches.py`：默认每批 100 的串行删除；逐批预览、持久意图、回读与人工元数据保护；失败停批，同 JOB 显式 resume 才继续原名单仍存在项，历史意图与回执保留。
 - `library.py`：共享分类表、目录树、只读书目，以及冻结分类和归档前的跨目录重复校验。
+- `library_metadata.py`：定位 v2 自有库的分类设置与内部编号；外部库及旧任务保留原路径，演进任务冻结归属。
 - `library_taxonomy.py`：自适应分类 v2，稳定身份、名称、显示顺序、原文归属和路径相互独立。
 - `library_allocation.py`：共享的单调编号记录；回滚分类保留已分配 ID，防止旧任务误认新类别。
 - `library_evolution.py`：内容与反馈观察、Agent 审阅、影响预览、幂等应用及冲突保护回退；不搬文章。
@@ -19,7 +20,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `world_taxonomy.json`：历史固定分类的可选模板；默认改为从空分类按实际需要生长，旧 v1 任务继续兼容。
 - `runtime.py`：独立 CLI 发现或受管绑定单次调用；旧配置兼容与 v2 局部设置覆盖；全局选择器不复制到局部文件；JSON 回执、非 JSON/超时的私有有界诊断与无 shell 的 argv。
 - `workflow.py`：文章批次、可选组合交付、核对与授权清理入口。
-- `bundles.py`：已验证 v2 正文/字幕包输入，源包只读并保留指纹。
+- `bundles.py`：已验证 v2/v3 正文/字幕包输入，源包只读并保留指纹。
 - `workflow_sources.py`：Cubox 来源与保护范围、补抓及 LoreLab content 采集/分析任务交接。
 - `workflow_review.py`：来源覆盖、证据映射、Agent 提交与完成产物冻结。
 - `workflow_publish.py`：Markdown 交付与幕布单次派发、整树核对；保持旧共享锁。

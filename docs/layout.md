@@ -36,7 +36,7 @@ lorelab/
 
 ## 用户工作区
 
-工作区由 `lorelab workspace init` 创建，具体目录和配置见[工作区说明](workspace.md)。profile 保存用户规则、关注名单和 `workflows/` 下的个人流程；materials 存来源；state 保存可恢复任务；reports 存检查结果；knowledge 可作默认文章目的地，也可使用已有知识库。
+工作区由 `lorelab workspace init` 创建，具体目录和配置见[工作区说明](workspace.md)。v2 用 `知识/` 保存 Markdown、`资料/` 保存原件、`配置/` 保存个人要求与实际设置，`.lorelab/` 保存可恢复状态、证据和检查记录。个人流程仍由 Agent 阅读；设置台只改设置与查看运行记录，阅读器由用户选择。v1 的 profile/materials/state/reports 原路径继续可用，调用方统一通过 `workspace.layout()` 解析，不拼接版本特有目录。
 
 工作区默认是普通文件夹，不初始化 Git 或 Obsidian，不创建远端或上传内容；新目录默认排除个人规则、材料、任务和报告。用户自行选择备份方式。凭据仍使用各组件的用户配置，旧任务与冻结来源按原位置恢复。
 
@@ -44,7 +44,7 @@ lorelab/
 
 ## Agent 操作手册
 
-Runbook 记录本机安装、调用、排障和验收方法。通用功能的唯一实现仍在产品代码和 Skill；个人要求的唯一正文放工作区 profile。Runbook 可用普通链接，或由用户选择软链接指向 profile，避免维护两份个人规则。
+Runbook 记录本机安装、调用、排障和验收方法。通用功能的唯一实现仍在产品代码和 Skill；个人要求的唯一正文放 `workspace show` 返回的 profile（v2 为 `配置/知识/个人要求/`）。Runbook 仅记录实际调用与恢复，不能替代产品实现或再复制一套个人规则。
 
 软链接仅作为阅读入口。CLI 使用工作区的实际目录，不通过 Runbook 查找配置；工作区内的材料、状态和冻结任务仍拒绝含混路径与内部软链接。同步 Runbook 不等于已同步工作区，另一台机器须单独准备自己的工作区。
 
