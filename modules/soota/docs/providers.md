@@ -50,7 +50,7 @@ flowchart TD
 | 报价与排序 | 按能力核对全链价格；共享时效缓存，在线执行过期刷新，离线仅估价 | `providers/quotes.py`、`providers/priority.py` |
 | 内容获取 | 按能力选择 Provider，取得原生数据、正文、字幕或媒体；保留真实获取状态 | `providers/`、`content/native.py`、`tasks/acquire.py` |
 | 内容处理 | 字幕格式统一、本地转写、正文结构转换及媒体处理；默认不做语义改写 | `transcripts/`、`content/`、`media/` |
-| 校验与保存产物 | 校验文件与媒体，登记 v2 产物、来源及校验值，保护既有源文和文章 | `media/probe.py`、`artifacts/bundle.py` |
+| 校验与保存产物 | 校验文件与媒体，登记 v2/v3 产物、来源及校验值，保护既有源文和文章 | `media/probe.py`、`artifacts/bundle.py` |
 | 外部语义处理 | Agent 阅读与写作；LoreLab 校验正文指纹、task/item 身份与证据，保存语义产物 | `lorelab content ingest/resume/render`，LoreLab Skill |
 | 外部整包导出 | 写入指定目录，维持相对附件链接并检查人工修改冲突 | `lorelab content export` |
 
@@ -245,7 +245,7 @@ uv run soota runtime rollback --json
 | `tasks/` | 七类采集目标、步骤组合、集合展开、逐项检查点及采集恢复 |
 | `content/` | 本机能力发现、显式原生读取及受控结果转换 |
 | `media/` | 本地或远程媒体获取、合并、抽音轨及实际文件验证 |
-| `artifacts/` | v1/v2 原文内容包、来源证据与产物哈希；保留旧分析字段的数据兼容 |
+| `artifacts/` | v1/v2 兼容与显式 v3 双根原文内容包、来源证据与产物哈希；保留旧分析字段的数据兼容 |
 | `storage/credit_budget.py` | Weir 跨任务月度／任务 credits 预留、核账和未决请求保留 |
 | `storage/task_budget.py` | 全批计费请求的原子预留和恢复预算 |
 | `providers/router.py` | 能力选择、元数据兜底和请求预算 |

@@ -11,12 +11,12 @@
 - `models.py`：语义提交类型、内容任务和纯采集请求投影。
 - `tasks.py`：复用 Soota 获取阶段，接续分析与导出，保留任务身份和累计预算。
 - `outputs.py`：Agent 交接、身份和指纹校验；旧冻结交接内容不无故重写。
-- `analysis.py`：v2 语义产物与证据校验，原文保持不变。
-- `render.py`：v1/v2 渲染分流与回执。
+- `analysis.py`：v2/v3 语义产物与证据校验，原文保持不变。
+- `render.py`：v1/v2/v3 渲染分流与回执。
 - `legacy.py`：旧 v1 `content.md` 写入和原始上下文保全。
 - `load_analysis.py`：旧 v1 Analysis JSON 校验。
 - `markdown.py`：旧 v1 派生 Markdown 与证据链接。
-- `export.py`：显式目的地、冲突预检和兼容旧导出回执。
+- `export.py`：显式目的地、v3 双根副本、冲突预检和兼容旧导出回执。
 
 旧任务仍在其原存储路径中恢复，沿用 job/item 身份、原文指纹、预算和锁；默认不迁移或复制用户数据。完成采集不代表分析或知识交付完成。导出保护不被 render/采集的 `--force` 绕过。
 
