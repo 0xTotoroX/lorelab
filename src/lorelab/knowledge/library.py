@@ -1,4 +1,4 @@
-"""[INPUT]: 知识目录内的分类体系、Markdown 和 Agent 明确选定的类别。
+"""[INPUT]: library_metadata 定位的共享分类体系、知识目录 Markdown 和 Agent 明确选定的类别。
 [OUTPUT]: 分类树、只读书目、冻结分类与归档前的重复/路径校验。
 [POS]: knowledge 的确定性图书馆支持；不调用模型、不改写旧文章。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -10,11 +10,12 @@ import os
 import re
 from pathlib import Path
 
+from . import library_metadata as metadata
 from . import library_taxonomy as adaptive
 from .markdown import title
 from .workflow_state import destination, digest, encoded, inside, path_key, read_json, require, sync_dir
 
-TAXONOMY_FILE = "分类体系.json"
+TAXONOMY_FILE = metadata.TAXONOMY
 
 
 def validate(value: dict) -> dict:
@@ -45,10 +46,11 @@ def validate(value: dict) -> dict:
     return value
 
 
-def load(root: Path) -> dict | None:
+def load(root: Path, *, locations: metadata.Metadata | None = None) -> dict | None:
     if not root.exists():
         return None
-    path = inside(root, TAXONOMY_FILE)
+    locations = locations or metadata.resolve(root)
+    path = locations.checked(locations.taxonomy)
     return validate(read_json(path)) if path.exists() else None
 
 
@@ -85,8 +87,9 @@ def tree(taxonomy: dict) -> str:
 
 
 
-def catalog(root: Path, taxonomy: dict | None = None, query: str = "", category: str | None = None) -> dict:
-    taxonomy = taxonomy if taxonomy is not None else load(root)
+def catalog(root: Path, taxonomy: dict | None = None, query: str = "", category: str | None = None,
+            *, locations: metadata.Metadata | None = None) -> dict:
+    taxonomy = taxonomy if taxonomy is not None else load(root, locations=locations)
     directories = paths(taxonomy) if taxonomy else {}
     require(category is None or category in directories, "未知类别编码。")
     ignored = {"agents.md", "claude.md", "知识索引.md", "图书馆目录.md",
@@ -137,11 +140,13 @@ def catalog(root: Path, taxonomy: dict | None = None, query: str = "", category:
 def init(root: Path, source: Path | None = None) -> dict:
     taxonomy = validate(read_json(source)) if source else adaptive.empty()
     root.mkdir(parents=True, exist_ok=True)
-    target = inside(root, TAXONOMY_FILE)
+    locations = metadata.resolve(root)
+    target = locations.checked(locations.taxonomy)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except FileExistsError:
-        existing = load(root)
+        existing = load(root, locations=locations)
         require(source is None or existing == taxonomy, "已有分类体系不同；请先审阅，init 不覆盖人工修改。")
         taxonomy = existing
         created = False
@@ -150,7 +155,7 @@ def init(root: Path, source: Path | None = None) -> dict:
             stream.write(encoded(taxonomy))
             stream.flush()
             os.fsync(stream.fileno())
-        sync_dir(root)
+        sync_dir(target.parent)
         created = True
     return {"ok": True, "created": created, "taxonomy": str(target), "tree": tree(taxonomy)}
 

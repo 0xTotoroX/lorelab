@@ -1,5 +1,5 @@
 """[INPUT]: 真实文章清单、用户反馈、新材料、工作区状态边界与 Agent 分类审阅。
-[OUTPUT]: 可预览、可恢复、可撤回的分类及导航更新；原文保持原位。
+[OUTPUT]: 可预览、可恢复、可撤回的分类更新；v2 自有库冻结跨目录元数据，旧库保留导航。
 [POS]: library 的反馈闭环；语义判断由当前 Agent 完成，不调用额外模型。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from . import library
 from . import library_allocation as allocation
+from . import library_metadata as metadata
 from . import library_taxonomy as adaptive
 from .workflow_publish import writer
 from .workflow_state import (
@@ -32,13 +33,21 @@ from .workflow_state import (
     write_json,
 )
 
-INDEX = "图书馆目录.md"
+INDEX = metadata.INDEX
 CONTROLS = (library.TAXONOMY_FILE, INDEX)
 
 
-def controls(root: Path) -> dict:
-    return {name: (inside(root, name).read_bytes().decode("utf-8") if inside(root, name).exists() else None)
-            for name in CONTROLS}
+def controls(root: Path, *, locations: metadata.Metadata | None = None) -> dict:
+    result = {}
+    locations = locations or metadata.resolve(root)
+    for name, path in locations.controls().items():
+        path = locations.checked(path)
+        result[name] = path.read_bytes().decode("utf-8") if path.exists() else None
+    return result
+
+
+def _locations(job: Path, state: dict, root: Path) -> metadata.Metadata:
+    return metadata.for_spec(root, unseal(job, state, "spec.json"))
 
 
 def fingerprints(catalog: dict) -> dict:
@@ -54,11 +63,14 @@ def prepare(vault: Path, subdir: str, feedback: str = "", context: Path | None =
     require(target.is_dir(), "请先初始化知识目录。")
     root = validate_state_root(state_root or default_root().parent / "library-evolution", vault, target)
     with writer(spec):
-        taxonomy = library.load(target)
+        locations = metadata.resolve(target)
+        if locations.workspace is not None:
+            spec["library_metadata"] = locations.identity()
+        taxonomy = library.load(target, locations=locations)
         require(taxonomy is not None, "请先运行 knowledge library init。")
         observed = library.catalog(target, taxonomy)
-        before = controls(target)
-        allocation_start = allocation.start(target, taxonomy)
+        before = controls(target, locations=locations)
+        allocation_start = allocation.start(target, taxonomy, locations=locations)
         new_context = context.read_text(encoding="utf-8") if context else None
     job = root / uuid4().hex
     job.mkdir(parents=True, mode=0o700)
@@ -118,7 +130,7 @@ def _review(before: dict, observed: dict, review: dict) -> dict:
                 continue
             path = old[key]["path"] if key in old else (
                 (by_key[parent]["path"] + "/" if parent else "") + entry["name"])
-            item = {"code": keys[key], "name": entry["name"], "parent": keys.get(parent),
+            item = {**old.get(key, {}), "code": keys[key], "name": entry["name"], "parent": keys.get(parent),
                     "order": list(keys).index(key), "path": path, "scope": entry["scope"]}
             by_key[key] = item
             result.append(item)
@@ -145,7 +157,7 @@ def _review(before: dict, observed: dict, review: dict) -> dict:
     active = set(keys.values())
     require(set(assigned.values()) - {None} <= active, "退役类别仍有文章，须明确重新归类或保留为未归类。")
     retired = set(before.get("retired_codes", [])) | ({e["code"] for e in before["categories"]} - active)
-    taxonomy = {"schema_version": 2, "id": before["id"], "version": before["version"] + 1,
+    taxonomy = {**before, "schema_version": 2, "id": before["id"], "version": before["version"] + 1,
                 "title": before["title"], "categories": result, "assignments": assigned,
                 "retired_codes": sorted(retired), "next_code": next_code,
                 "exclude_files": sorted(set(before.get("exclude_files", [])) | {INDEX, "知识索引.md"})}
@@ -193,7 +205,9 @@ def plan(job: Path, state: dict, review: dict) -> dict:
                "categories_after": len(taxonomy["categories"]),
                "reclassified": sum(old_assign[p] != assigned.get(p) for p in old_assign), "files_moved": 0,
                "quality_note": "覆盖数与变更量只证明结构结果；是否更好找须以实际检索和用户反馈检验。"}
-    after = {library.TAXONOMY_FILE: encoded(taxonomy).decode(), INDEX: index_markdown(taxonomy, observed)}
+    after = {library.TAXONOMY_FILE: encoded(taxonomy).decode()}
+    if INDEX in before_files:
+        after[INDEX] = index_markdown(taxonomy, observed)
     return {"review": review, "taxonomy": taxonomy, "after": after, "summary": summary,
             "allocation": [observed["allocation_start"], taxonomy["next_code"]]}
 
@@ -208,10 +222,22 @@ def _current(job: Path, state: dict) -> tuple[Path, dict]:
     spec = unseal(job, state, "spec.json")
     require(spec.get("kind") == "library-evolution", "不是分类演进任务。")
     root = destination(spec)
+    locations = metadata.for_spec(root, spec)
+    taxonomy = library.load(root, locations=locations)
+    if locations.workspace is not None and taxonomy is not None:
+        ledger = allocation.load(root, taxonomy, locations=locations)
+        if "plan.json" in state["sealed"]:
+            planned = unseal(job, state, "plan.json")
+            # 已生效分类不能在丢失编号凭据时回退；预留前失败且未改分类仍可撤回。
+            if (state["status"] == "applied"
+                    or controls(root, locations=locations) == planned["after"]):
+                first, end = planned["allocation"]
+                require(first == end or ledger["reservations"].get(job.name) == [first, end],
+                        "分类编号预留已改变或丢失，不能回收已分配的身份。")
     observed = unseal(job, state, "observed.json")
-    require(fingerprints(library.catalog(root)) == fingerprints(observed),
+    require(fingerprints(library.catalog(root, taxonomy, locations=locations)) == fingerprints(observed),
             "文章集合或正文已改变，请重新观察；不覆盖当前内容。")
-    return root, controls(root)
+    return root, controls(root, locations=locations)
 
 
 def _write(root: Path, name: str, body: str | None):
@@ -232,20 +258,25 @@ def apply(value: str, file: Path | None = None) -> dict:
             require(file is not None, "首次 apply 需要 --file 审阅文件。")
             result = plan(job, state, read_json(file))
         root, current = _current(job, state)
+        locations = _locations(job, state, root)
         before, after = unseal(job, state, "before.json"), result["after"]
-        require(all(current[n] in (before[n], after[n]) for n in CONTROLS), "分类或导航有新的人工修改，已保留。")
+        require(set(current) == set(before) == set(after), "分类控制文件与冻结方案不符。")
+        require(all(current[n] in (before[n], after[n]) for n in current), "分类或导航有新的人工修改，已保留。")
         if "plan.json" not in state["sealed"]:
             seal(job, state, "plan.json", result)
         state["status"] = "applying"
         save(job, state)
         allocation.reserve(root, library.validate(json.loads(before[library.TAXONOMY_FILE].encode("utf-8"))),
-                           job, result["allocation"])
-        for name in CONTROLS:
-            require(controls(root)[name] in (before[name], after[name]), "执行期间文件已改变。")
-            if controls(root)[name] != after[name]:
-                _write(root, name, after[name])
-        require(controls(root) == after, "分类更新未完整回读，保留任务供恢复。")
-        require(fingerprints(library.catalog(root)) == fingerprints(unseal(job, state, "observed.json")), "原文已改变。")
+                           job, result["allocation"], locations=locations)
+        for name in current:
+            locations = _locations(job, state, root)
+            latest = controls(root, locations=locations)
+            require(latest[name] in (before[name], after[name]), "执行期间文件已改变。")
+            if latest[name] != after[name]:
+                path = locations.controls()[name]
+                _write(path.parent, path.name, after[name])
+        _, completed = _current(job, state)
+        require(completed == after, "分类更新未完整回读，保留任务供恢复。")
         state["status"] = "applied"
         save(job, state)
         return {"ok": True, "job": str(job), "status": state["status"], **result["summary"]}
@@ -256,14 +287,19 @@ def rollback(value: str) -> dict:
         result = unseal(job, state, "plan.json")
         root, current = _current(job, state)
         before, after = unseal(job, state, "before.json"), result["after"]
-        require(all(current[n] in (before[n], after[n]) for n in CONTROLS), "后续修改已发生，不覆盖它们。")
+        require(set(current) == set(before) == set(after), "分类控制文件与冻结方案不符。")
+        require(all(current[n] in (before[n], after[n]) for n in current), "后续修改已发生，不覆盖它们。")
         state["status"] = "rolling_back"
         save(job, state)
-        for name in CONTROLS:
-            require(controls(root)[name] in (before[name], after[name]), "撤回期间文件已改变。")
-            if controls(root)[name] != before[name]:
-                _write(root, name, before[name])
-        require(controls(root) == before, "撤回未完整回读，保留任务供恢复。")
+        for name in current:
+            locations = _locations(job, state, root)
+            latest = controls(root, locations=locations)
+            require(latest[name] in (before[name], after[name]), "撤回期间文件已改变。")
+            if latest[name] != before[name]:
+                path = locations.controls()[name]
+                _write(path.parent, path.name, before[name])
+        _, completed = _current(job, state)
+        require(completed == before, "撤回未完整回读，保留任务供恢复。")
         state["status"] = "rolled_back"
         save(job, state)
         return {"ok": True, "job": str(job), "status": state["status"], "files_moved": 0}
@@ -272,9 +308,11 @@ def rollback(value: str) -> dict:
 def status(value: str) -> dict:
     with open_job(value) as (job, state):
         root = destination(unseal(job, state, "spec.json"))
+        locations = _locations(job, state, root)
         expected = unseal(job, state, "before.json")
         if state["status"] == "applied":
             expected = unseal(job, state, "plan.json")["after"]
-        return {"ok": True, "job": str(job), "status": state["status"], "controls_match": controls(root) == expected,
-                "articles_unchanged": fingerprints(library.catalog(root)) ==
+        return {"ok": True, "job": str(job), "status": state["status"],
+                "controls_match": controls(root, locations=locations) == expected,
+                "articles_unchanged": fingerprints(library.catalog(root, locations=locations)) ==
                 fingerprints(unseal(job, state, "observed.json"))}

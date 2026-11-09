@@ -1,4 +1,4 @@
-"""[INPUT]: 共享库身份、类别分配计划与目的地写锁。
+"""[INPUT]: 共享库身份、library_metadata 定位的编号记录、类别分配计划与目的地写锁。
 [OUTPUT]: 不随分类回滚倒退的编号分配记录，防止旧任务误认复用的 ID。
 [POS]: 自适应分类的单调分配边界；调用方必须持有 writer 锁。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -7,13 +7,15 @@
 from itertools import pairwise
 from pathlib import Path
 
-from .workflow_state import inside, read_json, require, write_json
+from . import library_metadata as metadata
+from .workflow_state import read_json, require, write_json
 
-FILE = "分类编号.json"
+FILE = metadata.ALLOCATION
 
 
-def load(root: Path, taxonomy: dict) -> dict:
-    path = inside(root, FILE)
+def load(root: Path, taxonomy: dict, *, locations: metadata.Metadata | None = None) -> dict:
+    locations = locations or metadata.resolve(root)
+    path = locations.checked(locations.allocation)
     if not path.exists():
         return {"schema_version": 1, "library_id": taxonomy["id"],
                 "next_code": taxonomy.get("next_code", 1), "reservations": {}}
@@ -33,15 +35,16 @@ def load(root: Path, taxonomy: dict) -> dict:
     return data
 
 
-def start(root: Path, taxonomy: dict) -> int:
-    return max(load(root, taxonomy)["next_code"], taxonomy.get("next_code", 1))
+def start(root: Path, taxonomy: dict, *, locations: metadata.Metadata | None = None) -> int:
+    return max(load(root, taxonomy, locations=locations)["next_code"], taxonomy.get("next_code", 1))
 
 
-def reserve(root: Path, taxonomy: dict, job: Path, allocation: list[int]):
+def reserve(root: Path, taxonomy: dict, job: Path, allocation: list[int], *, locations: metadata.Metadata | None = None):
     first, end = allocation
     if first == end:
         return
-    data = load(root, taxonomy)
+    locations = locations or metadata.resolve(root)
+    data = load(root, taxonomy, locations=locations)
     token = job.name
     if token in data["reservations"]:
         require(data["reservations"][token] == allocation, "任务的分类编号预留已改变。")
@@ -50,4 +53,4 @@ def reserve(root: Path, taxonomy: dict, job: Path, allocation: list[int]):
             "分类编号已被其他任务使用，请重新准备分类审阅。")
     data["reservations"][token] = allocation
     data["next_code"] = end
-    write_json(inside(root, FILE), data)
+    write_json(locations.checked(locations.allocation), data)
