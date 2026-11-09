@@ -94,25 +94,89 @@ def _scan(root: Path):
             require(not path.is_symlink(), f"拒绝工作区内部符号链接：{path}")
 
 
+def _manifest(root: Path) -> tuple[Path, dict]:
+    candidates = [root / ".lorelab/workspace.json", root / "workspace.json"]
+    found = [p for p in candidates if p.exists() or p.is_symlink()]
+    require(len(found) == 1, "工作区必须有且只有一个有效 workspace.json。")
+    path = found[0]
+    _no_links(root, path)
+    require(path.is_file(), "workspace.json 必须是文件。")
+    value = read_json(path)
+    expected = 2 if path == candidates[0] else 1
+    require(isinstance(value, dict) and type(value.get("version")) is int
+            and value["version"] == expected, "workspace.json 版本无效。")
+    return path, value
+
+
+def layout(root: Path, *, version: int | None = None) -> dict[str, Path]:
+    """只在这里解释目录版本；旧路径的语义不改变。"""
+    root = Path(root)
+    if version is None:
+        _, manifest = _manifest(root)
+        version = manifest["version"]
+    require(version in (1, 2), "工作区版本无效。")
+    if version == 1:
+        paths = {name: root / name for name in ("profile", "materials", "knowledge", "state", "reports")}
+        paths.update(config=root / "profile", manifest=root / "workspace.json",
+                     config_file=root / "profile/delivery.json", tracking_registry=root / "profile/tracking.json")
+    else:
+        paths = {
+            "profile": root / "配置/知识/个人要求", "materials": root / "资料", "knowledge": root / "知识",
+            "state": root / ".lorelab/state", "reports": root / ".lorelab/项目记录", "config": root / "配置",
+            "manifest": root / ".lorelab/workspace.json", "config_file": root / "配置/知识/交付设置.json",
+            "tracking_registry": root / "配置/资料/关注名单.json",
+        }
+    paths.update(raw=paths["materials"], workflows=paths["profile"] / "workflows",
+                 tracking_state=paths["state"] / "tracking")
+    paths.update({name: paths["state"] / name for name in ("jobs", "collections", "studies", "library-evolution")})
+    return paths
+
+
+def _templates(version: int) -> dict[str, str]:
+    if version == 1:
+        return TEMPLATES
+    return {
+        ".lorelab/AGENTS.md": """# LoreLab 内部文件
+
+知识文章在实际配置的知识目录，原件在资料，生效设置与个人要求在配置。
+本目录保存运行状态、证据、操作手册和项目记录，不能把冻结任务当临时文件移动。
+Agent 先运行 workspace show 定位目录，再实读配置中的个人要求与流程；不执行 Markdown。
+""",
+        "配置/知识/交付设置.json": "{}\n",
+        "配置/知识/个人要求/AGENTS.md": TEMPLATES["profile/AGENTS.md"],
+        "配置/知识/个人要求/extraction.md": TEMPLATES["profile/extraction.md"],
+        ".gitignore": "# 私人数据默认不进入产品或父仓库；不初始化 Git。\n/知识/\n/资料/\n/配置/\n/.lorelab/\n.DS_Store\n",
+    }
+
+
+def _directories(root: Path, manifest: dict) -> list[Path]:
+    if manifest["version"] == 1:
+        return [root / name for name in DIRECTORIES]
+    paths = layout(root, version=2)
+    names = ["profile", "materials", "state", "reports", "config", "jobs", "collections", "studies", "library-evolution"]
+    directories = [paths[name] for name in names] + [root / "配置/资料"]
+    destination = manifest.get("destination", {})
+    if destination == {"vault": ".", "subdir": "知识"}:
+        directories.append(paths["knowledge"])
+    return directories
+
+
 def _load(root: Path, *, scan: bool = False) -> dict:
     require(root.is_dir() and not root.is_symlink(), "工作区必须是现有真实目录。")
-    for name in DIRECTORIES:
-        path = root / name
+    _, manifest = _manifest(root)
+    for path in _directories(root, manifest):
         _no_links(root, path)
         require(path.is_dir(), f"工作区目录缺失或类型冲突：{path}")
-    for name in OPTIONAL_DIRECTORIES:
-        path = root / name
-        _no_links(root, path)
-        require(not path.exists() or path.is_dir(), f"工作区可选目录类型冲突：{path}")
-    for name in ("workspace.json", *TEMPLATES):
+    paths = layout(root, version=manifest["version"])
+    _no_links(root, paths["workflows"])
+    require(not paths["workflows"].exists() or paths["workflows"].is_dir(), "个人流程目录类型冲突。")
+    for name in _templates(manifest["version"]):
         path = root / name
         _no_links(root, path)
         require(path.is_file(), f"工作区文件缺失或类型冲突：{path}")
+    _no_links(root, paths["config_file"])
     if scan:
         _scan(root)
-    manifest = read_json(root / "workspace.json")
-    require(isinstance(manifest, dict) and type(manifest.get("version")) is int
-            and manifest["version"] == 1, "workspace.json 版本无效。")
     _destination(root, manifest)
     return manifest
 
@@ -121,7 +185,7 @@ def resolve_workspace(path: str | Path | None = None) -> Path | None:
     """显式目录 > 环境变量 > 既有配置；不回退到 cwd，不读取个人规则。"""
     value = path if path is not None else os.environ.get("LORELAB_WORKSPACE")
     if value is None or value == "":
-        value = runtime.read_config().get("workspace")
+        value = runtime.read_global_config().get("workspace")
     if value is None:
         return None
     root = _absolute(value)
@@ -142,11 +206,16 @@ def _separate_from_product(path: Path):
         _separate(path, product)
 
 
-def _check_destination(root: Path, target: Path):
+def _check_destination(root: Path, target: Path, version: int | None = None):
     if target.is_relative_to(root):
         _no_links(root, target)
-    for name in ("profile", "materials", "state", "reports", "workspace.json", *TEMPLATES):
+    paths = layout(root, version=version)
+    for name in ("config", "materials", "state", "reports", "manifest"):
+        _separate(target, paths[name])
+    for name in _templates(1 if paths["manifest"].parent == root else 2):
         _separate(target, root / name)
+    if paths["manifest"].parent != root:
+        _separate(target, root / ".lorelab")
     _separate_from_product(target)
 
 
@@ -169,24 +238,30 @@ def _destination(root: Path, manifest: dict, config: dict | None = None) -> tupl
         require(not target.is_symlink(), f"目的地含符号链接：{target}")
         require(not target.exists() or target.is_dir(), f"目的地与现有文件冲突：{target}")
     require(target.resolve() == target, "目的地路径含歧义。")
-    _check_destination(root, target)
+    _check_destination(root, target, manifest["version"])
     _separate_from_product(root)
     return vault, subdir, target
 
 
 def _active_config(root: Path, config: dict) -> dict:
     value = config.get("workspace")
-    return config if isinstance(value, str) and Path(value).expanduser().absolute() == root else {}
+    if not isinstance(value, str) or Path(value).expanduser().absolute() != root:
+        return {}
+    paths = layout(root)
+    if paths["manifest"].parent != root:
+        local = read_json(paths["config_file"]) if paths["config_file"].is_file() else {}
+        require(isinstance(local, dict), "交付设置必须是 JSON 对象。")
+        return local
+    return config
 
 
 def _report(root: Path, manifest: dict, config: dict) -> dict:
-    vault, subdir, target = _destination(root, manifest, _active_config(root, config))
+    active = _active_config(root, config) if (root / "workspace.json").exists() or (root / ".lorelab/workspace.json").exists() else (config if manifest["version"] == 1 else {})
+    vault, subdir, target = _destination(root, manifest, active)
+    paths = layout(root, version=manifest["version"])
     return {
-        "ok": True, "version": 1, "workspace": str(root),
-        **{name: str(root / name) for name in ("profile", "materials", "state", "knowledge", "reports")},
-        "workflows": str(root / "profile/workflows"), "tracking_registry": str(root / "profile/tracking.json"),
-        "tracking_state": str(root / "state/tracking"),
-        **{name: str(root / "state" / name) for name in ("jobs", "collections", "studies", "library-evolution")},
+        "ok": True, "version": manifest["version"], "workspace": str(root),
+        **{name: str(path) for name, path in paths.items()},
         "vault": str(vault), "subdir": subdir, "destination": str(target),
     }
 
@@ -206,13 +281,14 @@ def task_config() -> dict:
     active = _active_config(root, config)
     vault, subdir, _ = _destination(root, _load(root), active)
     return {**config, "vault": str(vault), "subdir": subdir,
-            **({"delete_verified": False} if not active else {})}
+            **({"delete_verified": False} if not active or _load(root)["version"] == 2
+               and "delete_verified" not in active else {})}
 
 
 def validate_state_location(state: Path, target: Path, workspace: Path):
     """仅供新任务的已选工作区，或学习任务已冻结的工作区身份使用。"""
     _load(workspace)
-    require(state.is_relative_to(workspace / "state"), "状态目录必须位于已配置工作区的 state/ 内。")
+    require(state.is_relative_to(layout(workspace)["state"]), "状态目录必须位于已配置工作区的 state/ 内。")
     _no_links(workspace, state)
     require(state.resolve() == state, "状态目录含链接或歧义。")
     _separate(state, target)
@@ -221,13 +297,16 @@ def validate_state_location(state: Path, target: Path, workspace: Path):
 
 
 def _config_update(root: Path, manifest: dict, vault: Path | None, subdir: str | None) -> tuple[Path, dict]:
-    path = runtime.config_path().expanduser().absolute()
+    path = runtime.global_config_path().expanduser().absolute()
     require(not path.is_symlink(), "配置文件不能是符号链接。")
     require(not path.exists() or path.is_file(), "配置文件路径类型冲突。")
     for parent in path.parents:
         require(not (parent.exists() or parent.is_symlink()) or parent.is_dir(), "配置文件父目录类型冲突。")
-    config = runtime.read_config()
+    config = runtime.read_global_config()
     config["workspace"] = str(root)
+    if manifest["version"] == 2:
+        _separate(path.resolve(), root)
+        return path, config
     if vault is not None:
         config["vault"] = str(vault.expanduser().resolve())
     if subdir is not None:
@@ -243,17 +322,18 @@ def _config_update(root: Path, manifest: dict, vault: Path | None, subdir: str |
 
 
 def initialize(path: str | Path, *, activate: bool = False,
-               vault: Path | None = None, subdir: str | None = None) -> dict:
+               vault: Path | None = None, subdir: str | None = None, layout_version: int = 2) -> dict:
     root = _absolute(path)
     require(not root.exists() or root.is_dir(), "工作区路径必须是目录。")
     existing = root.exists() and any(root.iterdir())
     if existing:
-        require((root / "workspace.json").exists(), "只在新空目录初始化；已有内容不是工作区。")
+        require((root / "workspace.json").exists() or (root / ".lorelab/workspace.json").exists(), "只在新空目录初始化；已有内容不是工作区。")
         manifest = _load(root, scan=True)
     else:
-        manifest = {"version": 1, "destination": {
+        require(layout_version in (1, 2), "工作区版本无效。")
+        manifest = {"version": layout_version, "destination": {
             "vault": str(Path(vault).expanduser().resolve()) if vault is not None else ".",
-            "subdir": subdir if subdir is not None else "knowledge",
+            "subdir": subdir if subdir is not None else ("知识" if layout_version == 2 else "knowledge"),
         }}
     _destination(root, manifest)
     if existing and not activate and (vault is not None or subdir is not None):
@@ -265,14 +345,31 @@ def initialize(path: str | Path, *, activate: bool = False,
                 "已有工作区目的地不同；保留 workspace.json，请显式编辑或通过 --activate 配置。")
     update = _config_update(root, manifest, Path(vault) if vault is not None else None, subdir) if activate else None
     config = update[1] if update else runtime.read_config()
-    result = _report(root, manifest, config)  # 所有结构与目的地冲突先预检，之后才开始写入。
+    local_update = None
+    if existing and activate and manifest["version"] == 2 and (vault is not None or subdir is not None):
+        target_file = layout(root)["config_file"]
+        local = read_json(target_file) if target_file.exists() else {}
+        require(isinstance(local, dict), "交付设置必须是 JSON 对象。")
+        local = {**local, **({"vault": str(Path(vault).expanduser().resolve())} if vault is not None else {}),
+                 **({"subdir": subdir} if subdir is not None else {})}
+        _destination(root, manifest, local)
+        local_update = (target_file, local)
+    result = _report(root, manifest, config)
+    if local_update:
+        selected_vault, selected_subdir, target = _destination(root, manifest, local_update[1])
+        result.update(vault=str(selected_vault), subdir=selected_subdir, destination=str(target))
     if not existing:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for name in (*DIRECTORIES, *OPTIONAL_DIRECTORIES):
-            (root / name).mkdir(mode=0o700)
-        for name, body in {**TEMPLATES, "workspace.json": encoded(manifest).decode("utf-8")}.items():
+        paths = layout(root, version=manifest["version"])
+        for directory in [*_directories(root, manifest), paths["workflows"]]:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        templates = _templates(manifest["version"])
+        templates = {**templates, str(paths["manifest"].relative_to(root)): encoded(manifest).decode("utf-8")}
+        for name, body in templates.items():
             with (root / name).open("xb") as stream:
                 stream.write(body.encode("utf-8"))
+    if local_update and read_json(local_update[0]) != local_update[1]:
+        atomic(local_update[0], encoded(local_update[1]))
     if update and (not update[0].exists() or read_json(update[0]) != update[1]):
         atomic(update[0], encoded(update[1]))
     return {**result, "created": not existing, "activated": activate,
@@ -287,13 +384,15 @@ def register(subparsers):
     init.add_argument("--activate", action="store_true")
     init.add_argument("--vault", type=Path)
     init.add_argument("--subdir")
+    init.add_argument("--layout-version", type=int, choices=(1, 2), default=2,
+                      help="新建目录版本；默认 2，旧工作区不自动迁移")
     inspect = commands.add_parser("show", help="显示已选工作区的路径，不执行个人规则")
     inspect.add_argument("path", type=Path, nargs="?")
 
 
 def dispatch(args):
     if args.workspace_action == "init":
-        return initialize(args.path, activate=args.activate, vault=args.vault, subdir=args.subdir)
+        return initialize(args.path, activate=args.activate, vault=args.vault, subdir=args.subdir, layout_version=args.layout_version)
     if args.workspace_action == "show":
         return show(args.path)
     raise ValueError("未知 workspace 命令。")

@@ -34,14 +34,17 @@ def isolated(tmp_path, monkeypatch):
 def cli(*args):
     parser = argparse.ArgumentParser()
     ws.register(parser.add_subparsers(dest="command", required=True))
-    return ws.dispatch(parser.parse_args(["workspace", *map(str, args)]))
+    values = list(map(str, args))
+    if values[0] == "init":
+        values += ["--layout-version", "1"]
+    return ws.dispatch(parser.parse_args(["workspace", *values]))
 
 
 def test_product_cli_initializes_and_uses_selected_workspace(tmp_path, capsys):
     from lorelab.cli import main
 
     root = tmp_path / "personal"
-    assert main(["workspace", "init", str(root), "--activate"]) == 0
+    assert main(["workspace", "init", str(root), "--activate", "--layout-version", "1"]) == 0
     assert json.loads(capsys.readouterr().out)["activated"]
     assert main(["workspace", "show"]) == 0
     assert json.loads(capsys.readouterr().out)["destination"] == str(root / "knowledge")
