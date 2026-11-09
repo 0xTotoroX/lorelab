@@ -4,7 +4,7 @@
 
 运行观测已合入正式 GUI。这里仅保留默认打开运行视图的独立入口，不维护主题、控件、任务模型或页面副本。
 
-- `index.html` / `main.tsx`：挂载正式 SettingsApp，默认进入“任务与诊断 → 运行观测”；导入唯一 styles.css。
+- `index.html` / `main.tsx`：挂载正式 SettingsApp，默认进入“运行记录”；导入唯一 styles.css。
 - `vite.config.ts` / `tsconfig.json`：独立端口、构建目录与类型检查。
 - `PRODUCT.md`：预览用途与只读边界。
 - `README.md`：启动、检查与体验路径。

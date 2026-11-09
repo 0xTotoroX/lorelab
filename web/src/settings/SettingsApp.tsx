@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机真实设置与只读运行记录。
- * [OUTPUT]: 文件与规则、交互连接图、服务设置和运行观测；共享主题与草稿保护。
+ * [OUTPUT]: 默认交互连接图、服务设置、文件与规则和运行观测；共享主题与草稿保护。
  * [POS]: 唯一 GUI 入口，不再使用配置示例或模拟诊断。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -15,7 +15,7 @@ import { useRuns } from './runs/use-runs';
 import { categories, type Category } from './model';
 import { useSettings } from './use-settings';
 const show = (value: unknown) => typeof value === 'boolean' ? value ? '开启' : '关闭' : Array.isArray(value) ? value.join('、') || '无' : String(value ?? '') || '未设置';
-export function SettingsApp({ initialPage = 'storage' }: { initialPage?: Category; initialDiagnosticView?: 'runs' | 'diagnostics' } = {}) {
+export function SettingsApp({ initialPage = categories[0].id }: { initialPage?: Category } = {}) {
   const store = useSettings();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [category, setCategory] = useState<Category>(() => {
