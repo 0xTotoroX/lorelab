@@ -108,13 +108,16 @@ def _manifest(root: Path) -> tuple[Path, dict]:
     return path, value
 
 
-def layout(root: Path, *, version: int | None = None) -> dict[str, Path]:
+def layout(root: Path, *, version: int | None = None, config_layout: str | None = None) -> dict[str, Path]:
     """只在这里解释目录版本；旧路径的语义不改变。"""
     root = Path(root)
-    if version is None:
+    if version is None or (version == 2 and config_layout is None and (root / ".lorelab/workspace.json").is_file()):
         _, manifest = _manifest(root)
         version = manifest["version"]
+        config_layout = manifest.get("config_layout", "grouped")
     require(version in (1, 2), "工作区版本无效。")
+    config_layout = "grouped" if config_layout is None else config_layout
+    require(isinstance(config_layout, str) and config_layout in {"grouped", "flat"}, "配置目录布局无效。")
     if version == 1:
         paths = {name: root / name for name in ("profile", "materials", "knowledge", "state", "reports")}
         paths.update(config=root / "profile", manifest=root / "workspace.json",
@@ -127,16 +130,23 @@ def layout(root: Path, *, version: int | None = None) -> dict[str, Path]:
             "tracking_registry": root / "配置/资料/关注名单.json",
         }
     paths["preferences"] = paths["config"] / "资料/采集偏好.toml" if version == 2 else paths["config"] / "capture.toml"
+    paths["agent_rules"] = paths["profile"] / "AGENTS.md"
+    if version == 2:
+        paths["taxonomy"] = paths["config"] / "知识/分类体系.json"
+        if config_layout == "flat":
+            paths.update(profile=paths["config"] / "个人要求", config_file=paths["config"] / "交付设置.json",
+                         tracking_registry=paths["config"] / "关注名单.json", preferences=paths["config"] / "采集偏好.toml",
+                         taxonomy=paths["config"] / "分类体系.json", agent_rules=root / ".lorelab/规则/个人要求.md")
     paths.update(raw=paths["materials"], workflows=paths["profile"] / "workflows",
                  tracking_state=paths["state"] / "tracking")
     paths.update({name: paths["state"] / name for name in ("jobs", "collections", "studies", "library-evolution")})
     return paths
 
 
-def _templates(version: int) -> dict[str, str]:
+def _templates(version: int, config_layout: str = "grouped") -> dict[str, str]:
     if version == 1:
         return TEMPLATES
-    return {
+    templates = {
         ".lorelab/AGENTS.md": """# LoreLab 内部文件
 
 知识文章在实际配置的知识目录，原件在资料，生效设置与个人要求在配置。
@@ -149,14 +159,30 @@ Agent 先运行 workspace show 定位目录，再实读配置中的个人要求�
         "配置/知识/个人要求/extraction.md": TEMPLATES["profile/extraction.md"],
         ".gitignore": "# 私人数据默认不进入产品或父仓库；不初始化 Git。\n/知识/\n/资料/\n/配置/\n/.lorelab/\n.DS_Store\n",
     }
+    if config_layout == "flat":
+        renamed = {
+            "配置/知识/交付设置.json": "配置/交付设置.json",
+            "配置/资料/采集偏好.toml": "配置/采集偏好.toml",
+            "配置/知识/个人要求/AGENTS.md": ".lorelab/规则/个人要求.md",
+            "配置/知识/个人要求/extraction.md": "配置/个人要求/extraction.md",
+        }
+        templates = {renamed.get(name, name): body for name, body in templates.items()}
+        templates["配置/采集偏好.toml"] = templates["配置/采集偏好.toml"].replace("../../", "../")
+        templates[".lorelab/规则/个人要求.md"] = templates[".lorelab/规则/个人要求.md"].replace(
+            "`extraction.md`", "`配置/个人要求/extraction.md`").replace("`workflows/`", "`配置/个人要求/workflows/`")
+    return templates
+
+
+def _layout_for(root: Path, manifest: dict) -> dict[str, Path]:
+    return layout(root, version=manifest["version"], config_layout=manifest.get("config_layout", "grouped"))
 
 
 def _directories(root: Path, manifest: dict) -> list[Path]:
     if manifest["version"] == 1:
         return [root / name for name in DIRECTORIES]
-    paths = layout(root, version=2)
+    paths = _layout_for(root, manifest)
     names = ["profile", "materials", "state", "reports", "config", "jobs", "collections", "studies", "library-evolution"]
-    directories = [paths[name] for name in names] + [root / "配置/资料"]
+    directories = [paths[name] for name in names] + [paths["tracking_registry"].parent, paths["agent_rules"].parent]
     destination = manifest.get("destination", {})
     if destination == {"vault": ".", "subdir": "知识"}:
         directories.append(paths["knowledge"])
@@ -169,10 +195,10 @@ def _load(root: Path, *, scan: bool = False) -> dict:
     for path in _directories(root, manifest):
         _no_links(root, path)
         require(path.is_dir(), f"工作区目录缺失或类型冲突：{path}")
-    paths = layout(root, version=manifest["version"])
+    paths = _layout_for(root, manifest)
     _no_links(root, paths["workflows"])
     require(not paths["workflows"].exists() or paths["workflows"].is_dir(), "个人流程目录类型冲突。")
-    for name in _templates(manifest["version"]):
+    for name in _templates(manifest["version"], manifest.get("config_layout", "grouped")):
         path = root / name
         _no_links(root, path)
         optional = manifest["version"] == 2 and path in {paths["config_file"], paths["preferences"]}
@@ -260,7 +286,7 @@ def _active_config(root: Path, config: dict, version: int | None = None) -> dict
 def _report(root: Path, manifest: dict, config: dict) -> dict:
     active = _active_config(root, config, manifest["version"])
     vault, subdir, target = _destination(root, manifest, active)
-    paths = layout(root, version=manifest["version"])
+    paths = _layout_for(root, manifest)
     return {
         "ok": True, "version": manifest["version"], "workspace": str(root),
         **{name: str(path) for name, path in paths.items()},
@@ -338,7 +364,7 @@ def _collection_selection(root: Path, manifest: dict) -> tuple[Path, bytes] | No
     data = tomlkit.parse(path.read_text(encoding="utf-8")) if path.exists() else tomlkit.document()
     section = data.setdefault("soota", {})
     if manifest["version"] == 2:
-        section["preferences_file"] = str(layout(root, version=2)["preferences"])
+        section["preferences_file"] = str(_layout_for(root, manifest)["preferences"])
     elif section.get("preferences_file") == str(layout(Path(previous), version=2)["preferences"]):
         section.pop("preferences_file")
     else:
@@ -378,6 +404,8 @@ def initialize(path: str | Path, *, activate: bool = False,
             "vault": str(Path(vault).expanduser().resolve()) if vault is not None else ".",
             "subdir": subdir if subdir is not None else ("知识" if layout_version == 2 else "knowledge"),
         }}
+        if layout_version == 2:
+            manifest["config_layout"] = "flat"
     _destination(root, manifest)
     if existing and not activate and (vault is not None or subdir is not None):
         requested = {k: v for k, v in {
@@ -404,12 +432,13 @@ def initialize(path: str | Path, *, activate: bool = False,
         result.update(vault=str(selected_vault), subdir=selected_subdir, destination=str(target))
     if not existing:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        paths = layout(root, version=manifest["version"])
+        paths = _layout_for(root, manifest)
         for directory in [*_directories(root, manifest), paths["workflows"]]:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        templates = _templates(manifest["version"])
+        templates = _templates(manifest["version"], manifest.get("config_layout", "grouped"))
         templates = {**templates, str(paths["manifest"].relative_to(root)): encoded(manifest).decode("utf-8")}
         for name, body in templates.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with (root / name).open("xb") as stream:
                 stream.write(body.encode("utf-8"))
     updates = [(local_update[0], encoded(local_update[1]))] if local_update else []

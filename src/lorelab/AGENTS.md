@@ -11,7 +11,7 @@
 - `releases.py`：两仓库标签预检、配对发布与中断后核对恢复；不覆盖既有版本。
 - `maintenance.py`：源码/旧包 setup/update 参数及受管 prefix 定位，复用 packaging 安装器。
 - `setup.py`：合并用户配置、注册路径和 shell PATH；可选只读账号检查。
-- `workspace.py`：v1/v2 工作区初始化与统一路径解析；新目录区分知识、资料、配置与 .lorelab 内部状态；不依赖 Runbook，不迁移旧任务。
+- `workspace.py`：新建 v2 使用平铺配置与内部 Agent 规则，旧 v1 和分组 v2 保持原路径；v1/v2 工作区初始化与统一路径解析；新目录区分知识、资料、配置与 .lorelab 内部状态；不依赖 Runbook，不迁移旧任务。
 - `settings.py`：真实 GUI 配置、个人规则与文件位置适配；版本校验、局部保存及目录检查。
 - `settings_fields.py`：配置字段白名单、显示分组与环境覆盖说明。
 - `updates.py`：本地包和 HTTPS 清单、哈希下载缓存、安全展开及整套更新。
