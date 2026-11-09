@@ -126,6 +126,7 @@ def layout(root: Path, *, version: int | None = None) -> dict[str, Path]:
             "manifest": root / ".lorelab/workspace.json", "config_file": root / "配置/知识/交付设置.json",
             "tracking_registry": root / "配置/资料/关注名单.json",
         }
+    paths["preferences"] = paths["config"] / "资料/采集偏好.toml" if version == 2 else paths["config"] / "capture.toml"
     paths.update(raw=paths["materials"], workflows=paths["profile"] / "workflows",
                  tracking_state=paths["state"] / "tracking")
     paths.update({name: paths["state"] / name for name in ("jobs", "collections", "studies", "library-evolution")})
@@ -143,6 +144,7 @@ def _templates(version: int) -> dict[str, str]:
 Agent 先运行 workspace show 定位目录，再实读配置中的个人要求与流程；不执行 Markdown。
 """,
         "配置/知识/交付设置.json": "{}\n",
+        "配置/资料/采集偏好.toml": "[soota]\noutput_dir = \"../../资料\"\n\n[storage]\ncontrol_dir = \"../../.lorelab/state/content\"\njobs_dir = \"../../.lorelab/state/soota/jobs\"\n",
         "配置/知识/个人要求/AGENTS.md": TEMPLATES["profile/AGENTS.md"],
         "配置/知识/个人要求/extraction.md": TEMPLATES["profile/extraction.md"],
         ".gitignore": "# 私人数据默认不进入产品或父仓库；不初始化 Git。\n/知识/\n/资料/\n/配置/\n/.lorelab/\n.DS_Store\n",
@@ -321,6 +323,46 @@ def _config_update(root: Path, manifest: dict, vault: Path | None, subdir: str |
     return path, config
 
 
+def _collection_selection(root: Path, manifest: dict) -> tuple[Path, bytes] | None:
+    """只切换显式偏好文件；独立 Soota 与设置台使用同一选择，不搬账本/凭据。"""
+    import tomlkit
+    from soota.config import default_dirs
+
+    path = default_dirs()[0] / "config.toml"
+    previous = runtime.read_global_config().get("workspace")
+    if manifest["version"] == 1 and (not previous or not (Path(previous) / ".lorelab/workspace.json").is_file()):
+        return None
+    require(not path.is_symlink() and (not path.exists() or path.is_file()), "采集配置必须是普通文件。")
+    _separate(path.resolve(), root)
+    data = tomlkit.parse(path.read_text(encoding="utf-8")) if path.exists() else tomlkit.document()
+    section = data.setdefault("soota", {})
+    if manifest["version"] == 2:
+        section["preferences_file"] = str(layout(root, version=2)["preferences"])
+    elif section.get("preferences_file") == str(layout(Path(previous), version=2)["preferences"]):
+        section.pop("preferences_file")
+    else:
+        return None
+    return path, tomlkit.dumps(data).encode("utf-8")
+
+
+def _save_activation(updates: list[tuple[Path, bytes]]):
+    """配置选择与局部覆盖一同提交；普通写入失败时恢复原字节。"""
+    changed = [(path, data) for path, data in updates if not path.exists() or path.read_bytes() != data]
+    before = {path: path.read_bytes() if path.exists() else None for path, _ in changed}
+    done = []
+    try:
+        for path, data in changed:
+            atomic(path, data)
+            done.append(path)
+    except BaseException:
+        for path in reversed(done):
+            if before[path] is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic(path, before[path])
+        raise
+
+
 def initialize(path: str | Path, *, activate: bool = False,
                vault: Path | None = None, subdir: str | None = None, layout_version: int = 2) -> dict:
     root = _absolute(path)
@@ -354,6 +396,7 @@ def initialize(path: str | Path, *, activate: bool = False,
                  **({"subdir": subdir} if subdir is not None else {})}
         _destination(root, manifest, local)
         local_update = (target_file, local)
+    collection_update = _collection_selection(root, manifest) if activate else None
     result = _report(root, manifest, config)
     if local_update:
         selected_vault, selected_subdir, target = _destination(root, manifest, local_update[1])
@@ -368,10 +411,12 @@ def initialize(path: str | Path, *, activate: bool = False,
         for name, body in templates.items():
             with (root / name).open("xb") as stream:
                 stream.write(body.encode("utf-8"))
-    if local_update and read_json(local_update[0]) != local_update[1]:
-        atomic(local_update[0], encoded(local_update[1]))
-    if update and (not update[0].exists() or read_json(update[0]) != update[1]):
-        atomic(update[0], encoded(update[1]))
+    updates = [(local_update[0], encoded(local_update[1]))] if local_update else []
+    if collection_update:
+        updates.append(collection_update)
+    if update:
+        updates.append((update[0], encoded(update[1])))
+    _save_activation(updates)
     return {**result, "created": not existing, "activated": activate,
             **({"config": str(update[0])} if update else {})}
 
