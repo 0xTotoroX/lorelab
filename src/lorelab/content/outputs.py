@@ -11,11 +11,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from soota.artifacts.bundle import (
+    artifact_path,
     load_bundle,
+    safe_path,
     save_bundle,
     verify_artifacts,
 )
-from soota.artifacts.models import BundleV2
+from soota.artifacts.models import Bundle
 from soota.config import SootaSettings
 from soota.errors import InputError, SourceError
 from soota.models import AnalysisStatus
@@ -29,14 +31,14 @@ from soota.tasks.state import (
 from lorelab.content.analysis import AnalysisSubmission, render_analysis
 
 
-def _handoff(folder: Path, bundle: BundleV2, spec: TaskSpec, job: TaskJob, row: TaskItem) -> None:
+def _handoff(folder: Path, bundle: Bundle, spec: TaskSpec, job: TaskJob, row: TaskItem) -> None:
     if not bundle.context_fingerprint:
         raise SourceError("没有可供分析的正文，不能创建分析接续任务。")
     request = {
         "schema_version": 1,
         "task_id": job.id,
         "item_id": row.item_id,
-        "context": str(folder / "context.md"),
+        "context": str(artifact_path(folder, bundle, "context.md")),
         "context_fingerprint": bundle.context_fingerprint,
         "requested_outputs": sorted(spec.wants & {"note", "article", "analysis", "outline"}),
         "content_scope": bundle.content.scope if bundle.content else "transcript",
@@ -44,7 +46,7 @@ def _handoff(folder: Path, bundle: BundleV2, spec: TaskSpec, job: TaskJob, row: 
         "instructions": "仅按本次明确目标生成分析或阅读文章；保留证据引用。导出到知识库时遵守目标目录约定。",
         "resume": f"lorelab content resume {job.id} --analysis <submission.json> --json",
     }
-    request_path = folder / "analysis-request.json"
+    request_path = safe_path(folder, "analysis-request.json")
     previous = json.loads(request_path.read_text(encoding="utf-8")) if request_path.is_file() else None
     # 旧 knowledge 已冻结交接文件 hash。身份、正文和目标一致时逐字节保留。
     if previous is None or any(
@@ -71,7 +73,7 @@ def _apply_analysis(settings: SootaSettings, job: TaskJob, path: Path, *, force:
             raise InputError("分析提交的 item_id 不匹配。")
         folder = Path(item.bundle)
         with _bundle_lock(folder):
-            previous = folder / "analysis.json"
+            previous = safe_path(folder, "analysis.json")
             same = False
             if previous.is_file():
                 try:

@@ -2,9 +2,19 @@
 
 `ingest` 接受链接、本地文件、输入清单和已有内容包，通过 `--want` 选择目标产物。每个条目使用相同的获取、处理和保存流程；同一批任务共享费用上限，并保留逐项进度。
 
-默认获取供 Agent 使用的原文 context，不润色、合段、总结或生成文章。没有 `--want` 的原有 YouTube/Bilibili 单视频命令保留旧输出契约；显式目标及新输入使用 v2 内容包。高层职责图见 [处理流程与职责](providers.md#处理流程与职责)。
+默认获取供 Agent 使用的原文 context，不润色、合段、总结或生成文章。未启用分离存储时，没有 `--want` 的原有 YouTube/Bilibili 单视频命令保留旧输出契约；显式目标及新输入默认使用 v2 内容包。显式设置 `storage.control_dir` 后，新 ingest 请求使用 v3 双根包。高层职责图见 [处理流程与职责](providers.md#处理流程与职责)。
 
 Windows 的任务文件、缓存和恢复输入按 UTF-8 读写，任务锁与共享预算使用内核互斥，恢复不会清除预留。需要外部 yt-dlp 下载或 FFmpeg 提取／合轨的媒体目标，因无法保证硬文件字节上限而明确停止；不会将必需目标降为可选，也不会回退为无上限调用。已有媒体、字幕和直接 HTTP 文件的边界见 [Windows 运行](providers.md#windows-运行)。
+
+## 可选的分离存储
+
+`[soota].output_dir` / `SOOTA_OUTPUT_DIR` / `--output` 指定原件根；显式设置 `[storage].control_dir`（或 `SOOTA_CONTROL_DIR`）后，新请求使用 v3 控制包。两个根下按平台与来源 ID 保存条目：原件根只有正文、时间轴字幕、所选字幕导出、图片、媒体和原始数据；控制根保存 manifest、context、结构化正文/字幕、后续分析和机器回执。根不能重叠。已有 v1/v2 包与冻结任务不自动迁移。
+
+v3 manifest 的 `raw_root` 是条目的显式绝对原件根，`artifacts[].storage` 为 `raw` 或 `control`，`path` 始终是对应根内的相对路径；每项仍登记大小和 SHA-256。使用 `artifact_path(folder, bundle, name)` 读取产物，不能直接把所有相对路径拼到 manifest 目录。加载、验证、媒体复用、字幕导出与 LoreLab 接续共用该接口。原件或控制根中的越界、符号链接逃逸及已修改文件会阻止复用或覆盖。
+
+`[storage].jobs_dir` / `SOOTA_JOBS_DIR` 可将新任务记录与请求目录放到显式的私有状态根；请求目录为 `<jobs_dir>/<job_id>/`。该字段默认 `None`，沿用原 `data_dir/jobs` 与 `data_dir/tasks`。全局账本、费用策略、凭据和缓存仍在原位置，不随 jobs 配置迁移。恢复从 job 记录的 `spec_path` 读取冻结请求及预算，不用新偏好重建任务；支持原 job JSON、任务目录或 `request.json` 的绝对路径，传 ID 时可回查原 `data_dir/jobs`。
+
+全局 `config.toml` 的 `[soota].preferences_file` 可引用用户 TOML；`SOOTA_PREFERENCES_FILE` 优先。文件不存在时使用原配置，语法错误时报错；`settings.preferences_path` 返回实际路径。偏好只合并显式字段（含 `soota`、`storage`、ASR、来源/路由和内容选择），未填写项保留全局值，环境变量优先。相对输出/存储路径按偏好文件所在目录解析。凭据、全局状态位置和独立费用策略不从该文件读取或迁移。独立 Soota 与 LoreLab 使用相同配置加载器。
 
 ## 选择入口
 

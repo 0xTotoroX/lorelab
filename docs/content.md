@@ -2,6 +2,29 @@
 
 `lorelab content` 接收链接、本地文件或已有内容包，复用 Soota 获取原文，再校验、保存 Agent 提交的分析、笔记、文章或大纲。内容理解与写作由 Agent 完成，CLI 不调用语言模型。普通聊天总结可以直接使用已有正文，不要求创建任务或写入知识库。
 
+## 可选的原件与控制包分离
+
+未设置 `storage.control_dir` 时保留原有 v1/v2 路径和格式。显式设置后，新采集请求把 `output_dir`（或 `--output`）作为原件根，把 `storage.control_dir` 作为控制包根，按同一来源身份在两个根下建立条目目录。`storage.jobs_dir` 独立指定新任务记录目录；缺省仍是原 `data_dir/jobs`，不改变 `data_dir`、全局费用账本、缓存或凭据位置。
+
+例如以下均为占位路径，可写在 Soota 全局配置或其显式引用的偏好 TOML 中：
+
+```toml
+[soota]
+output_dir = "/path/to/workspace/raw"
+
+[storage]
+control_dir = "/path/to/workspace/.lorelab/packages"
+jobs_dir = "/path/to/workspace/.lorelab/state/soota/jobs"
+```
+
+新包使用 `schema_version = 3`：`manifest.json`、`context.md`、结构化正文/字幕 JSON、分析及接续文件位于控制包；`body.md`、时间轴字幕、所选字幕导出、媒体、图片和原始数据位于显式的 `raw_root`。manifest 每项产物登记 `storage`（`raw` 或 `control`）、根内相对路径、大小和 SHA-256。两根不得重叠，不允许 `..`、绝对产物路径或符号链接逃逸。修改原件会使校验和后续分析失败。
+
+程序读取使用 `load_bundle` 和 `artifact_path(folder, bundle, name)`，不能把所有文件都拼在控制目录下；`safe_path` 只负责单根边界检查。`write_bundle(..., raw_root=...)` 显式创建 v3，既有 v1/v2 包不会被重新标记成 v3，也不会因偏好改变而搬动。CLI 结果的 `output`、`manifest`、`context` 指向控制包，v3 另返回 `raw`。知识来源输入接受 v2/v3，冻结实际原件路径及哈希，源包保持只读。
+
+新请求冻结 `TaskSpec.output` 和 `TaskSpec.control_dir`。恢复先读取原 job 记录的 `spec_path`，继续使用同一请求目录、预算、来源及 task/item 身份。更换 jobs 配置后，可以用原 `<jobs>/<id>.json`、原任务目录或其 `request.json` 的绝对路径恢复；仅传 ID 时也会检查原 `data_dir/jobs`。不手改冻结 manifest 或复制旧任务后重开预算。
+
+Soota 全局 `[soota].preferences_file` 可指向可选用户 TOML；`SOOTA_PREFERENCES_FILE` 优先。偏好文件只覆盖显式填写的配置键，不把未填写的默认值覆盖回全局设置，环境变量仍优先；路径型偏好相对该 TOML 所在目录解析。`settings.preferences_path` 暴露实际文件路径，文件尚不存在时保持原设置，语法损坏时报错停止。凭据、全局账本目录与独立付款策略不从偏好文件迁移。独立 Soota 与 LoreLab 使用同一加载器。`SOOTA_CONTROL_DIR`、`SOOTA_JOBS_DIR`、`SOOTA_OUTPUT_DIR` 可分别覆盖三处路径；只应为新任务选择新布局。
+
 ## 选择入口和目标
 
 | 请求 | 入口 |
@@ -34,7 +57,7 @@ lorelab content resume JOB --analysis /path/to/submission.json
 
 ## Agent 提交契约
 
-v2 内容包使用 `AnalysisSubmission`，以实际 `analysis-request.json` 的 schema 为准，不另造包装字段。`Analysis`、`KeyPoint`、`Chapter` 定义及全部语义渲染实现位于 LoreLab 的 `src/lorelab/content/`；旧 v1 Analysis 的 schema 位于 LoreLab 主仓 `schemas/analysis.v1.json`，不再位于 Soota 组件。
+v2/v3 内容包使用 `AnalysisSubmission`，以实际 `analysis-request.json` 的 schema 为准，不另造包装字段。`Analysis`、`KeyPoint`、`Chapter` 定义及全部语义渲染实现位于 LoreLab 的 `src/lorelab/content/`；旧 v1 Analysis 的 schema 位于 LoreLab 主仓 `schemas/analysis.v1.json`，不再位于 Soota 组件。
 
 | 字段 | 用途与约束 |
 | --- | --- |
@@ -57,7 +80,7 @@ lorelab content render --bundle /path/to/bundle --analysis /path/to/submission.j
 lorelab content render --bundle /path/to/bundle --analysis /path/to/submission.json --force
 ```
 
-v2 保存所请求的 `analysis.md`、`note.md`、`outline.md` 或 `content.md`，并登记 `analysis.json` 和 manifest；没有请求的产物不以空文件冒充。旧 v1 包继续接受原 Analysis JSON，将阅读结果写到 `content.md`，不需要改写历史包格式。
+v2/v3 保存所请求的 `analysis.md`、`note.md`、`outline.md` 或 `content.md`，并登记 `analysis.json` 和 manifest；没有请求的产物不以空文件冒充。旧 v1 包继续接受原 Analysis JSON，将阅读结果写到 `content.md`，不需要改写历史包格式。
 
 显式 render 不重写 context、字幕或过滤前原文。覆盖已有语义产物需要明确 `--force`，无效提交不能覆盖。任务接续可复用相同的已提交结果；有未完成任务时优先使用 `content resume --analysis`，独立 render 不代表原任务记录或交付已完成。
 
@@ -70,9 +93,9 @@ lorelab content export --bundle /path/to/bundle --destination /path/to/archive
 lorelab content export --bundle /path/to/bundle --vault /path/to/KnowledgeVault --subdir 收件箱
 ```
 
-选择显式 `--destination`，或 `--vault` 与 `--subdir` 组成的目的地。即使只导出 context 原文包，导出也归 LoreLab content。Soota 的 `--output` / `SOOTA_OUTPUT_DIR` 只指定采集包保存位置，不执行知识库交付。
+选择显式 `--destination`，或 `--vault` 与 `--subdir` 组成的目的地。即使只导出 context 原文包，导出也归 LoreLab content。Soota 的 `--output` / `SOOTA_OUTPUT_DIR` 指定采集保存位置；启用分离存储时只指定原件根，不执行知识库交付。
 
-导出按来源生成稳定目录，保留包内相对附件链接，以历史文件名 `.soota-export.json` 记录受管文件 SHA。已有未登记文件或人工修改导致冲突时保留原文件；采集或渲染的 `--force` 不绕过导出保护。整包复制不等于按主题写成文章，也不等于完成分类、查重或知识合并。
+导出按来源生成稳定目录，保留包内相对附件链接，以历史文件名 `.soota-export.json` 记录受管文件 SHA。已有未登记文件或人工修改导致冲突时保留原文件；采集或渲染的 `--force` 不绕过导出保护。v3 显式导出保留双根格式：生成的来源目录内 `raw/` 保存原件，`.lorelab/` 保存控制包与导出回执；返回实际控制包路径。仅副本 manifest 的 `raw_root` 改为交付位置，原件及语义产物字节、指纹不变，源包不改写。v1/v2 导出仍沿用原布局。整包复制不等于按主题写成文章，也不等于完成分类、查重或知识合并。
 
 分类由 Agent 先读取指定目的地的 `AGENTS.md`、所引用的本地规则及相关既有笔记，再判断新增、补充、重复或分歧。需要合并已有笔记时，在当前授权内单独审阅修改并回读，保全人工内容，不为避开冲突另存重复主题。CLI 不解释个人规则、不推断分类，也不重组知识库。`knowledge publish` 只接受新路径或字节完全相同的已有文件，不会自动覆盖、合并或更新旧笔记。
 

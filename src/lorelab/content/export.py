@@ -12,7 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from soota.artifacts.bundle import bundle_folder, file_sha256, load_bundle, safe_path, verify_artifacts
+from soota.artifacts.bundle import artifact_path, bundle_folder, file_sha256, load_bundle, safe_path, verify_artifacts
+from soota.artifacts.models import BundleV3
 from soota.errors import InputError
 from soota.storage.atomic import atomic_write
 
@@ -48,7 +49,19 @@ def export_bundle(
     target = _target(folder, destination, vault, subdir)
     if target.resolve() == folder.resolve():
         raise InputError("导出目标与原内容包相同。")
-    record_path = safe_path(target, EXPORT_MANIFEST)
+    exported_bundle = bundle
+    control_target = target
+    rebased_manifest = None
+    if isinstance(bundle, BundleV3):
+        # 新交付副本仍保留双根契约；只在副本 manifest 中登记新的显式原件根。
+        target = target.resolve()
+        control_target = safe_path(target, ".lorelab")
+        raw_target = safe_path(target, "raw").resolve()
+        if raw_target == bundle.raw_root or control_target == folder.resolve():
+            raise InputError("导出目标与源包存储根重叠。")
+        exported_bundle = BundleV3.model_validate({**bundle.model_dump(), "raw_root": raw_target})
+        rebased_manifest = (exported_bundle.model_dump_json(indent=2) + "\n").encode()
+    record_path = safe_path(control_target, EXPORT_MANIFEST)
     previous: dict[str, Any] = {}
     if record_path.is_file():
         try:
@@ -64,33 +77,43 @@ def export_bundle(
     digests: dict[str, str] = {}
     conflicts: list[str] = []
     for name in names:
-        source = safe_path(folder, name)
-        dest = safe_path(target, name)
-        digests[name] = file_sha256(source)
-        if dest.exists() and (not dest.is_file() or managed.get(name) != file_sha256(dest)):
-            conflicts.append(name)
+        source = artifact_path(folder, bundle, name)
+        dest = artifact_path(control_target, exported_bundle, name)
+        key = dest.relative_to(target).as_posix()
+        digests[key] = (
+            hashlib.sha256(rebased_manifest).hexdigest()
+            if name == "manifest.json" and rebased_manifest is not None
+            else file_sha256(source)
+        )
+        if dest.exists() and (not dest.is_file() or managed.get(key) != file_sha256(dest)):
+            conflicts.append(key)
     if conflicts:
         raise InputError("导出目标存在未登记或已被人工修改的文件，未覆盖。", details={"conflicts": conflicts})
     # Preflight all collisions before writing; links remain relative because bundle layout is preserved.
     import shutil
     import tempfile
 
-    target.mkdir(parents=True, exist_ok=True)
+    control_target.mkdir(parents=True, exist_ok=True)
     for name in names:
-        source, dest = safe_path(folder, name), safe_path(target, name)
-        if dest.is_file() and file_sha256(dest) == digests[name]:
+        source = artifact_path(folder, bundle, name)
+        dest = artifact_path(control_target, exported_bundle, name)
+        key = dest.relative_to(target).as_posix()
+        if dest.is_file() and file_sha256(dest) == digests[key]:
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(prefix=".soota-export-", dir=dest.parent, delete=False) as temporary:
             temporary_path = Path(temporary.name)
             try:
-                with source.open("rb") as stream:
-                    shutil.copyfileobj(stream, temporary)
+                if name == "manifest.json" and rebased_manifest is not None:
+                    temporary.write(rebased_manifest)
+                else:
+                    with source.open("rb") as stream:
+                        shutil.copyfileobj(stream, temporary)
             except BaseException:
                 temporary_path.unlink(missing_ok=True)
                 raise
         try:
-            if file_sha256(temporary_path) != digests[name]:
+            if file_sha256(temporary_path) != digests[key]:
                 raise InputError("源文件在导出期间变化，未替换对应目标。")
             temporary_path.replace(dest)
         finally:
@@ -101,4 +124,4 @@ def export_bundle(
         "managed_sha256": {**managed, **digests},
     }
     atomic_write(record_path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
-    return target
+    return control_target

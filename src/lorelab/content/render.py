@@ -1,4 +1,4 @@
-"""[INPUT]: v1/v2 内容包和明确指定的分析提交。
+"""[INPUT]: v1/v2/v3 内容包和明确指定的分析提交。
 [OUTPUT]: 版本适配后的派生输出及实际文件回执。
 [POS]: LoreLab render API，旧 Soota render 只转发至此。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -28,7 +28,7 @@ def render(
     if not manifest_path.is_file():
         raise InputError("找不到 manifest.json。", hint="先 ingest 再 render。")
     folder = manifest_path.parent
-    if json.loads(manifest_path.read_text(encoding="utf-8")).get("schema_version") == 2:
+    if json.loads(manifest_path.read_text(encoding="utf-8")).get("schema_version") in {2, 3}:
         from pydantic import ValidationError
 
         from lorelab.content.analysis import AnalysisSubmission, render_analysis
@@ -36,7 +36,7 @@ def render(
         try:
             submission = AnalysisSubmission.model_validate_json(analysis.read_text(encoding="utf-8"))
         except ValidationError as exc:
-            raise InputError("v2 内容包需要带 context_fingerprint 的分析提交。") from exc
+            raise InputError("v2/v3 内容包需要带 context_fingerprint 的分析提交。") from exc
         updated = render_analysis(folder, submission, force=force)
         return CommandResult(
             ok=True,

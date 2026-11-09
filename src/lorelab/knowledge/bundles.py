@@ -1,4 +1,4 @@
-"""[INPUT]: 已有 Soota v2 内容包清单、登记产物及正文/字幕。
+"""[INPUT]: 已有 Soota v2/v3 内容包清单、登记产物及正文/字幕。
 [OUTPUT]: 私有来源快照与可复用的本地分析输入；不修改或删除原包。
 [POS]: 知识任务的非 Cubox 输入适配，复用 artifacts 校验。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -6,7 +6,7 @@
 
 from pathlib import Path
 
-from soota.artifacts.bundle import load_bundle, verify_artifacts
+from soota.artifacts.bundle import artifact_path, load_bundle, verify_artifacts
 
 from .workflow_sources import protected
 from .workflow_state import check_file, digest, immutable, inside, read_json, require, seal
@@ -43,7 +43,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
     for identity, folder in zip(identities(paths), paths, strict=True):
         manifest_path = inside(folder, "manifest.json")
         raw_manifest = manifest_path.read_bytes()
-        require(read_json(manifest_path).get("schema_version") == 2, "知识输入只接受 Soota v2 内容包。")
+        require(read_json(manifest_path).get("schema_version") in {2, 3}, "知识输入只接受 Soota v2/v3 内容包。")
         bundle = load_bundle(folder)
         require(not verify_artifacts(folder, bundle), "来源包登记产物不完整或已修改。")
         artifacts = {a.path: a for a in bundle.artifacts}
@@ -53,7 +53,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
             and artifacts["context.md"].sha256 == bundle.context_fingerprint,
             "来源包缺少已验证 context。",
         )
-        context = inside(folder, "context.md")
+        context = artifact_path(folder, bundle, "context.md")
         check_file(context, bundle.context_fingerprint)
         required = []
         scope = "unknown"
@@ -69,13 +69,13 @@ def collect(job: Path, state: dict, paths: list[Path]):
                 name in artifacts and artifacts[name].kind == kind and artifacts[name].verification == "hash",
                 "来源包缺少已验证的正文/字幕产物。",
             )
-            require(inside(folder, name).read_bytes().strip(), "来源正文不能为空。")
+            require(artifact_path(folder, bundle, name).read_bytes().strip(), "来源正文不能为空。")
         # context 保留正文和字幕；同时存在时不能只挑正文而漏掉视频内容。
         raw = context.read_bytes()
         require(digest(raw) == bundle.context_fingerprint, "来源 context 在读取时已改变。")
         source_path = job / "sources" / digest(raw) / "source.txt"
         immutable(source_path, raw)
-        files = {str(inside(folder, a.path)): a.sha256 for a in bundle.artifacts}
+        files = {str(artifact_path(folder, bundle, a.path)): a.sha256 for a in bundle.artifacts}
         files[str(manifest_path)] = digest(raw_manifest)
         check_file(manifest_path, files[str(manifest_path)])
         snapshot = job / "supplements" / identity

@@ -12,7 +12,7 @@ from soota.artifacts.bundle import load_bundle
 from soota.config import SootaSettings
 from soota.errors import InputError, SootaError, SourceError
 from soota.models import AnalysisStatus
-from soota.storage.jobs import JobStore
+from soota.storage.jobs import JobStore, bind_job
 from soota.tasks import runner as source
 from soota.tasks.inputs import file_fingerprint
 from soota.tasks.models import StepState, TaskJob
@@ -162,6 +162,7 @@ def resume(
     analysis=None,
     force=False,
 ):
+    settings, job_id = bind_job(settings, job_id)
     store = JobStore(settings.jobs_dir)
     if store.get(job_id).get("kind") != "content-task":
         if analysis is not None:
