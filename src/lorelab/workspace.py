@@ -175,7 +175,8 @@ def _load(root: Path, *, scan: bool = False) -> dict:
     for name in _templates(manifest["version"]):
         path = root / name
         _no_links(root, path)
-        require(path.is_file(), f"工作区文件缺失或类型冲突：{path}")
+        optional = manifest["version"] == 2 and path in {paths["config_file"], paths["preferences"]}
+        require(optional and not path.exists() or path.is_file(), f"工作区文件缺失或类型冲突：{path}")
     _no_links(root, paths["config_file"])
     if scan:
         _scan(root)
