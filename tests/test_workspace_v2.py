@@ -15,6 +15,7 @@ def isolated(tmp_path, monkeypatch):
                  "SOOTA_DATA_DIR", "XDG_STATE_HOME", "SOOTA_KNOWLEDGE_CONFIG_FILE", "SOOTA_CONFIG_DIR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LORELAB_CONFIG_FILE", str(tmp_path / "global.json"))
+    monkeypatch.setenv("SOOTA_CONFIG_DIR", str(tmp_path / "soota-config"))
 
 
 def test_default_layout_and_effective_config_are_shared(tmp_path):
@@ -111,3 +112,30 @@ def test_explicit_show_uses_that_librarys_override(tmp_path):
     workspace.initialize(second, activate=True)
     assert workspace.show(first)["destination"] == str(first / "custom-notes")
     assert workspace.show()["destination"] == str(second / "知识")
+
+
+def test_activation_selects_collection_preferences_and_rollback_preserves_config(tmp_path, monkeypatch):
+    import tomllib
+
+    from soota.config import default_dirs
+
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root, activate=True)
+    collection_config = default_dirs()[0] / "config.toml"
+    assert tomllib.loads(collection_config.read_text())["soota"]["preferences_file"] == str(root / "配置/资料/采集偏好.toml")
+    global_before = runtime.global_config_path().read_bytes()
+    collection_before = collection_config.read_bytes()
+    second = tmp_path / "Second"
+    workspace.initialize(second)
+    original = workspace.atomic
+
+    def fail_selector(path, data):
+        if path == runtime.global_config_path():
+            raise OSError("selector write failed")
+        return original(path, data)
+
+    monkeypatch.setattr(workspace, "atomic", fail_selector)
+    with pytest.raises(OSError, match="selector"):
+        workspace.initialize(second, activate=True)
+    assert runtime.global_config_path().read_bytes() == global_before
+    assert collection_config.read_bytes() == collection_before
