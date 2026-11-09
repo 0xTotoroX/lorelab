@@ -5,7 +5,7 @@
 单份或批量来源的分析、笔记、文章和内容包交付。Agent 负责理解与写作，CLI 负责身份、来源指纹、证据及落盘核验。知识分类与文章交付由 LoreLab Skill 和相邻 `knowledge/` 统一组织。Soota 是单向采集依赖；此模块不复制 Provider 或下载实现。
 
 - `__init__.py`：包入口。
-- `api.py`：请求目标解析与内容任务入口；复用 Soota 原始参数验证。
+- `api.py`：请求目标解析与内容任务入口；复用 Soota 原始参数验证，允许单任务明确处理记录目录。
 - `cli.py`：`content ingest/resume/render/export/check`，兼容旧参数；check 离线只读。
 - `check.py`：基于 Markdown token 列出代码与链接，核对原件保全；来源区及 H1 文件名检查显式启用，不判断语义完整性。
 - `models.py`：语义提交类型、内容任务和纯采集请求投影。

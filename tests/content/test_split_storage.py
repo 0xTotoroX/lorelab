@@ -114,3 +114,45 @@ def test_v2_frozen_analysis_request_is_not_upgraded_by_new_settings(settings, ar
     assert task_folder(bound, job_id) == request_folder
     assert TaskBudget(request_folder, None).snapshot() == budget
     assert not settings.storage.control_dir.exists()
+
+
+def test_cli_scoped_control_output_overrides_library_without_mutating_settings(
+    settings, article, tmp_path, monkeypatch
+):
+    from typer.testing import CliRunner
+
+    from lorelab.content.cli import app
+
+    split(settings, tmp_path)
+    original_control = settings.storage.control_dir
+    control = tmp_path / "batch" / "bundles"
+    raw = tmp_path / "batch" / "raw"
+    monkeypatch.setattr("soota.config.load_settings", lambda: settings)
+    result = CliRunner().invoke(
+        app,
+        [
+            "ingest",
+            str(article),
+            "--provider",
+            "local",
+            "--want",
+            "note",
+            "--max-cost",
+            "0",
+            "--output",
+            str(raw),
+            "--control-output",
+            str(control),
+            "--json",
+        ],
+    )
+    assert result.exit_code == 2, result.output
+    data = json.loads(result.stdout)["data"]
+    folder = Path(data["items"][0]["bundle"])
+    bundle = load_bundle(folder)
+    assert folder.is_relative_to(control)
+    assert bundle.raw_root.is_relative_to(raw)
+    assert artifact_path(folder, bundle, "body.md").read_bytes() == article.read_bytes()
+    assert verify_artifacts(folder, bundle) == []
+    assert settings.storage.control_dir == original_control
+    assert not original_control.exists()

@@ -21,7 +21,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `runtime.py`：独立 CLI 发现或受管绑定单次调用；旧配置兼容与 v2 局部设置覆盖；全局选择器不复制到局部文件；JSON 回执、非 JSON/超时的私有有界诊断与无 shell 的 argv。
 - `workflow.py`：文章批次、可选组合交付、核对与授权清理入口。
 - `bundles.py`：已验证 v2/v3 正文/字幕包输入，源包只读并保留指纹。
-- `workflow_sources.py`：Cubox 来源与保护范围、补抓及 LoreLab content 采集/分析任务交接。
+- `workflow_sources.py`：Cubox 来源与保护范围、补抓及 LoreLab content 采集/分析任务交接；工作副本和处理包明确限定在批次内。
 - `workflow_review.py`：来源覆盖、证据映射、Agent 提交与完成产物冻结。
 - `workflow_publish.py`：Markdown 交付与幕布单次派发、整树核对；保持旧共享锁。
 - `workflow_cleanup.py`：仅 Cubox 的适用授权清理和删除回查，未知结果不重发。

@@ -130,7 +130,7 @@ class FakeCLI:
                 assert arg("--provider") == "local" and arg("--workers") == "2" and arg("--max-cost") == "0"
                 inputs = json.loads(Path(arg("--inputs-file")).read_text())["inputs"]
                 for i, path in enumerate(inputs):
-                    folder = Path(arg("--output")) / f"bundle-{i}"
+                    folder = Path(arg("--control-output")) / f"bundle-{i}"
                     folder.mkdir()
                     context = f'<a id="para-{i}"></a>\n[para-{i}] ' + Path(path).read_bytes().decode()
                     (folder / "context.md").write_bytes(context.encode())

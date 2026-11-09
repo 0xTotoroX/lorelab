@@ -18,7 +18,26 @@ from .tasks import execute, resume
 __all__ = ["execute", "ingest", "render", "resume", "write_legacy"]
 
 
-def ingest(settings, url=None, *, want=None, optional=None, destination=None, vault=None, subdir="Soota", **kwargs):
+def ingest(
+    settings,
+    url=None,
+    *,
+    want=None,
+    optional=None,
+    destination=None,
+    vault=None,
+    subdir="Soota",
+    control_output=None,
+    **kwargs,
+):
+    if control_output is not None:
+        settings = settings.model_copy(
+            update={
+                "storage": settings.storage.model_copy(
+                    update={"control_dir": Path(control_output).expanduser().resolve()}
+                )
+            }
+        )
     requested = outputs(want, optional)
     source = {x.kind: x.required for x in requested if x.kind not in SEMANTIC}
     semantic = [x for x in requested if x.kind in SEMANTIC]
