@@ -12,9 +12,16 @@ const html = readFileSync('dist/lorelab-settings.html', 'utf8');
 const motionMedia = [], intersections = [], resizeObservers = [];
 let particleDraws = 0;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-let monitorComplete = false, monitorOnline = true, monitorEmpty = false;
+let monitorComplete = false, monitorOnline = true, monitorEmpty = false, monitorTracking = false;
 const firstRun = 'a'.repeat(24), secondRun = 'b'.repeat(24);
 function monitorFixture(id = firstRun) {
+  if (monitorTracking && id === secondRun) return {
+    id, name: '目录比对回执', recordId: id, kind: 'tracking', status: 'complete', statusLabel: '已登记', rawStatus: 'recorded',
+    updatedAt: '2026-11-09T00:00:00Z', itemCount: 1, historyAvailable: false,
+    steps: [{ id: 'receipt', name: '已登记回执', status: 'complete', statusLabel: '已登记', counts: [{label: '回执', count: 1}], providers: [], artifacts: ['comparison.json'], artifactCount: 1 }],
+    connections: [], events: [{ id: 'receipt', step: 'receipt', message: '已登记目录差异回执', detail: '仅展示已保存记录。', status: 'complete' }],
+    eventCount: 1, recordPath: '/test-only/.lorelab/state/tracking/comparisons/receipt.json',
+  };
   const complete = id === secondRun || monitorComplete;
   const status = complete ? 'complete' : 'failed', statusLabel = complete ? '已完成' : '失败';
   return { id, name: id === firstRun ? '采集任务 A' : '采集任务 B', recordId: id, kind: 'soota', status, statusLabel,
@@ -30,9 +37,10 @@ let settingsOnline=true, rejectSave=false, settingsRevision=1;
 const settingsWrites=[];
 const field=(key,label,group,page,kind,value,locked='')=>({key,label,group,page,kind,value,locked,options:[],note:'',source:'/test-only/config.json'});
 let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:true,
- fields:[field('workspace','个人工作目录','文章与个人文件','storage','path','/test-only/personal'),
- field('subdir','文章子目录','文章与个人文件','storage','text','knowledge'),field('profile','个人提炼要求','个人规则','storage','multiline','# Preferences'),
- field('delete_verified','已有清理设置','原帖保护','storage','boolean',true,'在具体任务中设置'),field('soota.default_language','默认语言','采集偏好','capture','text','zh'),
+ fields:[field('workspace','LoreLab 目录','调整保存位置','storage','path','/test-only/personal'),
+ field('subdir','知识子目录','调整保存位置','storage','text','knowledge'),field('profile','个人提炼要求','个人要求','storage','multiline','# Preferences'),
+ field('mubu_doc','目标文档编号','幕布学习目标','storage','text',''),field('mubu_parent','父节点编号','幕布学习目标','storage','text',''),
+ field('delete_verified','已有清理设置','清理前置设置','storage','boolean',true,'在具体任务中设置'),field('soota.default_language','默认语言','采集偏好','capture','text','zh'),
  {...field('soota.routing.disabled_providers','停用的来源','来源选择','capture','list',[]),options:['yt-dlp','opencli','opencli-mcp','tikhub','monid','treg','weir']},
  field('soota.monid.enabled','启用','Monid','services','boolean',false),field('soota.monid.base_url','服务地址','Monid','services','text','https://test-only.invalid/monid'),
  field('soota.treg.enabled','启用','Treg','services','boolean',false),field('soota.weir.enabled','启用','Weir','services','boolean',true),
@@ -41,10 +49,13 @@ let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:t
  field('soota.opencli.binary','命令位置','OpenCLI','services','text','/test-only/opencli'),
  field('soota.routing.priorities','按平台与内容设置顺序','来源选择','capture','json',{youtube:['yt-dlp']}),
  field('soota.asr.model','转写模型','音频与转写','capture','text','existing-model'),
- field('runbook','操作手册（可选）','文章与个人文件','storage','path','/test-only/runbook.md'),
+ field('runbook','操作手册（可选）','调整保存位置','storage','path','/test-only/runbook.md'),
  field('future.technical','未来内部参数','新内部设置','storage','text','keep-in-file'),
  {...field('soota.payment.mode','付费确认方式','费用确认','capture','select','ask'),options:['ask','auto']}],
- locations:[{key:'workspace',label:'个人工作目录',path:'/test-only/personal',purpose:'普通个人文件夹。',exists:true,directory:true},{key:'destination',label:'文章保存位置',path:'/test-only/personal/knowledge',purpose:'完成的文章。',exists:true,directory:true},
+ locations:[{key:'workspace',label:'LoreLab 目录',path:'/test-only/personal',purpose:'普通个人文件夹。',exists:true,directory:true},{key:'destination',label:'知识目录',path:'/test-only/existing-knowledge/长目录名称/已整理知识',purpose:'',exists:true,directory:true},
+ {key:'materials',label:'资料目录',path:'/test-only/personal/资料',purpose:'',exists:true,directory:true},
+ {key:'config',label:'配置目录',path:'/test-only/personal/配置',purpose:'',exists:true,directory:true},
+ {key:'soota-output',label:'单独设置的采集目录',path:'/test-only/personal/资料',purpose:'Soota 的输出覆盖。',exists:true,directory:true},
  {key:'soota-cache',label:'采集缓存',path:'/test-only/internal-cache',purpose:'内部缓存。',exists:true,directory:true}],
  tools:['LoreLab','Soota','Cubox CLI','幕布 CLI'].map(name=>({name,purpose:'测试入口',available:true,path:'/test-only/cli'}))};
 const response=(value,status=200)=>({ok:status===200,status,headers:{get:()=> 'application/json'},json:async()=>structuredClone(value)});
@@ -109,38 +120,52 @@ const tab = async name => user.click(doc.getByRole('tab', { name, exact: true })
 const edge = id => w.document.querySelector(`[data-flow-edge="${id}"]`);
 try {
   await wait(()=>assert(doc.getByText('本机真实配置')));
-  await check('真实文件位置与流程分工，无示例与自动授权开关',async()=>{
-    assert.equal(w.document.querySelectorAll('.category-navigation button').length,4);
-    assert(doc.getByRole('heading',{name:'文件与规则',level:1})); assert(doc.getByText('/test-only/personal/knowledge'));
-    const toggle=doc.getByRole('switch',{name:'已有清理设置'}); assert(toggle.hasAttribute('disabled')||toggle.getAttribute('aria-disabled')==='true');
-    await click('Agent 提取与分类'); assert(doc.getByText(/分类不是 CLI 自行推断/));
-  });
   const expand=async name=>{ const section=doc.getByRole('region',{name,exact:true}), detail=section.querySelector('.settings-disclosure'); if(detail&&!detail.open) await user.click(detail.querySelector('summary')); return within(section); };
+  await check('实际知识、资料和配置目录，无重复目录、阅读器与自动授权开关',async()=>{
+    assert.equal(w.document.querySelectorAll('.category-navigation button').length,4);
+    assert(doc.getByRole('heading',{name:'文件与规则',level:1})); assert(doc.getByText('/test-only/existing-knowledge/长目录名称/已整理知识'));
+    assert.equal(doc.getByRole('region',{name:'文件位置'}).querySelectorAll('.location-row').length,3);
+    assert.equal(doc.getByRole('region',{name:'个人要求'}).querySelector('.settings-disclosure'),null);
+    for(const name of ['幕布学习目标','清理前置设置']) { const section=doc.queryByRole('region',{name,exact:true}); if(section) assert.equal(section.querySelector('details').open,false); }
+    assert(!doc.queryByText('工作目录内的文章目录')); assert(!w.document.querySelector('article, .reader, .article-preview'));
+    await expand('清理前置设置');
+    const toggle=doc.getByRole('switch',{name:'已有清理设置'}); assert(toggle.hasAttribute('disabled')||toggle.getAttribute('aria-disabled')==='true');
+  });
   await check('目录检查与打开调用本机接口，保存经服务返回并可重新读取',async()=>{
-    await click('打开个人工作目录'); await wait(()=>assert(doc.getByText('已打开所在文件夹。')));
-    const section=await expand('文章与个人文件'); await input(section.getByRole('textbox',{name:'文章子目录'}),'articles');
+    await click('打开知识目录'); await wait(()=>assert(doc.getByText('已打开所在文件夹。')));
+    const section=await expand('调整保存位置'); await input(section.getByRole('textbox',{name:'知识子目录'}),'articles');
     await click('检查设置'); await wait(()=>assert(doc.getByText('设置和目录检查通过；尚未保存。')));
     assert.equal(savedSettings.fields.find(f=>f.key==='subdir').value,'knowledge');
     await click('查看修改'); assert(dialog().getByText('articles')); await close();
     await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
     assert.equal(savedSettings.fields.find(f=>f.key==='subdir').value,'articles');
-    await click('重新读取'); await wait(()=>assert.equal(section.getByRole('textbox',{name:'文章子目录'}).value,'articles'));
+    await click('重新读取'); await wait(()=>assert.equal(section.getByRole('textbox',{name:'知识子目录'}).value,'articles'));
+  });
+  await check('采集输出覆盖单独显示，与工作区资料位置相同时不重复',async()=>{
+    savedSettings.locations=savedSettings.locations.map(row=>row.key==='soota-output'?{...row,path:'/test-only/external-capture'}:row);
+    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled));
+    const locations=doc.getByRole('region',{name:'文件位置'});
+    assert.equal(locations.querySelectorAll('.location-row').length,4);
+    assert(within(locations).getByText('/test-only/personal/资料'));
+    assert(within(locations).getByText('/test-only/external-capture'));
+    savedSettings.locations=savedSettings.locations.map(row=>row.key==='soota-output'?{...row,path:'/test-only/personal/资料'}:row);
+    await click('重新读取'); await wait(()=>assert.equal(locations.querySelectorAll('.location-row').length,3));
   });
   await check('未保存保护、主题切换保留草稿、失败保留并在刷新后继续',async()=>{
-    const section=await expand('文章与个人文件'); await input(section.getByRole('textbox',{name:'文章子目录'}),'next');
-    await click('切换为浅色主题'); assert.equal(section.getByRole('textbox',{name:'文章子目录'}).value,'next');
+    const section=await expand('调整保存位置'); await input(section.getByRole('textbox',{name:'知识子目录'}),'next');
+    await click('切换为浅色主题'); assert.equal(section.getByRole('textbox',{name:'知识子目录'}).value,'next');
     await click('采集与费用'); assert(doc.getByRole('dialog')); await click('继续编辑',dialog());
     rejectSave=true; await click('保存配置'); await wait(()=>assert(doc.getByRole('alert').textContent.includes('其他地方修改')));
-    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled)); assert.equal(section.getByRole('textbox',{name:'文章子目录'}).value,'next');
+    await click('重新读取'); await wait(()=>assert(!button('重新读取').disabled)); assert.equal(section.getByRole('textbox',{name:'知识子目录'}).value,'next');
     rejectSave=false; await click('采集与费用'); await click('保存后切换',dialog());
     await wait(()=>assert(doc.getByRole('heading',{name:'采集与费用',level:1})));
   });
   await check('个人规则编辑与撤销，服务断线保留真实快照',async()=>{
-    await click('文件与规则'); const section=await expand('个人规则');
+    await click('文件与规则'); const section=await expand('个人要求');
     await input(section.getByRole('textbox',{name:'个人提炼要求'}),'Keep evidence.'); await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
     assert.equal(savedSettings.fields.find(f=>f.key==='profile').value,'Keep evidence.');
     await input(section.getByRole('textbox',{name:'个人提炼要求'}),'Discard'); await click('撤销'); assert.equal(section.getByRole('textbox',{name:'个人提炼要求'}).value,'Keep evidence.');
-    settingsOnline=false; await click('重新读取'); await wait(()=>assert(doc.getByRole('alert'))); assert(doc.getByText('/test-only/personal/knowledge')); assert(!doc.queryByText('示例数据'));
+    settingsOnline=false; await click('重新读取'); await wait(()=>assert(doc.getByRole('alert'))); assert(doc.getByText('/test-only/existing-knowledge/长目录名称/已整理知识')); assert(!doc.queryByText('示例数据'));
     settingsOnline=true; await click('重新读取'); await wait(()=>assert(!doc.queryByRole('alert')));
   });
   await check('连接概览恢复：点选真实字段，草稿同步完整表单，保存与撤销反映到连线', async()=>{
@@ -160,6 +185,12 @@ try {
     await click('选择连接 Monid'); await user.click(doc.getByRole('switch',{name:'使用 Monid'}));
     await click('Soota：打开采集与费用'); assert(doc.getByRole('dialog')); await click('继续编辑',dialog());
     assert.equal(doc.getByRole('switch',{name:'使用 Monid'}).getAttribute('aria-checked'),'false'); await click('撤销');
+    await click('选择连接 幕布'); await input(doc.getByRole('textbox',{name:'目标文档编号'}),'existing-document');
+    await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    assert.deepEqual(settingsWrites.at(-1),{mubu_doc:'existing-document'});
+    await click('文件与规则'); const learning=await expand('幕布学习目标');
+    assert.equal(learning.getByRole('textbox',{name:'目标文档编号'}).value,'existing-document');
+    await click('连接与服务'); await click('选择连接 Monid');
   });
   await check('GUI 仅保留日常设置，底层参数不渲染也不随保存改写',async()=>{
     const hiddenKeys=['soota.monid.base_url','soota.monid.timeout_seconds','soota.opencli.binary','soota.routing.priorities','soota.asr.model','runbook','future.technical'];
@@ -173,7 +204,7 @@ try {
     assert.deepEqual(settingsWrites.at(-1),{'soota.payment.mode':'auto'});
     assert.deepEqual(savedSettings.fields.filter(field=>hiddenKeys.includes(field.key)),hiddenBefore);
     await click('文件与规则'); assert(!w.document.querySelector('[aria-label="操作手册（可选）"]')); assert(!w.document.querySelector('[aria-label="未来内部参数"]'));
-    assert(!w.document.body.textContent.includes('/test-only/internal-cache'));
+    assert.equal(doc.getByText('/test-only/internal-cache').closest('details').open,false);
     await click('连接与服务'); await tab('连接概览');
   });
   await check('来源开关协调组件开关和停用名单，保留其他来源且遵守只读字段',async()=>{
@@ -194,6 +225,7 @@ try {
     const stage=()=>w.document.querySelector('.flow-stage');
     await wait(()=>assert(particleDraws>0)); await click('暂停流动'); assert.equal(stage().dataset.motion,'paused');
     let draws=particleDraws; await delay(70); assert.equal(particleDraws,draws);
+    await tab('服务配置'); await tab('连接概览'); assert.equal(stage().dataset.motion,'paused');
     await click('继续流动'); await wait(()=>assert.equal(stage().dataset.motion,'running'));
     const media=motionMedia.at(-1); media.matches=true; media.dispatchEvent(); await wait(()=>assert.equal(stage().dataset.motion,'reduced'));
     draws=particleDraws; await delay(70); assert.equal(particleDraws,draws);
@@ -258,6 +290,14 @@ try {
     assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'采集任务 B');
     assert(report.network.filter(path=>path.includes('/api/runs')).every(path=>path.startsWith('GET /api/runs')));
     assert.equal(report.errors.length,0,report.errors.join('\n'));
+  });
+  await check('tracking 回执使用后端名称与步骤，不补造采集流程', async()=>{
+    monitorTracking=true; await click('刷新');
+    await wait(()=>assert.equal(doc.getByRole('combobox',{name:'选择任务'}).textContent.trim(),'目录比对回执'));
+    await wait(()=>assert(button('已登记回执，已登记')));
+    assert.equal(w.document.querySelectorAll('.run-step').length,1);
+    assert(!w.document.querySelector('[data-run-from]')); assert(!doc.queryByRole('button',{name:'采集原文，已完成'}));
+    await click('查看记录：已登记目录差异回执'); assert(doc.getByText('仅展示已保存记录。'));
   });
   report.status='passed';
 } catch(error) { report.status='failed'; report.failure=error.message.slice(0,3500); console.error('FAIL',error.message.slice(0,3500)); process.exitCode=1; }

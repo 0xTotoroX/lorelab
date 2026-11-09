@@ -1,6 +1,6 @@
 """
-[INPUT]: User config, provider overrides and environment values.
-[OUTPUT]: Validated settings, explicit preference overlays and opt-in storage roots.
+[INPUT]: User config or read-only candidate documents, provider overrides and environment values.
+[OUTPUT]: Validated settings, explicit preference overlays and opt-in storage roots; previews never write files.
 [POS]: Shared configuration models and loading; credentials remain external.
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -202,17 +202,19 @@ def _merge_explicit(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str
     return result
 
 
-def _preferences(data: dict[str, Any], config_dir: Path) -> tuple[dict[str, Any], Path | None]:
+def _preferences(
+    data: dict[str, Any], config_dir: Path, document: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], Path | None]:
     """只读取偏好中显式填写的键；凭据和全局状态目录仍由原配置负责。"""
     raw = os.environ.get("SOOTA_PREFERENCES_FILE") or (data.get("soota") or {}).get("preferences_file")
     if not raw:
         return {}, None
     path = Path(raw).expanduser()
     path = (config_dir / path if not path.is_absolute() else path).resolve()
-    if not path.exists():
+    if document is None and not path.exists():
         return {}, path
     try:
-        preferences = tomllib.loads(path.read_text(encoding="utf-8"))
+        preferences = document if document is not None else tomllib.loads(path.read_text(encoding="utf-8"))
         allowed = {
             "soota": {"output_dir", "default_language"},
             "storage": set(StorageConfig.model_fields),
@@ -244,15 +246,30 @@ def _preferences(data: dict[str, Any], config_dir: Path) -> tuple[dict[str, Any]
         raise InputError("采集偏好 TOML 无效，未执行任何请求。") from exc
 
 
-def load_settings(*, ignore_payment: bool = False) -> SootaSettings:
+def load_settings(
+    *,
+    ignore_payment: bool = False,
+    config_document: dict[str, Any] | None = None,
+    preferences_document: dict[str, Any] | None = None,
+    providers_document: dict[str, Any] | None = None,
+    payment_document: dict[str, Any] | None = None,
+) -> SootaSettings:
+    """复用同一加载规则预检候选文档；None 读取原文件，空字典代表显式空文档。
+
+    偏好路径仍由全局文档与环境选择，相对路径仍以该文件的位置解析；不改环境或输入文档。
+    """
     config_dir, cache_dir, data_dir = default_dirs()
     path = config_dir / "config.toml"
-    data: dict[str, Any] = {}
-    if path.is_file():
+    data: dict[str, Any] = dict(config_document) if config_document is not None else {}
+    if config_document is None and path.is_file():
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    preferences, preferences_path = _preferences(data, config_dir)
-    if "soota" not in data and "soota" in preferences:
-        data["soota"] = {key: data[key] for key in ("output_dir", "default_language") if key in data}
+    preferences, preferences_path = _preferences(data, config_dir, preferences_document)
+    if "soota" in data or "soota" in preferences:
+        # 添加偏好指针不应遮掉旧式根层显式值；节内值和个人覆盖仍优先。
+        data["soota"] = {
+            **{key: data[key] for key in ("output_dir", "default_language") if key in data},
+            **(data.get("soota") or {}),
+        }
     data = _merge_explicit(data, preferences)
     soota = data.get("soota", data)
     payment = dict((data.get("tikhub") or {}).get("billing") or {})
@@ -261,8 +278,9 @@ def load_settings(*, ignore_payment: bool = False) -> SootaSettings:
     try:
         if ignore_payment:
             payment = {}
-        elif policy_path.is_file():
-            saved = json.loads(policy_path.read_text(encoding="utf-8"))
+        elif payment_document is not None or policy_path.is_file():
+            saved = (dict(payment_document) if payment_document is not None
+                     else json.loads(policy_path.read_text(encoding="utf-8")))
             if not isinstance(saved, dict):
                 raise ValueError("expected policy object")
             # Old policy set coupled auto billing to a TikHub-first default.
@@ -291,7 +309,8 @@ def load_settings(*, ignore_payment: bool = False) -> SootaSettings:
         )
         routing_data = dict(data.get("routing") or {})
         provider_path = config_dir / "providers.json"
-        provider_data = json.loads(provider_path.read_text(encoding="utf-8")) if provider_path.is_file() else {}
+        provider_data = (providers_document if providers_document is not None
+                         else json.loads(provider_path.read_text(encoding="utf-8")) if provider_path.is_file() else {})
         if not isinstance(provider_data, dict):
             raise ValueError("providers.json 必须为对象")
         routing_data.update(provider_data.get("routing", {}))

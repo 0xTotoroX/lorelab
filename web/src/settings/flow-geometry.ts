@@ -25,8 +25,8 @@ export function flowGeometry(width: number): FlowGeometry {
     add('soota', 'Soota', '采集原文', width * .72, 234, width * .34, undefined, 'capture');
     add('lorelab', 'LoreLab', '保存与核验', width * .72, 518, width * .34, undefined, 'storage');
     add('Cubox', 'Cubox', '内容连接', width * .18, 518, width * .31, 'Cubox');
-    add('content', '内容目录', '原文与产物', width * .17, 634, width * .30, undefined, 'storage');
-    add('obsidian', '文章目录', '文章交付', width * .50, 634, width * .30, undefined, 'storage');
+    add('content', '资料目录', '原文与产物', width * .17, 634, width * .30, undefined, 'storage');
+    add('obsidian', '知识目录', '文章交付', width * .50, 634, width * .30, undefined, 'storage');
     add('mubu', '幕布', '学习交付', width * .83, 634, width * .30, '幕布');
   } else {
     const nodeWidth = Math.min(144, width * .18);
@@ -34,8 +34,8 @@ export function flowGeometry(width: number): FlowGeometry {
     add('soota', 'Soota', '采集原文', width * .36, 234, nodeWidth, undefined, 'capture');
     add('lorelab', 'LoreLab', '保存与核验', width * .64, 234, nodeWidth, undefined, 'storage');
     add('Cubox', 'Cubox', '内容连接', width * .36, 390, nodeWidth, 'Cubox');
-    add('content', '内容目录', '原文与产物', width * .9, 140, nodeWidth, undefined, 'storage');
-    add('obsidian', '文章目录', '文章交付', width * .9, 234, nodeWidth, undefined, 'storage');
+    add('content', '资料目录', '原文与产物', width * .9, 140, nodeWidth, undefined, 'storage');
+    add('obsidian', '知识目录', '文章交付', width * .9, 234, nodeWidth, undefined, 'storage');
     add('mubu', '幕布', '学习交付', width * .9, 328, nodeWidth, '幕布');
   }
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
