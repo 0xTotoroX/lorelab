@@ -23,6 +23,8 @@ jobs_dir = "/path/to/workspace/.lorelab/state/soota/jobs"
 
 新请求冻结 `TaskSpec.output` 和 `TaskSpec.control_dir`。恢复先读取原 job 记录的 `spec_path`，继续使用同一请求目录、预算、来源及 task/item 身份。更换 jobs 配置后，可以用原 `<jobs>/<id>.json`、原任务目录或其 `request.json` 的绝对路径恢复；仅传 ID 时也会检查原 `data_dir/jobs`。不手改冻结 manifest 或复制旧任务后重开预算。
 
+`lorelab content ingest --control-output PATH` 可为一次任务明确处理记录目录，不修改全局偏好。知识批次把来源快照的工作副本放在任务内 `raw/`，处理包放在同批 `bundles/`，校验仍限定在本批目录内；用户提供的原始资料保持原位。
+
 Soota 全局 `[soota].preferences_file` 可指向可选用户 TOML；`SOOTA_PREFERENCES_FILE` 优先。偏好文件只覆盖显式填写的配置键，不把未填写的默认值覆盖回全局设置，环境变量仍优先；路径型偏好相对该 TOML 所在目录解析。`settings.preferences_path` 暴露实际文件路径，文件尚不存在时保持原设置，语法损坏时报错停止。凭据、全局账本目录与独立付款策略不从偏好文件迁移。独立 Soota 与 LoreLab 使用同一加载器。`SOOTA_CONTROL_DIR`、`SOOTA_JOBS_DIR`、`SOOTA_OUTPUT_DIR` 可分别覆盖三处路径；只应为新任务选择新布局。
 
 ## 选择入口和目标

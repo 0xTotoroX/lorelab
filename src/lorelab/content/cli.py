@@ -129,6 +129,9 @@ def ingest(
         str | None, typer.Option("--audio-provider", help="转写用的音频来源：auto/yt-dlp/downie/tikhub/monid")
     ] = None,
     output: Annotated[Path | None, typer.Option("--output")] = None,
+    control_output: Annotated[
+        Path | None, typer.Option("--control-output", help="本任务的处理记录目录；与原件目录分开")
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     max_cost: Annotated[float | None, typer.Option("--max-cost")] = None,
     max_items: Annotated[int | None, typer.Option("--max-items")] = None,
@@ -178,6 +181,7 @@ def ingest(
         transcript=transcript,
         audio_provider=audio_provider,
         output=output,
+        control_output=control_output,
         max_cost=max_cost,
         dry_run=dry_run,
         force=force,

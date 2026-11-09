@@ -308,6 +308,8 @@ def handoffs(run, job: Path, state: dict):
                     "--max-items",
                     str(len(inputs)),
                     "--output",
+                    str(job / "raw"),
+                    "--control-output",
                     str(output),
                     "--json",
                 ],
