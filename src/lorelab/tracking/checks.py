@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from soota.catalog import catalog, estimate_catalog, resume_catalog
-from soota.config import load_settings
+from soota.config import StorageConfig, load_settings
 from soota.errors import SootaError
 from soota.models import CatalogJob
 from soota.render.catalog import write_catalog
@@ -28,6 +28,7 @@ from .store import TrackingStore, now, selected_creators
 def _settings(store: TrackingStore, account_id: str):
     # 独立目录任务空间避免别的采集任务的 known_ids 提前截断本关注项。
     return load_settings().model_copy(update={
+        "storage": StorageConfig(),
         "data_dir": store.path(f"state/tracking/acquisition/{account_id}"),
         "output_dir": store.path(f"materials/tracking/{account_id}"),
     })

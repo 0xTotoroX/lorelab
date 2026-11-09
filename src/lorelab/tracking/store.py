@@ -74,6 +74,7 @@ class TrackingStore:
             base = paths.get(head, self.root / head)
             if head == "materials" and paths["manifest"].parent != self.root:
                 base = paths["tracking_state"] / "materials"
+                tail = tail.removeprefix("tracking/")
             path = base / tail
         workspace._no_links(self.root, path)
         return path
