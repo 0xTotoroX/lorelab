@@ -10,9 +10,10 @@
 
 ## 读取范围
 
-- Soota / LoreLab content：读取 Soota `data_dir/jobs/*.json`。默认路径沿用 `soota.config.default_dirs()`，包括 `SOOTA_DATA_DIR`；可用 `--soota-data-dir PATH` 显式指定。
+- Soota / LoreLab content：读取 Soota `data_dir/jobs/*.json`。默认同时读取 `soota.config.default_dirs()` 的历史任务及当前生效 `settings.jobs_dir`，包括 `SOOTA_DATA_DIR`；可用 `--soota-data-dir PATH` 显式指定。
 - LoreLab knowledge / study：读取任务根目录的 `*/job.json`，默认动态解析 `workflow_state.default_root()`、学习根、同级集合/分类调整目录，并保留历史默认 `~/.local/state/lorelab/jobs`；界面更换个人目录后，新默认根随之更新。其他非默认或旧任务使用 `--knowledge-root PATH` 显式加入，可重复传入多个根目录。不会扫描整个用户目录或迁移任务。
-- 不读取账号配置、私有 request、原始正文或记录引用的任意产物文件，不实例化会建目录/锁的存储对象，不调用可能回读远端的 `knowledge status`。
+- 追踪记录：读取当前工作区内部 tracking 的 checks/comparisons/identities，以及 index 中已经登记的阶段回执。回执索引显示“已登记”，不把目录覆盖或归档等同于整项知识任务完成；不构造跨阶段连线。
+- 不展示账号配置、私有 request、原始正文或记录引用的任意产物文件，不实例化会建目录/锁的存储对象，不调用可能回读远端的 `knowledge status`。
 
 没有记录时显示空态。损坏、身份不符、过大或符号链接记录跳过并计数提示。接口只暴露显示必需的白名单字段；错误中的常见凭据及 URL 参数被移除。
 
