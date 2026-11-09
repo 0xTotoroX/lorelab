@@ -54,7 +54,7 @@ def test_v2_init_and_tools_share_config_without_creating_navigation(tmp_path, ac
     root = Path(report["knowledge"])
     source = Path(library.__file__).with_name("world_taxonomy.json") if template else None
     result = library.init(root, source)
-    path = owner / "配置/知识/分类体系.json"
+    path = owner / "配置/分类体系.json"
     assert result["taxonomy"] == str(path)
     assert list(root.iterdir()) == []
     assert not (owner / ".lorelab/state/library").exists()
@@ -78,7 +78,7 @@ def test_v2_init_and_tools_share_config_without_creating_navigation(tmp_path, ac
 @pytest.mark.parametrize("active", [False, True])
 def test_v2_lifecycle_keeps_knowledge_markdown_only(tmp_path, active):
     owner, root, locations, job, file = prepared(tmp_path, active=active)
-    (owner / "配置/知识/用户配置.md").write_text("# 不是知识正文\n", encoding="utf-8")
+    (owner / "配置/用户配置.md").write_text("# 不是知识正文\n", encoding="utf-8")
     (owner / "资料/材料.md").write_text("# 不是已入库文章\n", encoding="utf-8")
     before = locations.taxonomy.read_bytes()
     originals = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*.md")}
@@ -153,7 +153,7 @@ def test_v2_selected_external_library_keeps_legacy_metadata(tmp_path):
     assert metadata.resolve(root) == metadata.legacy(root)
     assert all((p.read_bytes(), p.stat().st_mtime_ns) == value for p, value in before.items())
     assert not (owner / "知识").exists()
-    assert not (owner / "配置/知识/分类体系.json").exists()
+    assert not (owner / "配置/分类体系.json").exists()
     assert not (owner / ".lorelab/state/library").exists()
 
 
@@ -163,14 +163,14 @@ def test_discovery_checks_only_direct_parent_and_selected_workspace(tmp_path):
     nested = owner / "知识/nested/知识"
     library.init(nested)
     assert metadata.resolve(nested) == metadata.legacy(nested)
-    assert not (owner / "配置/知识/分类体系.json").exists()
+    assert not (owner / "配置/分类体系.json").exists()
     other = tmp_path / "other"
     workspace.initialize(other, activate=True)
     # 选择其他工作区不改变目标库自己的 v2 身份，仍只核对它的直接父级。
     root = owner / "知识"
     library.init(root)
     assert not (root / library.TAXONOMY_FILE).exists()
-    assert (owner / "配置/知识/分类体系.json").is_file()
+    assert (owner / "配置/分类体系.json").is_file()
 
 
 @pytest.mark.parametrize("point", ["before_taxonomy", "after_taxonomy"])
@@ -320,7 +320,7 @@ def test_v2_evolution_preserves_config_extensions_and_human_navigation(tmp_path)
     assert (index.read_bytes(), index.stat().st_mtime_ns) == original_index
 
 
-@pytest.mark.parametrize("relative", ["配置", "配置/知识/分类体系.json", ".lorelab/state/library",
+@pytest.mark.parametrize("relative", ["配置", "配置/分类体系.json", ".lorelab/state/library",
                                     ".lorelab/workspace.json"])
 def test_v2_rejects_control_symlinks_without_writing_outside(tmp_path, relative):
     owner, _root, _locations, job, file = prepared(tmp_path)
@@ -346,7 +346,7 @@ def test_switching_selected_workspace_does_not_redirect_frozen_v2_job(tmp_path):
     other = tmp_path / "other"
     workspace.initialize(other, activate=True)
     library.init(other / "知识")
-    other_taxonomy = (other / "配置/知识/分类体系.json").read_bytes()
+    other_taxonomy = (other / "配置/分类体系.json").read_bytes()
     assert evolution.apply(job, file)["status"] == "applied"
     assert library.load(root, locations=locations)["categories"][0]["code"] == "K0001"
     frozen = library.load(root)
@@ -357,7 +357,7 @@ def test_switching_selected_workspace_does_not_redirect_frozen_v2_job(tmp_path):
                          "library": frozen}, [note])
     assert evolution.status(job)["controls_match"]
     assert evolution.rollback(job)["status"] == "rolled_back"
-    assert (other / "配置/知识/分类体系.json").read_bytes() == other_taxonomy
+    assert (other / "配置/分类体系.json").read_bytes() == other_taxonomy
     assert not (root / library.TAXONOMY_FILE).exists()
 
 

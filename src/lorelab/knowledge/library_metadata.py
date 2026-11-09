@@ -53,7 +53,7 @@ def _owned(root: Path, owner: Path) -> Metadata | None:
     if root != paths["knowledge"]:
         return None
     require(inside(owner, root.relative_to(owner).as_posix()) == root, "知识库归属已改变。")
-    taxonomy = inside(owner, (paths["config"] / "知识" / TAXONOMY).relative_to(owner).as_posix())
+    taxonomy = inside(owner, paths["taxonomy"].relative_to(owner).as_posix())
     allocation = inside(owner, (paths["state"] / "library" / ALLOCATION).relative_to(owner).as_posix())
     return Metadata(taxonomy, allocation, None, owner, digest(manifest.read_bytes()))
 

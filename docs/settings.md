@@ -11,9 +11,9 @@ GUI 只保留日常需要决定的设置；`web/src/settings/model.ts` 定义显
 | 界面内容 | 真实来源与保存位置 |
 | --- | --- |
 | 工作区选择 | `runtime.global_config_path()` 指向的原全局 JSON；同时通过 `workspace._collection_selection()` 更新 Soota 全局偏好指针，两者在同一保存事务内处理 |
-| 知识库与子目录、幕布目标、清理前置条件 | `runtime.config_path()`：v2 的 `配置/知识/交付设置.json`，v1 的原全局 JSON；只写显式修改，继承值不复制成本地默认 |
+| 知识库与子目录、幕布目标、清理前置条件 | `runtime.config_path()`：v2 的 `配置/交付设置.json`，v1 的原全局 JSON；只写显式修改，继承值不复制成本地默认 |
 | 已配置的操作手册位置（可选） | 同一 JSON 的 `runbook` 路径，GUI 只展示并打开所在文件夹；更改路径留在配置文件，不作为执行依赖 |
-| 个人提炼要求 | `workspace.layout(root)["profile"] / "extraction.md"`；v2 在 `配置/知识/个人要求/`，v1 仍在 `profile/`；普通文本编辑，无模型调用 |
+| 个人提炼要求 | `workspace.layout(root)["profile"] / "extraction.md"`；v2 在 `配置/个人要求/`，v1 仍在 `profile/`；普通文本编辑，无模型调用 |
 | 采集输出、默认语言与来源偏好 | Soota `preferences_file` 指向的实际生效 TOML，未配置指针时为原 `config.toml`；新偏好仅保存显式字段，不复制全局默认，保留未知字段与注释 |
 | 来源开关与 Weir 免费积分上限 | 沿用 Soota `providers.json` 及既有 OpenCLI MCP 配置；若某字段已有生效偏好覆盖，写回该 TOML 字段；单一开关协调组件开关与停用名单，保留其他来源 |
 | 费用确认方式 | Soota `payment-policy.json`；保留最低余额等未展示字段 |

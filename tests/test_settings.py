@@ -224,7 +224,7 @@ def v2_store(store, tmp_path):
     layout['config_file'].write_text(json.dumps({'unknown_local': {'secret': 'LOCAL_SECRET'}}))
     base = load_settings().config_path
     document = tomlkit.parse(base.read_text())
-    preferences = layout['config'] / '资料/采集偏好.toml'
+    preferences = layout['preferences']
     document['soota']['preferences_file'] = str(preferences)
     base.write_text(tomlkit.dumps(document))
     preferences.write_text('# local comment\n[soota]\ndefault_language = "ja" # language note\n[private]\nkeep = "LOCAL_TOML_SECRET"\n')
