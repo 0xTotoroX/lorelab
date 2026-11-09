@@ -9,11 +9,11 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 运行 `lorelab doctor` 核对绑定入口，用 `lorelab skills list` 定位实际 Skill source。入口存在不代表账号、来源完整性或云端交付已通过验收，也不代表 Agent 已重新加载 Skill。
 
-个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位 profile、材料、任务和目的地，先读 profile 及目标目录适用规则。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
+个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位实际配置、个人要求、资料、内部状态与目的地，先读返回的 profile 及目标目录适用规则。新目录分为知识、资料、配置及 `.lorelab`；外部知识目的地继续用真实路径，不创建重复阅读入口。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
 
 微信公众号正文和目录由 Soota 获取；tracking 可登记 gh_username/公开合集、导入 Soota catalog 或本机 wx biz-articles JSON，并核对 pos_num/idx。`pending/record` 区分有效文件、明确 remote_deleted 证据和失败待补；完整合集、本机覆盖与全号历史分别报告，不把验证页或目录缺失算成删除。具体命令和对账条件见[公众号核对](../../docs/tracking.md#微信公众号导入与完整核对)。
 
-用户自己的流程保存在 `profile/workflows/`，按本次任务实读后组合功能。阶段、对象、产物与写作要求属于个人流程；需要的新通用能力补进 CLI/代码，只有用户明确选入的完整公共流程才随产品分发。工作区是普通读写目录，不要求 Git 或独立 Obsidian。CLI 不解析执行 Markdown。
+用户自己的流程保存在 `workspace show` 返回的 workflows（v2 为 `配置/知识/个人要求/workflows/`，旧 v1 为 `profile/workflows/`），按本次任务实读后组合功能。阶段、对象、产物与写作要求属于个人流程；需要的新通用能力补进 CLI/代码，只有用户明确选入的完整公共流程才随产品分发。工作区是普通读写目录，不要求 Git 或独立 Obsidian。CLI 不解析执行 Markdown。
 
 ## 选择流程
 
