@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from soota.config import AutoUpdateConfig, SootaSettings
+from soota.config import AutoUpdateConfig, SootaSettings, StorageConfig
 from soota.errors import SourceError
 from soota.models import CaptionAcquisition, CaptionPayload, CommandResult, MediaItem, RequestRecord
 from soota.providers.ytdlp import YtDlpProvider
@@ -112,6 +112,32 @@ def install_fake_captions(monkeypatch, fail_bili=False):
     monkeypatch.setattr(YtDlpProvider, "get_captions", captions)
     monkeypatch.setattr(comparison, "preview", lambda *args, **kwargs: {"quoted_steps_usd": 0, "estimate_complete": True})
     return calls, failed
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_tracking_private_jobs_ignore_global_storage_and_v2_separates_raw(local, tmp_path, monkeypatch, version):
+    from soota.artifacts.bundle import artifact_path, load_bundle, verify_artifacts
+
+    root = tmp_path / f"layout-{version}"
+    workspace.initialize(root, layout_version=version)
+    selected = store.TrackingStore(root)
+    inherited = comparison.load_settings()
+    inherited.storage = StorageConfig(control_dir=tmp_path / "other-control", jobs_dir=tmp_path / "other-jobs")
+    install_fake_captions(monkeypatch)
+    planned = comparison.create(selected, [YOUTUBE_VIDEO, BILI_VIDEO], providers=["yt-dlp"])
+    result = comparison.resume(selected, planned["id"])
+    assert result["status"] == "completed" and result["rows"][0]["quality"]["usable"]
+    folder = Path(result["rows"][0]["result"]["items"][0]["bundle"])
+    bundle = load_bundle(folder)
+    assert verify_artifacts(folder, bundle) == []
+    assert not (tmp_path / "other-control").exists() and not (tmp_path / "other-jobs").exists()
+    if version == 2:
+        assert bundle.schema_version == 3 and folder.is_relative_to(root / ".lorelab")
+        assert artifact_path(folder, bundle, "transcript.md").is_relative_to(root / "资料")
+        assert not list((root / "资料").rglob("manifest.json"))
+        assert not list((root / "资料").rglob("context.md"))
+    else:
+        assert bundle.schema_version == 2 and folder.is_relative_to(root / "materials")
 
 
 def test_real_executor_plan_run_failure_resume_and_artifact_drift(local, monkeypatch):

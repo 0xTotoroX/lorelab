@@ -13,8 +13,8 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
-from soota.artifacts.bundle import load_bundle, load_transcript, verify_artifacts
-from soota.config import load_settings
+from soota.artifacts.bundle import artifact_path, load_bundle, load_transcript, verify_artifacts
+from soota.config import StorageConfig, load_settings
 from soota.errors import SootaError
 from soota.models import TranscriptMode
 from soota.planning.routes import preview
@@ -54,9 +54,16 @@ def _read(store: TrackingStore, run_id: str) -> dict:
 
 def _settings(store: TrackingStore, run: dict, row: dict):
     root = f"state/tracking/comparison-jobs/{run['id']}/{row['id']}"
+    from lorelab.workspace import layout
+
+    paths = layout(store.root)
+    control = store.path(f"materials/tracking/comparisons/{run['id']}/{row['id']}")
+    separated = paths["manifest"].parent != store.root
+    raw = paths["raw"] / "字幕小样" / run["id"] / row["id"] if separated else control
     return load_settings().model_copy(update={
+        "storage": StorageConfig(control_dir=control if separated else None),
         "data_dir": store.path(root), "cache_dir": store.path(root + "/cache"),
-        "output_dir": store.path(f"materials/tracking/comparisons/{run['id']}/{row['id']}"),
+        "output_dir": raw,
         "default_language": run["language"],
     })
 
@@ -99,7 +106,7 @@ def _quality(store: TrackingStore, run: dict, row: dict) -> dict:
     try:
         bundle = load_bundle(folder)
         for artifact in bundle.artifacts:
-            store.path(str((folder / artifact.path).relative_to(store.root)))
+            store.path(str(artifact_path(folder, bundle, artifact.path).relative_to(store.root)))
         transcript = load_transcript(folder, bundle)
         issues = verify_artifacts(folder, bundle)
         if issues or not transcript or not transcript.segments:
