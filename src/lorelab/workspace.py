@@ -243,20 +243,19 @@ def _destination(root: Path, manifest: dict, config: dict | None = None) -> tupl
     return vault, subdir, target
 
 
-def _active_config(root: Path, config: dict) -> dict:
-    value = config.get("workspace")
-    if not isinstance(value, str) or Path(value).expanduser().absolute() != root:
-        return {}
-    paths = layout(root)
+def _active_config(root: Path, config: dict, version: int | None = None) -> dict:
+    paths = layout(root, version=version)
     if paths["manifest"].parent != root:
+        _no_links(root, paths["config_file"])
         local = read_json(paths["config_file"]) if paths["config_file"].is_file() else {}
         require(isinstance(local, dict), "交付设置必须是 JSON 对象。")
         return local
-    return config
+    value = config.get("workspace")
+    return config if isinstance(value, str) and Path(value).expanduser().absolute() == root else {}
 
 
 def _report(root: Path, manifest: dict, config: dict) -> dict:
-    active = _active_config(root, config) if (root / "workspace.json").exists() or (root / ".lorelab/workspace.json").exists() else (config if manifest["version"] == 1 else {})
+    active = _active_config(root, config, manifest["version"])
     vault, subdir, target = _destination(root, manifest, active)
     paths = layout(root, version=manifest["version"])
     return {
@@ -278,10 +277,11 @@ def task_config() -> dict:
     root = resolve_workspace()
     if root is None:
         return config
-    active = _active_config(root, config)
-    vault, subdir, _ = _destination(root, _load(root), active)
+    manifest = _load(root)
+    active = _active_config(root, config, manifest["version"])
+    vault, subdir, _ = _destination(root, manifest, active)
     return {**config, "vault": str(vault), "subdir": subdir,
-            **({"delete_verified": False} if not active or _load(root)["version"] == 2
+            **({"delete_verified": False} if not active or manifest["version"] == 2
                and "delete_verified" not in active else {})}
 
 

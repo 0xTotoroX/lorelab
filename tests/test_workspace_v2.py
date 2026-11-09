@@ -102,3 +102,12 @@ def test_new_layout_rejects_links_and_conflicting_targets(tmp_path, part):
     original.symlink_to(moved, target_is_directory=moved.is_dir())
     with pytest.raises(WorkflowError, match="链接"):
         workspace.show(root)
+
+
+def test_explicit_show_uses_that_librarys_override(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    workspace.initialize(first, activate=True)
+    runtime.config_path().write_text(json.dumps({"subdir": "custom-notes"}))
+    workspace.initialize(second, activate=True)
+    assert workspace.show(first)["destination"] == str(first / "custom-notes")
+    assert workspace.show()["destination"] == str(second / "知识")
