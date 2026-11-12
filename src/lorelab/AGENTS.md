@@ -14,7 +14,7 @@
 - `workspace.py`：新建 v2 使用平铺配置与内部 Agent 规则，旧 v1 和分组 v2 保持原路径；v1/v2 工作区初始化与统一路径解析；新目录区分知识、资料、配置与 .lorelab 内部状态；不依赖 Runbook，不迁移旧任务。
 - `settings.py`：真实 GUI 配置、个人规则与文件位置适配；版本校验、局部保存及目录检查。
 - `settings_fields.py`：配置字段白名单、显示分组与环境覆盖说明。
-- `settings_proxy.py`：代理节点的脱敏 GUI 快照与只写认证编辑，复用 Soota 模型、编码和配置锁。
+- `settings_proxy.py`：代理节点的脱敏 GUI 快照、只写认证编辑与本机节点来源引用，复用 Soota 模型、编码和配置锁。
 - `updates.py`：本地包和 HTTPS 清单、哈希下载缓存、安全展开及整套更新。
 - `plugins.py`：插件四套 Skill 与 CLI 源码身份、文件哈希匹配检查。
 

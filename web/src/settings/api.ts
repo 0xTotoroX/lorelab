@@ -32,6 +32,9 @@ function snapshot(value: Snapshot): Snapshot {
   return value;
 }
 export async function readSettings(signal?: AbortSignal) { return snapshot(await request('/api/settings', 'GET', undefined, undefined, signal)); }
+export interface ProxySourceNode { id: string; label: string; protocol: string; supported: boolean; reason: string }
+export interface ProxySourceCatalog { source: 'shadowrocket'; runtime_available: boolean; nodes: ProxySourceNode[] }
+export async function readProxyNodes(): Promise<ProxySourceCatalog> { return request('/api/settings/proxy-nodes', 'GET'); }
 export async function saveSettings(current: Snapshot, changes: Record<string, Value>) {
   return snapshot(await request('/api/settings', 'PATCH', { revision: current.revision, changes }, current.token));
 }

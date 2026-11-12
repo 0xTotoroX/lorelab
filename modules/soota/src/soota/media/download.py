@@ -275,6 +275,7 @@ def download_page(
             input_bytes=private or None,
             limit_file_bytes=max_bytes,
             ytdlp_platform=platform,
+            independent_proxy=bool(route.source_id),
         )
 
     # 已绑定的签名清单可能绑定原出口，失败时不在别的 IP 重放它。

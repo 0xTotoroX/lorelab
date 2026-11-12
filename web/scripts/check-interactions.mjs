@@ -80,6 +80,10 @@ const options = {
       report.network.push(`${request?.method} ${path}`);
       if(path.startsWith('/api/settings')) {
         if(!settingsOnline) throw new Error('本机配置服务不可用');
+        if(path==='/api/settings/proxy-nodes') return response({source:'shadowrocket',runtime_available:true,nodes:[
+          {id:'00000000-0000-0000-0000-000000000001',label:'Test independent',protocol:'Trojan',supported:true,reason:''},
+          {id:'00000000-0000-0000-0000-000000000002',label:'Unsupported transport',protocol:'Vmess',supported:false,reason:'暂不支持'},
+        ]});
         if(request.method==='GET') return response(savedSettings);
         assert.equal(request.headers['X-LoreLab-Token'],'local-session'); const body=JSON.parse(request.body);
         if(path==='/api/settings/check') return response({ok:true,message:'设置和目录检查通过；尚未保存。'});
@@ -243,6 +247,24 @@ try {
     assert(doc.getByText('出口限流或代理连接失败时，按列表顺序尝试其他已启用节点。'));
     await click('撤销');
     assert.equal(doc.getByRole('combobox',{name:'代理切换方式'}).textContent.trim(),'手动选择');
+    await click('连接与服务'); await tab('连接概览');
+  });
+  await check('本机节点搜索、支持状态、独立默认选择及来源引用保存',async()=>{
+    await click('采集与费用'); await click('读取本机代理软件节点');
+    await wait(()=>assert(doc.getByRole('checkbox',{name:/Test independent/})));
+    assert(doc.getByRole('checkbox',{name:/Unsupported transport/}).disabled);
+    await input(doc.getByRole('textbox',{name:'搜索本机节点'}),'Test');
+    assert(!doc.queryByText('Unsupported transport'));
+    await user.click(doc.getByRole('checkbox',{name:/Test independent/}));
+    await user.click(doc.getByRole('button',{name:'加入所选节点（1）'}));
+    await select('默认节点','Test independent · 000001');
+    await select('代理切换方式','自动切换');
+    assert(doc.getByText('Soota 独立使用此节点，不改变其他应用当前使用的节点。'));
+    assert(doc.getByText('自动切换已开启，请再添加一个不同出口的备用节点。'));
+    await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    const proxy=settingsWrites.at(-1).proxy, node=proxy.nodes.at(-1);
+    assert.equal(node.source,'shadowrocket'); assert.equal(proxy.selected.default,node.name);
+    assert(!Object.hasOwn(node,'host') && !Object.hasOwn(node,'auth') && !Object.hasOwn(node,'url'));
     await click('连接与服务'); await tab('连接概览');
   });
   await check('来源开关协调组件开关和停用名单，保留其他来源且遵守只读字段',async()=>{

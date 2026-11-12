@@ -24,6 +24,17 @@
 .proxy-clear-auth { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px; font-size: 14px; }
 .proxy-clear-auth input { width: 16px; height: 16px; accent-color: var(--accent); }
 .proxy-platforms { margin-top: 20px; }
+.proxy-source { margin-top: 12px; }
+.proxy-source-panel { margin-top: 16px; }
+.proxy-source-panel > .input { width: 100%; }
+.proxy-source-list { max-height: 320px; overflow: auto; margin: 12px 0; border-block: 1px solid var(--border); }
+.proxy-source-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 4px; }
+.proxy-source-row input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--accent); }
+.proxy-source-row > span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.proxy-source-row strong { font-size: 14px; font-weight: 500; }
+.proxy-source-row small { color: var(--muted); font-size: 13px; }
+.proxy-source-row:has(input:disabled) { opacity: .65; }
+.proxy-source-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 @media (max-width: 760px) {
   .proxy-settings > .form-row > .form-control { margin-top: 12px; }
   .proxy-editor-grid { grid-template-columns: minmax(0, 1fr); }
