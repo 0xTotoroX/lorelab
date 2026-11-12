@@ -106,3 +106,32 @@ def policy(
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     run_settings(json_output, _policy, auto, interval, cooldown, attempts)
+
+
+def _discover(settings: SootaSettings) -> CommandResult:
+    from soota.proxy_sources import catalog
+
+    return _result(catalog())
+
+
+@app.command("discover")
+def discover_nodes(json_output: Annotated[bool, typer.Option("--json")] = False) -> None:
+    """只读列出本机代理软件节点，不更改任何应用的选择。"""
+    run_settings(json_output, _discover)
+
+
+def _import_node(settings: SootaSettings, identity: str) -> CommandResult:
+    from soota.proxy_sources import reference
+
+    node = ProxyNode(**reference(identity))
+
+    def change(config: ProxyConfig) -> None:
+        config.nodes = [n for n in config.nodes if n.source_id != node.source_id] + [node]
+
+    return _result(update_config(settings, change))
+
+
+@app.command("import")
+def import_node(identity: str, json_output: Annotated[bool, typer.Option("--json")] = False) -> None:
+    """将 discover 显示的节点 ID 加入独立候选池，只保存来源引用。"""
+    run_settings(json_output, _import_node, identity)

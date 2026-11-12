@@ -25,6 +25,19 @@ def snapshot(raw):
     config = _config(raw)
     nodes = []
     for node in config.nodes:
+        if node.source != "manual":
+            nodes.append(
+                {
+                    "name": node.name,
+                    "original_name": node.name,
+                    "source": node.source,
+                    "source_id": node.source_id,
+                    "label": node.label,
+                    "enabled": node.enabled,
+                }
+            )
+            continue
+        assert node.url is not None
         address = urlsplit(node.url.get_secret_value())
         nodes.append(
             {
@@ -50,12 +63,38 @@ def prepare(raw, value):
         or type(value["auto_failover"]) is not bool
         or not isinstance(value["selected"], dict)
         or not isinstance(value["nodes"], list)
-        or len(value["nodes"]) > 128
+        or len(value["nodes"]) > 512
     ):
         raise ValueError("代理设置格式无效，请重新读取后再编辑。")
     originals = {n.name: n for n in config.nodes}
     nodes, claimed = [], set()
+    source_rows = None
     for node in value["nodes"]:
+        if isinstance(node, dict) and node.get("source") == "shadowrocket":
+            if (
+                set(node) - {"name", "original_name", "source", "source_id", "label", "enabled"}
+                or type(node.get("enabled")) is not bool
+            ):
+                raise ValueError("独立节点只能保存来源引用。")
+            original = node.get("original_name")
+            old = originals.get(original) if isinstance(original, str) else None
+            if original is not None and (old is None or original in claimed):
+                raise ValueError("节点已变化，请重新读取。")
+            try:
+                if old and old.source == "shadowrocket" and old.source_id == node.get("source_id"):
+                    reference = old.model_dump(exclude={"url"})
+                else:
+                    from soota.proxy_sources import catalog
+
+                    if source_rows is None:
+                        source_rows = {row["id"]: row for row in catalog()["nodes"] if row["supported"]}
+                    row = source_rows[node.get("source_id")]
+                    reference = {"source": "shadowrocket", "source_id": row["id"], "label": row["label"]}
+                nodes.append(ProxyNode(**{**reference, "name": node["name"], "enabled": node["enabled"]}))
+            except (ValueError, SootaError, KeyError):
+                raise ValueError("独立节点不存在或参数不受支持，请重新读取节点列表。") from None
+            claimed.add(original)
+            continue
         if (
             not isinstance(node, dict)
             or set(node)
@@ -76,7 +115,10 @@ def prepare(raw, value):
         if original is not None and (not isinstance(original, str) or original not in originals or original in claimed):
             raise ValueError("节点已变化，请重新读取后再编辑。")
         claimed.add(original)
-        old = urlsplit(originals[original].url.get_secret_value()) if original is not None else None
+        previous = originals[original] if original is not None else None
+        if previous is not None and previous.url is None:
+            raise ValueError("独立节点不能改写为手动地址，请移除后重新添加。")
+        old = urlsplit(previous.url.get_secret_value()) if previous is not None and previous.url is not None else None
         auth = old.netloc.rsplit("@", 1)[0] + "@" if old is not None and "@" in old.netloc else ""
         if "clear_auth" in node and type(node["clear_auth"]) is not bool:
             raise ValueError("清除认证选项无效。")

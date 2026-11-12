@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from soota.errors import InputError
+from soota.errors import InputError, SootaError
 
 from ..knowledge.workflow_state import WorkflowError
 from ..runtime import ToolError
@@ -73,6 +73,13 @@ def handler(store: RecordStore, web_root: Path, settings: SettingsStore | None =
             try:
                 if path == "/api/settings":
                     self.reply(200, {**settings.snapshot(), "token": token}, head=head)
+                elif path == "/api/settings/proxy-nodes":
+                    from soota.proxy_sources import catalog
+
+                    try:
+                        self.reply(200, catalog(), head=head)
+                    except SootaError:
+                        self.reply(503, {"error": "无法读取本机代理节点，请确认 Shadowrocket 已配置节点并允许读取。"}, head=head)
                 elif path == "/api/runs":
                     self.reply(200, store.list(), head=head)
                 elif path.startswith("/api/runs/"):

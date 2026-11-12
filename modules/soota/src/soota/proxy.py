@@ -13,10 +13,11 @@ import os
 import re
 import shlex
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, SecretStr, model_validator
@@ -52,14 +53,24 @@ def checked_proxy(value: str) -> str:
 class ProxyNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
-    url: SecretStr
+    url: SecretStr | None = None
     enabled: bool = True
+    source: Literal["manual", "shadowrocket"] = "manual"
+    source_id: str | None = None
+    label: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def validate_node(self) -> ProxyNode:
         if self.name in RESERVED:
             raise ValueError("保留节点名称")
-        checked_proxy(self.url.get_secret_value())
+        if self.source == "manual":
+            if self.url is None or self.source_id is not None:
+                raise ValueError("手动节点需要代理地址")
+            checked_proxy(self.url.get_secret_value())
+        elif self.url is not None or not self.source_id:
+            raise ValueError("独立节点只能保存来源引用")
+        else:
+            self.source_id = str(uuid.UUID(self.source_id))
         return self
 
 
@@ -85,7 +96,7 @@ class ProxyConfig(BaseModel):
             or not set(self.selected.values()) <= enabled
         ):
             raise ValueError("代理名称或平台选择无效")
-        urls = [n.url.get_secret_value() for n in self.nodes]
+        urls = [n.url.get_secret_value() if n.url else "source:" + str(n.source_id) for n in self.nodes]
         if len(urls) != len(set(urls)):
             raise ValueError("不能重复登记相同代理地址")
         return self
@@ -127,7 +138,11 @@ def encode_config(config: ProxyConfig) -> str:
     data = config.model_dump(mode="json")
     data["generation"] += 1
     for node, raw in zip(config.nodes, data["nodes"], strict=True):
-        raw["url"] = node.url.get_secret_value()
+        raw["url"] = node.url.get_secret_value() if node.url else None
+        if node.source == "manual":
+            for key in ("source", "source_id", "label"):
+                if key != "label" or raw[key] is None:
+                    raw.pop(key)
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 
@@ -180,10 +195,12 @@ def _save_state(settings: SootaSettings, platform: str, state: dict[str, Any]) -
 
 
 class Route:
-    def __init__(self, name: str, url: str | None) -> None:
+    def __init__(self, name: str, url: str | None, source_id: str | None = None) -> None:
         self.name = name
         self.url = SecretStr(url) if url is not None else None
-        self.key = hashlib.sha256((name if url is None else url).encode()).hexdigest()
+        self.source_id = source_id
+        identity = "source:" + source_id if source_id else name if url is None else url
+        self.key = hashlib.sha256(identity.encode()).hexdigest()
 
     def private_config(self) -> bytes:
         if self.url is None:
@@ -196,11 +213,17 @@ def _routes(config: ProxyConfig, platform: str, state: dict[str, Any]) -> tuple[
     selected = config.selected.get(platform, config.selected.get("default", "system"))
 
     def route(name: str) -> Route:
-        url = None if name == "system" else "" if name == "direct" else nodes[name].url.get_secret_value()
-        return Route(name, url)
+        if name in RESERVED:
+            return Route(name, None if name == "system" else "")
+        node = nodes[name]
+        return Route(name, node.url.get_secret_value() if node.url else None, node.source_id)
 
     primary = route(selected)
-    candidates = [primary] + ([route(n) for n in nodes if n != selected] if config.auto_failover else [])
+    candidates = [primary] + (
+        [route(n) for n in nodes if n != selected and (not primary.source_id or nodes[n].source_id)]
+        if config.auto_failover
+        else []
+    )
     preference_key = f"{config.generation}:{primary.key}"
     preferred = state["preferred"].get(preference_key)
     candidates.sort(key=lambda r: r.key != preferred)
@@ -213,7 +236,7 @@ class ProxyFailure(AuthBudgetError):
         self.reason = reason
 
 
-def check_result(returncode: int, stderr: str, platform: str) -> None:
+def check_result(returncode: int, stderr: str, platform: str, *, independent: bool = False) -> None:
     message = stderr.lower()
     if returncode and any(
         s in message
@@ -253,6 +276,18 @@ def check_result(returncode: int, stderr: str, platform: str) -> None:
         raise ProxyFailure("proxy_unavailable")
     if not returncode:
         return
+    if independent and any(
+        s in message
+        for s in (
+            "connection reset",
+            "connection refused",
+            "connection aborted",
+            "unexpected_eof",
+            "remote end closed",
+            "timed out",
+        )
+    ):
+        raise ProxyFailure("proxy_unavailable")
     if re.search(r"\bhttp(?: error)?[ :]+(?:401|403)\b", message):
         raise AuthBudgetError("yt-dlp 访问被拒绝；未将普通 401/403 当成 IP 限流。", details={"reason": "access_denied"})
     raise SourceError("yt-dlp 采集失败，未自动重试或切换付费来源。", details={"exit_code": returncode})
@@ -280,7 +315,13 @@ def execute[T](
                 _pause(min(pause, config.interval_seconds))
             attempts.append(route.name)
             try:
-                result = invoke(route)
+                if route.source_id:
+                    from soota.proxy_sources.singbox import endpoint
+
+                    with endpoint(route.source_id) as url:
+                        result = invoke(Route(route.name, url, route.source_id))
+                else:
+                    result = invoke(route)
             except ProxyFailure as exc:
                 state["cooldowns"][route.key] = time.time() + config.cooldown_seconds
                 failure = exc
@@ -309,7 +350,13 @@ def inventory(settings: SootaSettings) -> dict[str, Any]:
     # 地址、账号、密码均不进入命令输出；这里只展示用户自行命名的节点。
     data = config.model_dump(mode="json", exclude={"nodes"})
     data["nodes"] = [
-        {"name": n.name, "enabled": n.enabled, "type": urlsplit(n.url.get_secret_value()).scheme} for n in config.nodes
+        {
+            "name": n.name,
+            "enabled": n.enabled,
+            "type": urlsplit(n.url.get_secret_value()).scheme if n.url else n.source,
+            "label": n.label,
+        }
+        for n in config.nodes
     ]
     data["environment_override"] = "SOOTA_PROXY_URL" in os.environ
     data["platforms"] = {}

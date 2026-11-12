@@ -106,7 +106,7 @@ class YtDlpProvider:
                 )
             except FileNotFoundError as exc:
                 raise RuntimeUnavailable("yt-dlp 程序已不可用。") from exc
-            check_result(result.returncode, result.stderr, source.platform)
+            check_result(result.returncode, result.stderr, source.platform, independent=bool(route.source_id))
             if "subtitles are only available when logged in" in result.stderr.lower():
                 raise AuthBudgetError("B 站字幕需要登录；请检查 yt-dlp 使用的浏览器 Cookie。")
             return result.stdout

@@ -28,7 +28,7 @@
 
 ## 处理层与文档同步
 
-- `proxy.py` 管理私有 yt-dlp 代理节点、平台选择、跨进程串行节流、持久冷却与显式启用的有界切换；`proxy_cli.py` 提供 `soota proxy`。凭据经 stdin 交给下载器，回执只写节点别名。直接 HTTP、浏览器和第三方 API 出口不由该层接管；配置与验证见 `docs/proxy.md`。
+- `proxy.py` 管理私有 yt-dlp 代理节点、平台选择、跨进程串行节流、持久冷却与显式启用的有界切换；`proxy_cli.py` 提供 `soota proxy`；`proxy_sources/` 只读本机节点并用独立内核连接，不改原应用或系统代理。凭据经 stdin 交给下载器，回执只写节点别名。直接 HTTP、浏览器和第三方 API 出口不由该层接管；配置与验证见 `docs/proxy.md`。
 
 - `planning/` 负责采集前的方案比较、结构化预设匹配、确认与保存；自然语言归一和询问由 Agent/Skill 完成。报价按需刷新，不后台轮询。预设不能覆盖当前停用来源或费用保护；执行和恢复继续用 `tasks/` 与原账本。契约见 `docs/planning.md`。
 

@@ -167,3 +167,39 @@ def test_failed_proxy_write_rolls_back_other_settings(proxy_store, monkeypatch):
         store.save(data["revision"], {"soota.default_language": "en", "proxy": value})
     assert load_settings().default_language == "zh"
     assert config_path(settings).read_bytes() == before
+
+
+def test_import_source_reference_roundtrip_and_shared_proxy_preserved(proxy_store, monkeypatch):
+    import uuid
+
+    from lorelab import settings_proxy
+
+    identity = str(uuid.UUID(int=42))
+    monkeypatch.setattr(
+        "soota.proxy_sources.catalog",
+        lambda: {"nodes": [{"id": identity, "label": "Synthetic independent", "supported": True}]},
+    )
+    store, settings = proxy_store
+    data = store.snapshot()
+    value = proxy_value(data)
+    value["nodes"].append(
+        {
+            "name": "sr-" + identity,
+            "source": "shadowrocket",
+            "source_id": identity,
+            "label": "untrusted draft label",
+            "enabled": True,
+        }
+    )
+    value["selected"]["default"] = "sr-" + identity
+    value["auto_failover"] = True
+    after = store.save(data["revision"], {"proxy": value})
+    saved = load_config(settings)
+    assert saved.nodes[0].url.get_secret_value().startswith("http://sample:")
+    assert saved.nodes[1].url is None and saved.nodes[1].label == "Synthetic independent"
+    shown = proxy_value(after)["nodes"][1]
+    assert "host" not in shown and "url" not in shown and "auth" not in shown
+    # Existing references remain editable if the source app is temporarily unavailable.
+    monkeypatch.setattr("soota.proxy_sources.catalog", lambda: (_ for _ in ()).throw(RuntimeError("unavailable")))
+    raw = config_path(settings).read_bytes()
+    assert settings_proxy.snapshot(settings_proxy.prepare(raw, proxy_value(after))) == proxy_value(after)
