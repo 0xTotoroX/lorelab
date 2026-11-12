@@ -1,0 +1,30 @@
+/* 代理表单沿用现有分组、控件与主题；节点以紧凑可展开列表呈现。 */
+.proxy-settings { min-width: 0; }
+.proxy-settings > .form-row { margin-bottom: 24px; }
+.proxy-notice { color: var(--warn); font-size: 14px; line-height: 1.7; margin: 0 0 24px; }
+.proxy-nodes { margin-bottom: 16px; }
+.proxy-node + .proxy-node { margin-top: 12px; }
+.proxy-node > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; list-style: none; min-height: 64px; }
+.proxy-node > summary::-webkit-details-marker { display: none; }
+.proxy-node > summary > div { display: grid; gap: 4px; min-width: 0; }
+.proxy-node > summary strong { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.proxy-node > summary span { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.proxy-node > summary > span { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.proxy-node[open] > summary > span svg { transform: rotate(180deg); }
+.proxy-node-editor { padding: 16px 0 24px; }
+.proxy-node-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.proxy-node-enabled { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.proxy-node-editor > .control-help { margin: 0 0 20px; }
+.proxy-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 16px; }
+.proxy-field { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.proxy-field > span { font-size: 14px; color: var(--fg); }
+.proxy-field > .input { width: 100%; }
+.proxy-auth { margin-top: 16px; }
+.proxy-auth[open] > summary, .proxy-platforms[open] > summary { margin-bottom: 16px; }
+.proxy-clear-auth { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px; font-size: 14px; }
+.proxy-clear-auth input { width: 16px; height: 16px; accent-color: var(--accent); }
+.proxy-platforms { margin-top: 20px; }
+@media (max-width: 760px) {
+  .proxy-settings > .form-row > .form-control { margin-top: 12px; }
+  .proxy-editor-grid { grid-template-columns: minmax(0, 1fr); }
+}

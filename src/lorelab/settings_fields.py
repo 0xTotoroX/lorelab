@@ -17,6 +17,7 @@ class Field:
 
 
 FIELDS = [
+    Field("proxy", "代理出口", "代理出口", "capture", "proxy", env="SOOTA_PROXY_URL"),
     Field("workspace", "LoreLab 目录", "调整保存位置", "storage", "path",
           note="选择已初始化的目录；更换位置不会搬动旧材料和任务。", env="LORELAB_WORKSPACE"),
     Field("vault", "知识库根目录", "调整保存位置", "storage", "path", note="可选现有外部目录。"),

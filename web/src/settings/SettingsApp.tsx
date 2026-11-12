@@ -14,7 +14,10 @@ import { RunMonitor } from './runs/RunMonitor';
 import { useRuns } from './runs/use-runs';
 import { categories, type Category } from './model';
 import { useSettings } from './use-settings';
-const show = (value: unknown) => typeof value === 'boolean' ? value ? '开启' : '关闭' : Array.isArray(value) ? value.join('、') || '无' : String(value ?? '') || '未设置';
+import { proxySummary, type ProxyDraft } from './proxy-model';
+const show = (value: unknown) => value && typeof value === 'object' && 'nodes' in value && 'selected' in value
+  ? proxySummary(value as ProxyDraft)
+  : typeof value === 'boolean' ? value ? '开启' : '关闭' : Array.isArray(value) ? value.join('、') || '无' : String(value ?? '') || '未设置';
 export function SettingsApp({ initialPage = categories[0].id }: { initialPage?: Category } = {}) {
   const store = useSettings();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
