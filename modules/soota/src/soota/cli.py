@@ -33,6 +33,7 @@ from soota.planning.cli import presets_app
 from soota.platform_support import configure_stdio
 from soota.policy_cli import app as policy_app
 from soota.providers_cli import app as providers_app
+from soota.proxy_cli import app as proxy_app
 from soota.runtime_cli import app as runtime_app
 from soota.tasks.entry import capabilities as capabilities_cmd
 from soota.tasks.entry import ingest as ingest_cmd
@@ -59,6 +60,7 @@ app.add_typer(api_app, name="api")
 app.add_typer(runtime_app, name="runtime")
 app.add_typer(policy_app, name="policy")
 app.add_typer(providers_app, name="providers")
+app.add_typer(proxy_app, name="proxy")
 app.add_typer(features_app, name="features")
 app.add_typer(updates_app, name="updates")
 app.add_typer(mcp_app, name="mcp")

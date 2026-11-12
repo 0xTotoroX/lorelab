@@ -26,6 +26,8 @@ OpenCLI 需要 Node.js、Chrome 和 Browser Bridge 扩展。可用 `uv run soota
 
 `yt-dlp` Provider 需要 PATH 中可用的 `yt-dlp`。默认读取 Chrome 登录态；`SOOTA_YTDLP_COOKIES_BROWSER` 可指定 yt-dlp 浏览器/profile，设为空可关闭 Cookie 读取，`SOOTA_YTDLP_BINARY` 可指定程序路径。`captions-only` 只下载字幕；`auto` 确认无字幕时会下载音频并本地转写。可显式使用 `soota ingest "视频 URL" --provider yt-dlp --transcript captions-only --max-cost 0 --json`，支持 YouTube 和 B 站。yt-dlp 由原安装工具维护，不在三个外部 Provider 的自动更新范围内。
 
+`soota proxy` 支持 yt-dlp 的自定义代理、按平台手动选择、限流后的有界备用切换和持久冷却，默认同平台串行并保留请求间隔。可复用本机代理软件监听地址；浏览器及第三方 API 的出口由对应软件/服务控制。详见[代理出口](docs/proxy.md)。
+
 音频来源默认是 yt-dlp，可用 `--audio-provider downie` 明确选择本机 Downie，或 `--audio-provider tikhub` 选择付费音频接口。Downie 的一次性完成回调设置及当前 CLI 流程图见 [Provider 路由](docs/providers.md#路由和费用)。
 
 TikHub API Key 只从环境变量或 macOS Keychain 读取：

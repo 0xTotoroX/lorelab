@@ -31,6 +31,7 @@
 - `weir_keys.py`：私有主用／命名备用凭据、启停、环境覆盖、持久轮询游标、脱敏清单与绑定当前 Key 的赠送额度确认。
 - `windows_process.py`：Windows 进程树与管道控制。
 - `ytdlp.py`：yt-dlp 元数据、字幕和媒体获取；保留公开作者身份、描述和发布日期供账号证据与样本比较使用。
+- `ytdlp.py` 网络调用复用 `soota.proxy` 节点、节流和冷却，每次尝试分别记录，代理凭据经 stdin 传入。
 - `monid/`：Monid 获取和费用策略，见其局部地图。
 - `treg/`：固定读取映射、报价与回执、字幕获取，见其局部地图。
 - `tikhub/`：TikHub 注册表、原生接口与平台适配；catalog 的微信全号绑定使用注册的 POST body 和 offset/is_end，沿用原费用门禁。

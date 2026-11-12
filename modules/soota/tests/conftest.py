@@ -54,6 +54,8 @@ def cached_tikhub_prices(settings):
 
 @pytest.fixture(autouse=True)
 def block_browser_commands(monkeypatch):
+    # 网络调用均为桩；节流行为在 test_proxy 中用独立时钟验证。
+    monkeypatch.setattr("soota.proxy._pause", lambda _: None)
     def blocked(*args, **kwargs):
         raise AssertionError("Tests must stub OpenCLI; never use the user's browser.")
 
