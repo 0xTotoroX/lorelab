@@ -1,3 +1,9 @@
+"""[INPUT]: 来源身份、yt-dlp 获取参数和私有出口策略。
+[OUTPUT]: 元数据、原始字幕或音频，以及每次尝试的脱敏回执。
+[POS]: yt-dlp Provider；出口选择与失败冷却复用 soota.proxy。
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -25,6 +31,7 @@ from soota.models import (
 )
 from soota.providers.opencli_runtime import RuntimeUnavailable
 from soota.providers.process import run_process
+from soota.proxy import Route, check_result, execute
 from soota.routing import recognize
 from soota.secrets import redact_any
 from soota.storage.cache import CacheStore
@@ -74,27 +81,37 @@ class YtDlpProvider:
             argv.append("--skip-download")
         if self.config.cookies_browser:
             argv += ["--cookies-from-browser", self.config.cookies_browser]
-        self.records.append(
-            RequestRecord(endpoint=f"yt-dlp:{source.platform}/{operation}", billed=False, estimated_cost_usd=0)
-        )
-        try:
-            result = run_process(
-                argv + args + ["--", source.canonical_url],
-                timeout=self.settings.audio.timeout_seconds if operation == "audio" else self.config.timeout_seconds,
-                max_bytes=self.config.max_output_bytes,
+
+        def invoke(route: Route) -> str:
+            self.records.append(
+                RequestRecord(
+                    endpoint=f"yt-dlp:{source.platform}/{operation}",
+                    billed=False,
+                    estimated_cost_usd=0,
+                    note=f"proxy:{route.name}",
+                )
             )
-        except FileNotFoundError as exc:
-            raise RuntimeUnavailable("yt-dlp 程序已不可用。") from exc
-        if result.returncode:
-            message = result.stderr.lower()
-            if any(
-                text in message for text in ("429", "403", "sign in", "login", "cookies", "captcha", "private video")
-            ):
-                raise AuthBudgetError("yt-dlp 遇到登录、Cookie 或访问限制；请检查浏览器状态，不自动切换付费来源。")
-            raise SourceError("yt-dlp 采集失败，未自动重试或切换付费来源。", details={"exit_code": result.returncode})
-        if "subtitles are only available when logged in" in result.stderr.lower():
-            raise AuthBudgetError("B 站字幕需要登录；请检查 yt-dlp 使用的浏览器 Cookie。")
-        return result.stdout
+            private = route.private_config()
+            options = ["--sleep-requests", "0.75", "--sleep-subtitles", "5"]
+            if private:
+                options += ["--config-locations", "-"]
+            try:
+                result = run_process(
+                    argv + options + args + ["--", source.canonical_url],
+                    timeout=(
+                        self.settings.audio.timeout_seconds if operation == "audio" else self.config.timeout_seconds
+                    ),
+                    max_bytes=self.config.max_output_bytes,
+                    **({"input_bytes": private} if private else {}),
+                )
+            except FileNotFoundError as exc:
+                raise RuntimeUnavailable("yt-dlp 程序已不可用。") from exc
+            check_result(result.returncode, result.stderr, source.platform)
+            if "subtitles are only available when logged in" in result.stderr.lower():
+                raise AuthBudgetError("B 站字幕需要登录；请检查 yt-dlp 使用的浏览器 Cookie。")
+            return result.stdout
+
+        return execute(self.settings, source.platform, invoke)
 
     def _cached(self, source: SourceRef, artifact: str) -> dict[str, Any] | None:
         cached = self.cache.get_json(source, artifact)
