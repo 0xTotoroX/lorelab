@@ -8,7 +8,7 @@ import type { Category } from './model';
 export type Value = string | number | boolean | null | string[] | Record<string, unknown>;
 export interface SettingField {
   key: string; label: string; group: string; page: Category;
-  kind: 'text' | 'path' | 'multiline' | 'select' | 'number' | 'boolean' | 'list' | 'json';
+  kind: 'text' | 'path' | 'multiline' | 'select' | 'number' | 'boolean' | 'list' | 'json' | 'proxy';
   options: string[]; note: string; source: string; locked: string; value: Value;
 }
 export interface Location { key: string; label: string; path: string; purpose: string; exists: boolean; directory: boolean }

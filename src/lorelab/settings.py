@@ -12,6 +12,7 @@ import math
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
@@ -21,8 +22,10 @@ import tomlkit
 from pydantic import ValidationError
 from soota.config import load_settings
 from soota.errors import InputError
+from soota.proxy import config_path as proxy_path
+from soota.proxy import configuration_lock
 
-from . import runtime, workspace
+from . import runtime, settings_proxy, workspace
 from .knowledge import runtime as knowledge_runtime
 from .knowledge.workflow_state import WorkflowError, atomic, default_root, encoded
 from .settings_fields import BY_KEY, FIELDS
@@ -80,7 +83,7 @@ class SettingsStore:
                  "lorelab": config_path, "soota-global": settings.config_path,
                  "soota": preferences or settings.config_path,
                  "providers": settings.config_dir / "providers.json",
-                 "payment": settings.config_dir / "payment-policy.json"}
+                 "payment": settings.config_dir / "payment-policy.json", "proxy": proxy_path(settings)}
         root = workspace.resolve_workspace()
         report = workspace.show() if root else None
         if root:
@@ -97,7 +100,12 @@ class SettingsStore:
                     "mubu_parent": "", "mubu_auth": "desktop", "cleanup_after": "article", "delete_verified": False}
         field_values = {}
         for field in FIELDS:
-            if field.key.startswith("soota."):
+            if field.key == "proxy":
+                try:
+                    field_values[field.key] = settings_proxy.snapshot(raw["proxy"])
+                except ValueError as exc:
+                    raise SettingsError(str(exc)) from None
+            elif field.key.startswith("soota."):
                 field_values[field.key] = _get(values, field.key.split(".")[1:])
             elif field.key == "profile":
                 field_values[field.key] = (raw.get("profile") or b"").decode("utf-8")
@@ -111,6 +119,8 @@ class SettingsStore:
         return settings, config, report, paths, raw, field_values, revision
 
     def _target(self, field, paths, raw):
+        if field.key == "proxy":
+            return "proxy", []
         if field.key == "profile":
             return "profile", []
         if field.key == "workspace":
@@ -181,7 +191,7 @@ class SettingsStore:
                         continue
                     location("config-" + name, {"global": "工作区选择与全局设置", "lorelab": "知识交付设置",
                              "soota-global": "Soota 全局配置", "soota": "采集偏好",
-                             "providers": "来源策略", "payment": "费用策略"}[name], path, "本机配置文件。")
+                             "providers": "来源策略", "payment": "费用策略", "proxy": "代理节点"}[name], path, "本机配置文件。")
             location("soota-output", "单独设置的采集目录", settings.output_dir.resolve(), "Soota 的输出覆盖；工作区资料目录保持原位置。")
             location("soota-cache", "采集缓存", settings.cache_dir, "由 SOOTA_CACHE_DIR 或系统目录决定。")
             location("soota-state", "采集任务", settings.jobs_dir, "Soota 的独立任务与恢复记录。")
@@ -269,6 +279,13 @@ class SettingsStore:
             field = BY_KEY.get(key)
             if not field or self._readonly(field, report):
                 raise SettingsError("此设置不可在界面修改，请重新读取配置。")
+            if key == "proxy":
+                try:
+                    documents["proxy"] = settings_proxy.prepare(raw["proxy"], value)
+                except ValueError as exc:
+                    raise SettingsError(str(exc)) from None
+                touched.add("proxy")
+                continue
             if field.kind == "boolean" and type(value) is not bool:
                 raise SettingsError(f"{field.label}需要开关值。")
             if field.kind == "number" and value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
@@ -327,11 +344,11 @@ class SettingsStore:
                 documents["lorelab"].pop("mubu_parent", None)
         output = {}
         # 先准备目标文件，最后更换全局选择器。
-        for name in ("lorelab", "soota", "providers", "payment", "profile", "soota-global", "global"):
+        for name in ("lorelab", "soota", "providers", "payment", "profile", "proxy", "soota-global", "global"):
             if name not in touched:
                 continue
             document = documents[name]
-            data = (tomlkit.dumps(document).encode() if name.startswith("soota") else
+            data = (document if name == "proxy" else tomlkit.dumps(document).encode() if name.startswith("soota") else
                     document.encode() if name == "profile" else encoded(document))
             if data != raw.get(name):
                 output[paths[name]] = data
@@ -343,27 +360,31 @@ class SettingsStore:
                 output, before = self._prepare(revision, changes)
                 if check:
                     return {"ok": True, "message": "设置和目录检查通过；尚未保存。"}
-                written = []
-                expected = dict(before)
-                try:
-                    for path, data in output.items():
-                        if any(_bytes(source) != content for source, content in expected.items()):
-                            raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
-                        atomic(path, data)
-                        written.append(path)
-                        expected[path] = data
-                    if any(_bytes(source) != content for source, content in expected.items()):
-                        raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
-                    result = self.snapshot()
-                except Exception:
-                    for path in reversed(written):
-                        # 只恢复自己写下的字节；不覆盖并发外部修改。
-                        if _bytes(path) == output[path]:
-                            atomic(path, before[path]) if before[path] is not None else path.unlink()
-                    raise
-                return result
+                with configuration_lock(load_settings()) if "proxy" in changes else nullcontext():
+                    return self._write(output, before)
             except WorkflowError as exc:
                 raise SettingsError(str(exc)) from None
+
+    def _write(self, output, before):
+        written = []
+        expected = dict(before)
+        try:
+            for path, data in output.items():
+                if any(_bytes(source) != content for source, content in expected.items()):
+                    raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
+                atomic(path, data)
+                written.append(path)
+                expected[path] = data
+            if any(_bytes(source) != content for source, content in expected.items()):
+                raise SettingsError("配置刚被其他程序修改，请重新读取。", 409)
+            result = self.snapshot()
+        except Exception:
+            for path in reversed(written):
+                # 只恢复自己写下的字节；不覆盖并发外部修改。
+                if _bytes(path) == output[path]:
+                    atomic(path, before[path]) if before[path] is not None else path.unlink()
+            raise
+        return result
 
     def open_location(self, key):
         location = next((row for row in self.snapshot()["locations"] if row["key"] == key), None)

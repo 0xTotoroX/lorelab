@@ -14,7 +14,8 @@ import re
 import shlex
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -90,12 +91,24 @@ class ProxyConfig(BaseModel):
         return self
 
 
-def load_config(settings: SootaSettings) -> ProxyConfig:
-    path = settings.config_dir / "credentials" / "proxies.json"
+def config_path(settings: SootaSettings) -> Path:
+    return settings.config_dir / "credentials" / "proxies.json"
+
+
+def parse_config(raw: bytes | str | None) -> ProxyConfig:
     try:
-        config = ProxyConfig.model_validate_json(path.read_text()) if path.exists() else ProxyConfig()
+        return ProxyConfig.model_validate_json(raw) if raw is not None else ProxyConfig()
     except (OSError, ValueError, InputError):
         raise StorageError("代理配置无效，未重置配置或回退直连。") from None
+
+
+def load_config(settings: SootaSettings) -> ProxyConfig:
+    path = config_path(settings)
+    try:
+        raw = path.read_bytes() if path.exists() else None
+    except OSError:
+        raise StorageError("代理配置无法读取，未回退直连。") from None
+    config = parse_config(raw)
     override = os.environ.get("SOOTA_PROXY_URL")
     if override is not None:
         checked_proxy(override)
@@ -109,15 +122,23 @@ def load_config(settings: SootaSettings) -> ProxyConfig:
     return config
 
 
-def save_config(settings: SootaSettings, config: ProxyConfig) -> None:
-    if "SOOTA_PROXY_URL" in os.environ:
-        raise InputError("SOOTA_PROXY_URL 正在覆盖代理设置；移除覆盖后再修改节点。")
+def encode_config(config: ProxyConfig) -> str:
     config = ProxyConfig.model_validate(config.model_dump())
     data = config.model_dump(mode="json")
     data["generation"] += 1
     for node, raw in zip(config.nodes, data["nodes"], strict=True):
         raw["url"] = node.url.get_secret_value()
-    atomic_write(settings.config_dir / "credentials" / "proxies.json", json.dumps(data, ensure_ascii=False, indent=2))
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def save_config(settings: SootaSettings, config: ProxyConfig) -> None:
+    if "SOOTA_PROXY_URL" in os.environ:
+        raise InputError("SOOTA_PROXY_URL 正在覆盖代理设置；移除覆盖后再修改节点。")
+    atomic_write(config_path(settings), encode_config(config))
+
+
+def configuration_lock(settings: SootaSettings) -> AbstractContextManager[None]:
+    return _locked(settings, "config")
 
 
 @contextmanager

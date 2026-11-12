@@ -11,6 +11,7 @@ import type { Location, SettingField } from './api';
 import { isVisibleSetting, type Category } from './model';
 import { connectionStates, isProviderSwitch, providers, type Provider } from './connections';
 import type { SettingsStore } from './use-settings';
+import { ProxySettings } from './ProxySettings';
 export function FormGroup({ title, note, children, className = '' }: { title: string; note?: string; children: ReactNode; className?: string }) {
   const id = useId();
   return <section className={`form-group ${className}`} aria-labelledby={id}><div className="section-heading"><h2 id={id}>{title}</h2>{note && <span>{note}</span>}</div><div className="group-content">{children}</div></section>;
@@ -98,6 +99,7 @@ export function ConfigPage({ page, store }: { page: Category; store: SettingsSto
     </>}
     {page === 'services' && <FormGroup title="采集来源">{providers.map(provider => <SourceSwitch key={provider.id} provider={provider} store={store} />)}</FormGroup>}
     {page === 'capture' && <p className="settings-intro">这些是后续采集任务的默认设置。每次任务的来源、目标、最高费用与是否付费，在发起任务时指定。</p>}
+    {page === 'capture' && store.data.fields.some(field => field.key === 'proxy') && <FormGroup title="代理出口"><ProxySettings store={store} /></FormGroup>}
     {groups.map(group => <SettingsGroup key={group} title={group === 'Weir' ? 'Weir 免费积分上限' : group} fields={fields.filter(field => field.group === group)} store={store}
       collapsible={page === 'storage' && group !== '个人要求'} />)}
     {page === 'storage' && <>

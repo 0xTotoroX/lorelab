@@ -6,8 +6,10 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { checkSettings, openLocation, readSettings, saveSettings, type SettingField, type Snapshot, type Value } from './api';
-export type DraftValue = string | boolean | string[];
-const inputValue = (field: SettingField): DraftValue => field.kind === 'json' ? JSON.stringify(field.value, null, 2)
+import { proxyPayload, type ProxyDraft } from './proxy-model';
+export type DraftValue = string | boolean | string[] | ProxyDraft;
+const inputValue = (field: SettingField): DraftValue => field.kind === 'proxy' ? field.value as ProxyDraft
+  : field.kind === 'json' ? JSON.stringify(field.value, null, 2)
   : field.kind === 'boolean' ? Boolean(field.value) : field.kind === 'list' ? field.value as string[] : String(field.value ?? '');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export function useSettings() {
@@ -47,6 +49,7 @@ export function useSettings() {
     if (field.kind === 'json') {
       try { value = JSON.parse(String(after)); } catch { throw new Error(`${field.label}不是有效的 JSON 对象；输入已保留。`); }
     }
+    if (field.kind === 'proxy') value = proxyPayload(after as ProxyDraft);
     return [field.key, value];
   }));
   const save = async () => {

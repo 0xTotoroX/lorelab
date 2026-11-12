@@ -37,7 +37,8 @@ let settingsOnline=true, rejectSave=false, settingsRevision=1;
 const settingsWrites=[];
 const field=(key,label,group,page,kind,value,locked='')=>({key,label,group,page,kind,value,locked,options:[],note:'',source:'/test-only/config.json'});
 let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:true,
- fields:[field('workspace','LoreLab 目录','调整保存位置','storage','path','/test-only/personal'),
+ fields:[field('proxy','代理出口','代理出口','capture','proxy',{nodes:[{name:'local-proxy',original_name:'local-proxy',scheme:'http',host:'127.0.0.1',port:1082,enabled:true,authenticated:true}],selected:{default:'local-proxy'},auto_failover:true}),
+ field('workspace','LoreLab 目录','调整保存位置','storage','path','/test-only/personal'),
  field('subdir','知识子目录','调整保存位置','storage','text','knowledge'),field('profile','个人提炼要求','个人要求','storage','multiline','# Preferences'),
  field('mubu_doc','目标文档编号','幕布学习目标','storage','text',''),field('mubu_parent','父节点编号','幕布学习目标','storage','text',''),
  field('delete_verified','已有清理设置','清理前置设置','storage','boolean',true,'在具体任务中设置'),field('soota.default_language','默认语言','采集偏好','capture','text','zh'),
@@ -86,7 +87,13 @@ const options = {
         assert.equal(request.method,'PATCH');
         settingsWrites.push(body.changes);
         if(rejectSave) return response({error:'配置已在其他地方修改，请重新读取。'},409);
-        savedSettings={...savedSettings,revision:String(++settingsRevision),fields:savedSettings.fields.map(f=>Object.hasOwn(body.changes,f.key)?{...f,value:body.changes[f.key]}:f)};
+        savedSettings={...savedSettings,revision:String(++settingsRevision),fields:savedSettings.fields.map(f=>{
+          if(!Object.hasOwn(body.changes,f.key)) return f;
+          let value=body.changes[f.key];
+          if(f.kind==='proxy') value={...value,nodes:value.nodes.map(raw=>{const node={...raw};delete node.auth;delete node.clear_auth;
+            return {...node,original_name:node.name,authenticated:raw.clear_auth?false:!!raw.auth||raw.authenticated};})};
+          return {...f,value};
+        })};
         return response(savedSettings);
       }
       assert.equal(request?.method, 'GET');
@@ -205,6 +212,37 @@ try {
     assert.deepEqual(savedSettings.fields.filter(field=>hiddenKeys.includes(field.key)),hiddenBefore);
     await click('文件与规则'); assert(!w.document.querySelector('[aria-label="操作手册（可选）"]')); assert(!w.document.querySelector('[aria-label="未来内部参数"]'));
     assert.equal(doc.getByText('/test-only/internal-cache').closest('details').open,false);
+    await click('连接与服务'); await tab('连接概览');
+  });
+  await check('代理节点、手动自动选择、认证输入及差异脱敏共用保存与草稿保护',async()=>{
+    await click('采集与费用');
+    assert(doc.getByText('自动切换已开启，请再添加一个不同出口的备用节点。'));
+    await select('代理切换方式','手动选择');
+    assert(!doc.queryByText('自动切换已开启，请再添加一个不同出口的备用节点。'));
+    await click('添加节点');
+    await input(doc.getByRole('textbox',{name:'节点 2 名称'}),'backup');
+    await input(doc.getByRole('textbox',{name:'节点 2 主机'}),'proxy.example.test');
+    await input(doc.getByRole('spinbutton',{name:'节点 2 端口'}),'1080');
+    const node=w.document.querySelectorAll('.proxy-node')[1];
+    await user.click(node.querySelector('.proxy-auth summary'));
+    await input(doc.getByRole('textbox',{name:'节点 2 账号'}),'synthetic-user');
+    await input(w.document.querySelector('input[aria-label="节点 2 密码"]'),'synthetic-password');
+    await select('默认节点','backup');
+    await click('查看修改');
+    assert(!doc.getByRole('dialog').textContent.includes('synthetic-password'));
+    assert(!doc.getByRole('dialog').textContent.includes('synthetic-user'));
+    await close();
+    await click('连接与服务'); assert(doc.getByRole('dialog'));
+    await click('继续编辑',dialog());
+    await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    const saved=settingsWrites.at(-1).proxy;
+    assert.equal(saved.selected.default,'backup'); assert.equal(saved.auto_failover,false);
+    assert.equal(saved.nodes[1].auth.password,'synthetic-password'); assert(!Object.hasOwn(saved.nodes[1],'client_id'));
+    assert.equal(w.document.querySelector('input[aria-label="节点 2 密码"]')?.value||'','');
+    await select('代理切换方式','自动切换');
+    assert(doc.getByText('出口限流或代理连接失败时，按列表顺序尝试其他已启用节点。'));
+    await click('撤销');
+    assert.equal(doc.getByRole('combobox',{name:'代理切换方式'}).textContent.trim(),'手动选择');
     await click('连接与服务'); await tab('连接概览');
   });
   await check('来源开关协调组件开关和停用名单，保留其他来源且遵守只读字段',async()=>{
