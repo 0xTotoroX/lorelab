@@ -7,6 +7,8 @@ import pytest
 from soota.providers.opencli_patches import (
     YOUTUBE_LIVE_TRACK,
     YOUTUBE_LIVE_TRACK_ANCHOR,
+    YOUTUBE_PLAYBACK_MUTE,
+    YOUTUBE_PLAYBACK_MUTE_ANCHOR,
     YOUTUBE_TIMEDTEXT_FILTERS,
     apply_managed_fixes,
 )
@@ -231,3 +233,46 @@ def test_live_track_upgrade_keeps_existing_patch_and_one_file_hash(tmp_path):
     manifest = json.loads((tmp_path / "soota-compatibility.json").read_text())
     assert manifest["patches"] == ["youtube-timedtext-optional-pot", "youtube-live-player-caption-url"]
     assert len(manifest["files"]) == 1
+
+
+def test_playback_mute_patch_mutes_player_and_media_elements_before_play(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required for the managed JavaScript runtime regression")
+    source = (
+        """
+import assert from 'node:assert/strict';
+const events = [];
+const mediaEl = { muted: false };
+const document = { querySelectorAll: () => [mediaEl] };
+const track = { languageCode: 'zh' };
+const player = {
+    setOption: () => events.push('setOption'),
+    mute: () => events.push('mute'),
+    playVideo: () => events.push(mediaEl.muted ? 'playVideo:muted-dom' : 'playVideo:unmuted-dom'),
+};
+"""
+        + YOUTUBE_PLAYBACK_MUTE_ANCHOR
+        + """
+assert.deepEqual(
+    events,
+    EXPECT_MUTED ? ['setOption', 'mute', 'playVideo:muted-dom', 'mute'] : ['setOption', 'playVideo:unmuted-dom']
+);
+"""
+    )
+    path = tmp_path / RELATIVE
+    path.parent.mkdir(parents=True)
+    path.write_text(source)
+    script = tmp_path / "mute.mjs"
+    for patched in (False, True):
+        if patched:
+            apply_managed_fixes(tmp_path)
+        script.write_text(path.read_text().replace("EXPECT_MUTED", str(patched).lower()))
+        result = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+    assert YOUTUBE_PLAYBACK_MUTE in path.read_text()
+    manifest = json.loads((tmp_path / "soota-compatibility.json").read_text())
+    assert manifest["patches"] == ["youtube-mute-playback"]
+    before = path.read_bytes()
+    apply_managed_fixes(tmp_path)
+    assert path.read_bytes() == before

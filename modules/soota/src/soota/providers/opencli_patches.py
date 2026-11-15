@@ -110,6 +110,18 @@ YOUTUBE_LIVE_TRACK = """        try {
           }
           if (boundOriginalFetch) {"""
 
+YOUTUBE_PLAYBACK_MUTE_ANCHOR = """          try { player.setOption('captions', 'track', track); } catch {}
+          try { player.playVideo?.(); } catch {}"""
+YOUTUBE_PLAYBACK_MUTE = """          try { player.setOption('captions', 'track', track); } catch {}
+          // Copyright 2026 Soota contributors; GPL-3.0-only.
+          // Modified by Soota: mute automation playback before triggering caption traffic.
+          try { player.mute?.(); } catch {}
+          try {
+            document.querySelectorAll?.('video,audio').forEach((media) => { media.muted = true; });
+          } catch {}
+          try { player.playVideo?.(); } catch {}
+          try { player.mute?.(); } catch {}"""
+
 # Adapted from OpenCLI PRs #2446 and #2563 (Apache-2.0).
 # Keep filter application/settling intact; only disambiguate the same logical chip.
 XIAOHONGSHU_FILTER_SOURCES = [
@@ -182,18 +194,35 @@ def _patch_xiaohongshu_filters(install: Path) -> str | None:
     return relative
 
 
-def _patch_youtube_live_track(install: Path) -> str | None:
-    relative = "node_modules/@jackwener/opencli/clis/youtube/transcript.js"
+def _patch_exact_fragment(install: Path, relative: str, anchor: str, replacement: str) -> str | None:
     path = install / relative
     if not path.is_file():
         return None
     original = path.read_text(encoding="utf-8")
-    if original.count(YOUTUBE_LIVE_TRACK) == 1:
+    if original.count(replacement) == 1:
         return relative
-    if original.count(YOUTUBE_LIVE_TRACK_ANCHOR) != 1:
+    if original.count(anchor) != 1:
         return None
-    atomic_write(path, original.replace(YOUTUBE_LIVE_TRACK_ANCHOR, YOUTUBE_LIVE_TRACK, 1))
+    atomic_write(path, original.replace(anchor, replacement, 1))
     return relative
+
+
+def _patch_youtube_live_track(install: Path) -> str | None:
+    return _patch_exact_fragment(
+        install,
+        "node_modules/@jackwener/opencli/clis/youtube/transcript.js",
+        YOUTUBE_LIVE_TRACK_ANCHOR,
+        YOUTUBE_LIVE_TRACK,
+    )
+
+
+def _patch_youtube_mute(install: Path) -> str | None:
+    return _patch_exact_fragment(
+        install,
+        "node_modules/@jackwener/opencli/clis/youtube/transcript.js",
+        YOUTUBE_PLAYBACK_MUTE_ANCHOR,
+        YOUTUBE_PLAYBACK_MUTE,
+    )
 
 
 def _patch_youtube(install: Path) -> str | None:
@@ -238,6 +267,7 @@ def apply_managed_fixes(install: Path) -> None:
             ("media-owned-tab-navigation", _patch_navigation(install)),
             ("youtube-timedtext-optional-pot", _patch_youtube(install)),
             ("youtube-live-player-caption-url", _patch_youtube_live_track(install)),
+            ("youtube-mute-playback", _patch_youtube_mute(install)),
             ("xiaohongshu-search-filter-options", _patch_xiaohongshu_filters(install)),
         )
         if relative is not None
