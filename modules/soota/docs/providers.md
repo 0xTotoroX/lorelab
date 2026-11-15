@@ -107,7 +107,7 @@ B 站 `ai-*` 轨道归为自动字幕；弹幕不作为字幕。登录提示会�
 
 ### 视频站字幕 Provider
 
-`--provider streaming` 通过原生静音的 OpenCLI 自有标签，读取腾讯、优酷与爱奇艺国内站已有独立字幕。`browser.py` / `browser_muted.js` 承载静音和有界传输，`streaming.py` / `streaming_browser.js` 校验视频/权限并取得原始轨道，正文仍由 `transcripts/formats/` 解析。空轨道保持未知；不生成字幕或取得转写音频。运行要求、格式与限制见[平台已有字幕](platform-captions.md#腾讯视频优酷与爱奇艺国内站)。
+`--provider streaming` 通过原生静音的 OpenCLI 自有标签，读取腾讯、优酷与爱奇艺国内站已有独立字幕。`browser.py` / `browser_muted.js` 承载静音和有界传输，`streaming.py` / `streaming_browser.js` 校验视频/权限并取得原始轨道，正文仍由 `transcripts/formats/` 解析。空轨道保持未知；不生成字幕或取得转写音频。运行要求、格式与限制见[平台已有字幕](platform-captions.md#腾讯视频优酷与爱奇艺国内站)。 腾讯含单份完整 VTT 的已结束点播字幕清单由共享传输层展开，正文仍交统一转换器；多分片、加密及未知时间映射停止。
 
 ## Monid、treg 与优先级
 

@@ -1,5 +1,5 @@
 """[INPUT]: 已选 OpenCLI 上下文、目标播放页、只读脚本与官方字幕地址。
-[OUTPUT]: 自有会话的 JSON 回执、有界字幕正文；不导出 Cookie 或修改账号。
+[OUTPUT]: 自有会话的 JSON 回执、有界字幕正文及单文件 VOD 字幕清单展开。
 [POS]: 百度与视频站字幕 Provider 共用的浏览器/HTTP 传输，不解析站点正文。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -12,7 +12,7 @@ import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -154,6 +154,20 @@ def download_caption(
     records: list[RequestRecord],
     endpoint: str,
 ) -> str:
+    return _download_caption_resource(
+        settings, url, domains=domains, referer=referer, records=records, endpoint=endpoint
+    )[0]
+
+
+def _download_caption_resource(
+    settings: SootaSettings,
+    url: str,
+    *,
+    domains: tuple[str, ...],
+    referer: str,
+    records: list[RequestRecord],
+    endpoint: str,
+) -> tuple[str, str]:
     try:
         with httpx.Client(timeout=settings.opencli.timeout_seconds, follow_redirects=False) as client:
             for _ in range(4):
@@ -172,9 +186,41 @@ def download_caption(
                         if len(body) > settings.opencli.max_output_bytes:
                             raise SourceError("字幕正文超过大小上限。")
                     try:
-                        return body.decode("utf-8-sig")
+                        return body.decode("utf-8-sig"), str(response.url)
                     except UnicodeError:
                         raise ContractError("字幕正文不是有效 UTF-8。") from None
     except httpx.HTTPError:
         raise SourceError("字幕正文传输失败，未记录签名地址。") from None
     raise SourceError("字幕重定向次数超过上限。")
+
+
+def download_vod_caption(
+    settings: SootaSettings,
+    url: str,
+    *,
+    domains: tuple[str, ...],
+    referer: str,
+    records: list[RequestRecord],
+    endpoint: str,
+) -> str:
+    """只展开已结束、包含一份完整 VTT 的点播清单，不下载媒体。"""
+    body, final_url = _download_caption_resource(
+        settings, url, domains=domains, referer=referer, records=records, endpoint=endpoint
+    )
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    unsupported = ("#EXT-X-KEY:", "#EXT-X-MAP:", "#EXT-X-BYTERANGE:",
+                   "#EXT-X-STREAM-INF:", "#EXT-X-DISCONTINUITY", "#EXT-X-GAP")
+    paths = [line for line in lines if not line.startswith("#")]
+    if (
+        not lines or lines[0] != "#EXTM3U" or lines[-1] != "#EXT-X-ENDLIST"
+        or len(paths) != 1 or sum(line.startswith("#EXTINF:") for line in lines) != 1
+        or any(line.startswith(unsupported) for line in lines)
+    ):
+        raise ContractError("仅支持包含一份完整 VTT 的点播字幕清单；分片、加密或未结束清单尚未支持。")
+    target = official_url(urljoin(final_url, paths[0]), domains)
+    if not urlsplit(target).path.lower().endswith(".vtt"):
+        raise ContractError("字幕清单未指向 VTT 文件，未下载视频或音频。")
+    text = download_caption(settings, target, domains=domains, referer=referer, records=records, endpoint=endpoint)
+    if not text.startswith("WEBVTT") or "X-TIMESTAMP-MAP" in text:
+        raise ContractError("字幕清单正文不是已核实的完整 VTT 时间轴。")
+    return text

@@ -10,6 +10,30 @@ import pytest
 from soota.providers import streaming
 
 
+@pytest.mark.parametrize("caption_type,format_name", [(1, "srt"), (2, "vtt"), (3, "hls-vtt"), (99, "unsupported")])
+def test_tencent_native_caption_format_is_not_guessed(caption_type, format_name):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required for browser contract")
+    script = Path(streaming.__file__).with_name("streaming_browser.js").read_text().replace(
+        "__SOOTA_REQUEST__", json.dumps({"platform": "tencent", "id": "Example"})
+    )
+    setup = r"""
+const vm=require('node:vm');
+const context={parseData:{vitem:{vid:'Example'},subtitleList:[{captionType:TYPE,url:'https://video.qq.com/sub',lang:'zh'}]}};
+vm.runInNewContext(SCRIPT,{window:{SuperPlayer:{instancesMap:{one:{currentPlayItem:'Example',
+ flowManager:{currentFlowNodeChain:{nodes:[{inputGetinfoCtx:context}]}}}}}},
+ document:{title:'Example',body:{innerText:''}},location:{origin:'https://v.qq.com',pathname:'/x/page/Example.html'}
+}).then(result=>process.stdout.write(result));
+"""
+    result = subprocess.run(
+        [node, "-e", setup.replace("TYPE", str(caption_type)).replace("SCRIPT", json.dumps(script))],
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["tracks"][0]["format"] == format_name
+
+
 def test_domestic_wait_does_not_start_hidden_media():
     node = shutil.which("node")
     if not node:

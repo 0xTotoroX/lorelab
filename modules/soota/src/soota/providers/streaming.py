@@ -1,5 +1,5 @@
 """[INPUT]: 腾讯/优酷/爱奇艺国内播放页，原生静音浏览器及已有字幕。
-[OUTPUT]: 绑定视频身份的元数据/字幕正文；未发现轨道保持 unknown。
+[OUTPUT]: 绑定视频身份的字幕正文，支持完整 VTT 的 VOD 包装；空轨道保持 unknown。
 [POS]: 独立免费 Provider，只取已有字幕，转换继续委派共享格式层。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -25,13 +25,13 @@ from soota.models import (
     TranscriptSource,
     TranscriptStatus,
 )
-from soota.providers.browser import download_caption, read_muted_opencli
+from soota.providers.browser import download_caption, download_vod_caption, read_muted_opencli
 from soota.providers.opencli_context import resolve_profile
 from soota.providers.ytdlp import select_track
 from soota.routing import BROWSER_CAPTION_PLATFORMS, recognize
 
 DOMAINS = {
-    "tencent": ("qq.com", "gtimg.cn"),
+    "tencent": ("qq.com", "gtimg.cn", "gtimg.com", "v.smtcdns.com"),
     "youku": ("youku.com", "alicdn.com", "ykimg.com"),
     "iqiyi": ("iqiyi.com", "qiyi.com", "iqiyipic.com"),
 }
@@ -221,9 +221,10 @@ class StreamingProvider:
         if not isinstance(url, str):
             raise ContractError("视频站字幕轨道缺少地址。")
         format_name = chosen.get("format") or urlsplit(url).path.rpartition(".")[2].lower()
-        if format_name not in {"srt", "vtt", "xml", "ttml"}:
+        if format_name not in {"srt", "vtt", "xml", "ttml", "hls-vtt"}:
             raise ContractError("该视频站字幕格式尚未核实，未冒充完整字幕。")
-        body = download_caption(
+        downloader = download_vod_caption if format_name == "hls-vtt" else download_caption
+        body = downloader(
             self.settings,
             url,
             domains=DOMAINS[item.source.platform],
@@ -238,7 +239,7 @@ class StreamingProvider:
             source=chosen["kind"],
             language=chosen.get("language") or None,
             tracks=[CaptionTrack(language=t.get("language", ""), kind=t["kind"], name=t.get("name")) for t in tracks],
-            payload=CaptionPayload(format=format_name, body=body),
+            payload=CaptionPayload(format="vtt" if format_name == "hls-vtt" else format_name, body=body),
         )
 
     def cache_captions(self, item: MediaItem, result: CaptionAcquisition) -> None:
