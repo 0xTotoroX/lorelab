@@ -225,6 +225,7 @@ def _preferences(
             "audio": set(AudioConfig.model_fields),
             "opencli": set(OpenCLIConfig.model_fields),
             "opencli_mcp": set(OpenCLIMCPConfig.model_fields) - {"runtime_binary"},
+            "local": set(LocalProviderConfig.model_fields) - {"binary", "cookies_browser"},
             "tikhub": set(TikHubConfig.model_fields) - {"runtime_python"},
             "monid": set(MonidConfig.model_fields),
             "treg": set(TregConfig.model_fields),
@@ -336,8 +337,24 @@ def load_settings(
                 ),
             }
         )
+        local_config = LocalProviderConfig.model_validate(
+            {
+                **(data.get("local") or {}),
+                **({"binary": os.environ["SOOTA_YTDLP_BINARY"]} if os.environ.get("SOOTA_YTDLP_BINARY") else {}),
+                **(
+                    {"cookies_browser": os.environ["SOOTA_YTDLP_COOKIES_BROWSER"]}
+                    if "SOOTA_YTDLP_COOKIES_BROWSER" in os.environ
+                    else {}
+                ),
+                **(
+                    {"max_output_bytes": os.environ["SOOTA_YTDLP_MAX_OUTPUT_BYTES"]}
+                    if os.environ.get("SOOTA_YTDLP_MAX_OUTPUT_BYTES")
+                    else {}
+                ),
+            }
+        )
     except (TypeError, ValueError) as exc:
-        raise InputError("来源或 opencli-mcp 配置无效，未执行任何请求。") from exc
+        raise InputError("来源、local 或 opencli-mcp 配置无效，未执行任何请求。") from exc
     output = _env_path("SOOTA_OUTPUT_DIR")
     storage_data = dict(data.get("storage") or {})
     for key, variable in (("control_dir", "SOOTA_CONTROL_DIR"), ("jobs_dir", "SOOTA_JOBS_DIR")):
@@ -373,10 +390,7 @@ def load_settings(
             }
         ),
         opencli_mcp=mcp_config,
-        local=LocalProviderConfig(
-            binary=os.environ.get("SOOTA_YTDLP_BINARY", "yt-dlp"),
-            cookies_browser=os.environ.get("SOOTA_YTDLP_COOKIES_BROWSER", "chrome"),
-        ),
+        local=local_config,
         asr=AsrConfig(
             engine=str((data.get("asr") or {}).get("engine", "auto")),
             model=str((data.get("asr") or {}).get("model", "base")),

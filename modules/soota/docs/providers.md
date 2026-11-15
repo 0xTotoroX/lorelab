@@ -201,6 +201,17 @@ metadata_cache_seconds = 300
 `SOOTA_OPENCLI_BINARY` 和 `OPENCLI_PROFILE` 可覆盖对应配置。OpenCLI 使用已登录 Chrome 的 Browser Bridge。`soota runtime connect` 启动所选运行时并等待扩展连接；`soota doctor` 的程序安装检查不等于网站登录已验证。
 
 ```toml
+[local]
+# binary = "yt-dlp"
+# cookies_browser = "chrome"
+timeout_seconds = 90
+max_output_bytes = 8388608
+cache_seconds = 300
+```
+
+`SOOTA_YTDLP_BINARY`、`SOOTA_YTDLP_COOKIES_BROWSER` 和 `SOOTA_YTDLP_MAX_OUTPUT_BYTES` 可覆盖对应配置；偏好文件（`preferences_file`）仅允许覆盖 `timeout_seconds`、`max_output_bytes` 和 `cache_seconds`。
+
+```toml
 [opencli_mcp]
 enabled = false
 

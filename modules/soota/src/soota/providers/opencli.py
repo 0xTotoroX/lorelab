@@ -28,14 +28,6 @@ from soota.providers.process import run_process
 from soota.storage.cache import CacheStore
 
 CAPTION_COMMANDS = {("bilibili", "subtitle"), ("youtube", "transcript")}
-ALLOWLIST = {
-    ("youtube", "search"),
-    ("youtube", "channel"),
-    ("twitter", "tweets"),
-    ("bilibili", "video"),
-    ("youtube", "video"),
-    *CAPTION_COMMANDS,
-}
 
 
 def capabilities_for(source: SourceRef) -> CapabilitySet:
@@ -63,8 +55,6 @@ class OpenCLIProvider:
         self.version: str | None = None
 
     def _run(self, site: str, command: str, args: list[str]) -> list[dict[str, Any]]:
-        if (site, command) not in ALLOWLIST:
-            raise ContractError("该 OpenCLI 命令不在 Soota 的只读白名单内。")
         with self.runtime.lock():
             binary, _ = self.runtime.resolve()
             version = run_process([binary, "--version"], timeout=15, max_bytes=65536)

@@ -90,6 +90,15 @@ def test_non_network_restrictions_do_not_rotate(settings, message):
     assert calls == ["primary"]
 
 
+def test_members_only_and_private_reasons_are_distinct():
+    with pytest.raises(AuthBudgetError) as members_err:
+        check_result(1, "Join this channel to get access to members-only content", "youtube")
+    assert members_err.value.details["reason"] == "members_only"
+    with pytest.raises(AuthBudgetError) as private_err:
+        check_result(1, "Private video. Sign in if you've been granted access", "youtube")
+    assert private_err.value.details["reason"] == "private_video"
+
+
 @pytest.mark.parametrize(
     ("platform", "message"),
     [
@@ -236,3 +245,26 @@ def test_cli_manual_selection_and_policy_without_leaking_credentials(settings, m
     result = runner.invoke(app, ["proxy", "use", "missing", "--json"])
     assert result.exit_code == 3
     assert load_config(settings).selected["youtube"] == "example"
+
+
+def test_round_robin_rotates_each_request_and_skips_cooldown_nodes(settings):
+    config = pool(settings, auto=True, attempts=3, interval=0)
+    config.round_robin = True
+    save_config(settings, config)
+    seen = []
+
+    def invoke(route):
+        seen.append(route.name)
+        return route.name
+
+    assert [execute(settings, "youtube", invoke) for _ in range(4)] == ["primary", "backup", "third", "primary"]
+
+    def fail_backup(route):
+        seen.append(route.name)
+        if route.name == "backup":
+            raise ProxyFailure("rate_limit")
+        return route.name
+
+    assert execute(settings, "youtube", fail_backup) == "third"
+    assert execute(settings, "youtube", invoke) == "primary"
+    assert execute(settings, "youtube", invoke) == "third"

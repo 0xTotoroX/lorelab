@@ -27,7 +27,7 @@ def register(subparsers):
     check.add_argument("--max-items", type=int, default=100, help="每账号的累计条数上限")
     check.add_argument("--max-pages", type=int, default=10, help="每账号的累计页数上限")
     check.add_argument("--full", action="store_true", help="全目录核对；默认有基线后增量检查")
-    check.add_argument("--provider", choices=("auto", "http", "tikhub", "monid", "treg"))
+    check.add_argument("--provider", choices=("auto", "http", "tikhub", "monid", "treg", "yt-dlp"))
     check.add_argument("--dry-run", action="store_true", help="离线预估，不访问网站")
     resume = actions.add_parser("resume", help="恢复同一检查，不重置预留或重抓完成账号")
     resume.add_argument("check_id")

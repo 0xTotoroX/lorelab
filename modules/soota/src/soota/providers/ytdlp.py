@@ -23,6 +23,7 @@ from soota.models import (
     CapabilitySet,
     CaptionAcquisition,
     CaptionPayload,
+    CatalogPage,
     MediaItem,
     RequestRecord,
     SourceRef,
@@ -41,7 +42,8 @@ CAPTION_FORMAT_PREFERENCE = ("json3", "vtt", "ttml", "srv3", "srv2", "srv1", "sr
 
 def capabilities_for(source: SourceRef) -> CapabilitySet:
     supported = source.platform in {"youtube", "bilibili"} and source.kind == "video"
-    return CapabilitySet(inspect=supported, captions=supported, audio=supported)
+    catalog_supported = source.platform in {"youtube", "bilibili"} and source.kind in {"channel", "user", "album"}
+    return CapabilitySet(inspect=supported, captions=supported, audio=supported, catalog=catalog_supported)
 
 
 class YtDlpProvider:
@@ -303,6 +305,107 @@ class YtDlpProvider:
                 raise SourceError("yt-dlp 未生成有效音频文件。")
             produced.replace(dest)
         return AudioAsset(path=dest, provider=self.name)
+
+    def resolve_catalog_source(self, source: SourceRef) -> SourceRef:
+        if source.platform not in {"youtube", "bilibili"} or source.kind not in {"channel", "user", "album"}:
+            raise InputError("yt-dlp 目录当前仅支持 YouTube 频道与 Bilibili UP 主空间。")
+        if source.platform == "youtube" and not re.match(r"^UC[\w-]{22}$", source.id):
+            ref = source.model_copy(update={"id": "ref-" + hashlib.sha256(source.id.encode()).hexdigest()[:20]})
+            cached = self.cache.get_json(ref, "catalog_source")
+            if cached:
+                self.records.append(RequestRecord(endpoint="cache:catalog_source", billed=False, cache_hit=True))
+                return SourceRef.model_validate(cached)
+            args = ["--dump-single-json", "--flat-playlist", "--playlist-end", "1", "--simulate"]
+            target_url = source.canonical_url.rstrip("/") + "/videos"
+            target_source = source.model_copy(update={"canonical_url": target_url, "url": target_url})
+            raw = self._run(target_source, args, "catalog")
+            try:
+                payload = json.loads(raw)
+            except ValueError as exc:
+                raise ContractError("yt-dlp 目录结果不是有效 JSON。") from exc
+            channel_id = payload.get("channel_id") or (
+                payload.get("id") if str(payload.get("id", "")).startswith("UC") else None
+            )
+            if channel_id and re.match(r"^UC[\w-]{22}$", str(channel_id)):
+                url = f"https://www.youtube.com/channel/{channel_id}"
+                resolved = source.model_copy(update={"id": str(channel_id), "url": url, "canonical_url": url})
+                self.cache.put_json(ref, "catalog_source", resolved.model_dump(mode="json"))
+                return resolved
+        return source
+
+    def list_items(
+        self, source: SourceRef, cursor: str | None = None, *, page_size: int = 100
+    ) -> CatalogPage:
+        self.resolve_catalog_source(source)
+        start = int(cursor) if cursor and cursor.isdigit() and int(cursor) >= 1 else 1
+        end = start + max(1, page_size) - 1
+
+        target_url = source.canonical_url
+        if source.platform == "youtube":
+            if not target_url.endswith("/videos"):
+                target_url = target_url.rstrip("/") + "/videos"
+        elif source.platform == "bilibili":
+            if not target_url.endswith("/video"):
+                target_url = f"https://space.bilibili.com/{source.id}/video"
+
+        args = [
+            "--yes-playlist",
+            "--flat-playlist",
+            "--playlist-start",
+            str(start),
+            "--playlist-end",
+            str(end),
+            "--dump-single-json",
+            "--simulate",
+        ]
+        target_source = source.model_copy(update={"canonical_url": target_url, "url": target_url})
+        raw = self._run(target_source, args, "catalog")
+        try:
+            payload = json.loads(raw)
+        except ValueError as exc:
+            raise ContractError("yt-dlp 目录结果不是有效 JSON。") from exc
+
+        entries = payload.get("entries") or []
+        channel_title = payload.get("channel") or payload.get("uploader") or payload.get("title")
+        total_items = payload.get("playlist_count")
+
+        items: list[MediaItem] = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+            entry_id = str(entry["id"])
+            if source.platform == "youtube":
+                entry_url = entry.get("url")
+                if not entry_url or "://" not in str(entry_url):
+                    entry_url = f"https://www.youtube.com/watch?v={entry_id}"
+                item_source = recognize(entry_url)
+            elif source.platform == "bilibili":
+                entry_url = f"https://www.bilibili.com/video/{entry_id}"
+                item_source = recognize(entry_url)
+            else:
+                continue
+
+            title = entry.get("title") or entry_id
+            duration = entry.get("duration")
+            items.append(
+                MediaItem(
+                    source=item_source,
+                    title=title,
+                    creator=entry.get("uploader") or entry.get("channel") or channel_title,
+                    duration_seconds=int(duration) if duration is not None else None,
+                )
+            )
+
+        has_more = len(entries) >= page_size
+        next_cursor = str(end + 1) if has_more else None
+        return CatalogPage(
+            items=items,
+            next_cursor=next_cursor,
+            title=channel_title,
+            total_items=total_items,
+            completeness="paginated",
+            warnings=[],
+        )
 
 
 def select_track(tracks: dict[str, Any], preferred: str) -> tuple[str, TranscriptSource] | None:

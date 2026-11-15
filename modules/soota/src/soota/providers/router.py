@@ -74,11 +74,21 @@ def catalog_provider(
     if provider == "http":
         raise SourceError("HTTP 目录只支持微信公开合集。")
     if settings is not None and provider == "auto":
+        catalog_rule = settings.routing.priorities.get(f"{source.platform}:catalog")
+        rule_order = (
+            catalog_rule.order
+            if hasattr(catalog_rule, "order")
+            else catalog_rule.get("order", [])
+            if isinstance(catalog_rule, dict)
+            else []
+        )
+        allow_ytdlp = "yt-dlp" in rule_order
         names = [
             n
             for n, cap in (
                 ("opencli-mcp", mcp_available and mcp_capabilities(source).catalog),
                 ("opencli", opencli_capabilities(source).catalog),
+                ("yt-dlp", allow_ytdlp and ytdlp_capabilities(source).catalog),
                 ("tikhub", tikhub_capabilities(source).catalog),
                 ("monid", tikhub_capabilities(source).catalog and source.platform != "wechat_mp"),
                 ("treg", tikhub_capabilities(source).catalog and source.platform != "wechat_mp"),
@@ -100,6 +110,8 @@ def catalog_provider(
             raise SourceError(f"{provider} 尚未接入此目录契约。")
         return "treg" if provider == "treg" else "monid"
     if provider in {"yt-dlp", "soota"}:
+        if ytdlp_capabilities(source).catalog:
+            return "yt-dlp"
         raise SourceError("yt-dlp Provider 尚未接入目录能力。")
     if (provider == "opencli-mcp" or provider == "auto" and mcp_available) and mcp_capabilities(source).catalog:
         return "opencli-mcp"
@@ -107,6 +119,8 @@ def catalog_provider(
         raise SourceError("opencli-mcp 尚未接入该目录能力。")
     if provider != "tikhub" and opencli_capabilities(source).catalog:
         return "opencli"
+    if provider == "yt-dlp" or (provider != "tikhub" and ytdlp_capabilities(source).catalog):
+        return "yt-dlp"
     if provider != "opencli" and tikhub_capabilities(source).catalog:
         return "tikhub"
     raise SourceError("指定来源不具备该目录能力。", hint="X 使用 OpenCLI 最近快照；YouTube/Bilibili 目录使用 TikHub。")
