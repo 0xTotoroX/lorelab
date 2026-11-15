@@ -334,3 +334,45 @@ def test_v3_local_images_and_bundle_reuse_resolve_raw_attachments(split, tmp_pat
     assert f"]({attachment.path})" in (bundle.raw_root / "body.md").read_text()
     assert ingest(split, str(folder), want="context,images", provider="local").ok
     assert verify_artifacts(folder, load_bundle(folder)) == []
+
+
+def test_local_config_loads_preferences_and_env_overrides(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    config.mkdir()
+    preferences = tmp_path / "preferences.toml"
+    (config / "config.toml").write_text(
+        '[soota]\npreferences_file = "../preferences.toml"\n'
+        '[local]\nbinary = "/global/yt-dlp"\ncookies_browser = "firefox"\nmax_output_bytes = 123456\n'
+    )
+    preferences.write_text(
+        '[local]\nbinary = "/ignored/yt-dlp"\ncookies_browser = "safari"\n'
+        'timeout_seconds = 120\nmax_output_bytes = 33554432\ncache_seconds = 60\n'
+    )
+    monkeypatch.setenv("SOOTA_CONFIG_DIR", str(config))
+    monkeypatch.setenv("SOOTA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SOOTA_CACHE_DIR", str(tmp_path / "cache"))
+    for key in (
+        "SOOTA_PREFERENCES_FILE",
+        "SOOTA_YTDLP_BINARY",
+        "SOOTA_YTDLP_COOKIES_BROWSER",
+        "SOOTA_YTDLP_MAX_OUTPUT_BYTES",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    loaded = load_settings(ignore_payment=True)
+    assert loaded.local.binary == "/global/yt-dlp"
+    assert loaded.local.cookies_browser == "firefox"
+    assert loaded.local.timeout_seconds == 120
+    assert loaded.local.max_output_bytes == 33_554_432
+    assert loaded.local.cache_seconds == 60
+
+    monkeypatch.setenv("SOOTA_YTDLP_COOKIES_BROWSER", "")
+    monkeypatch.setenv("SOOTA_YTDLP_MAX_OUTPUT_BYTES", "16777216")
+    overridden = load_settings(ignore_payment=True)
+    assert overridden.local.cookies_browser == ""
+    assert overridden.local.max_output_bytes == 16_777_216
+
+    monkeypatch.setenv("SOOTA_YTDLP_MAX_OUTPUT_BYTES", "512")
+    with pytest.raises(InputError, match="local"):
+        load_settings(ignore_payment=True)
+

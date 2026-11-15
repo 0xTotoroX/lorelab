@@ -23,15 +23,16 @@ def catalog() -> dict[str, Any]:
             outbounds(node["uuid"], nodes, "en0")
         except (ValueError, TypeError, KeyError):
             reason = "协议、传输参数或前置链暂不受支持"
-        rows.append(
-            {
-                "id": node["uuid"],
-                "label": str(node.get("title") or node["type"]),
-                "protocol": str(node["type"]),
-                "supported": not reason,
-                "reason": reason,
-            }
-        )
+        row: dict[str, Any] = {
+            "id": node["uuid"],
+            "label": str(node.get("title") or node["type"]),
+            "protocol": str(node["type"]),
+            "supported": not reason,
+            "reason": reason,
+        }
+        if node.get("group"):
+            row["group"] = str(node["group"])
+        rows.append(row)
     return {"source": "shadowrocket", "runtime_available": binary() is not None, "nodes": rows}
 
 

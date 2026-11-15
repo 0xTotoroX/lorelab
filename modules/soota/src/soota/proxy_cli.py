@@ -82,11 +82,17 @@ def use_node(
 
 
 def _policy(
-    settings: SootaSettings, auto: bool | None, interval: float | None, cooldown: float | None, attempts: int | None
+    settings: SootaSettings,
+    auto: bool | None,
+    round_robin: bool | None,
+    interval: float | None,
+    cooldown: float | None,
+    attempts: int | None,
 ) -> CommandResult:
     def change(config: ProxyConfig) -> None:
         for key, value in (
             ("auto_failover", auto),
+            ("round_robin", round_robin),
             ("interval_seconds", interval),
             ("cooldown_seconds", cooldown),
             ("max_attempts", attempts),
@@ -100,38 +106,77 @@ def _policy(
 @app.command("policy")
 def policy(
     auto: Annotated[bool | None, typer.Option("--auto-failover/--manual")] = None,
+    round_robin: Annotated[bool | None, typer.Option("--round-robin/--sticky")] = None,
     interval: Annotated[float | None, typer.Option("--interval", min=0, max=60)] = None,
     cooldown: Annotated[float | None, typer.Option("--cooldown", min=1, max=86400)] = None,
     attempts: Annotated[int | None, typer.Option("--attempts", min=1, max=8)] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    run_settings(json_output, _policy, auto, interval, cooldown, attempts)
+    run_settings(json_output, _policy, auto, round_robin, interval, cooldown, attempts)
 
 
-def _discover(settings: SootaSettings) -> CommandResult:
+def _discover(settings: SootaSettings, group: str | None = None) -> CommandResult:
     from soota.proxy_sources import catalog
 
-    return _result(catalog())
+    data = catalog()
+    if group:
+        target = group.strip().lower()
+        data["nodes"] = [n for n in data["nodes"] if str(n.get("group") or "").lower() == target]
+    return _result(data)
 
 
 @app.command("discover")
-def discover_nodes(json_output: Annotated[bool, typer.Option("--json")] = False) -> None:
+def discover_nodes(
+    group: Annotated[str | None, typer.Option("--group", help="按分组/配置名筛选节点（如 westdata）")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
     """只读列出本机代理软件节点，不更改任何应用的选择。"""
-    run_settings(json_output, _discover)
+    run_settings(json_output, _discover, group)
 
 
-def _import_node(settings: SootaSettings, identity: str) -> CommandResult:
-    from soota.proxy_sources import reference
+def _import_node(
+    settings: SootaSettings, identity: str | None = None, group: str | None = None, replace: bool = False
+) -> CommandResult:
+    from soota.proxy_sources import catalog, reference
 
-    node = ProxyNode(**reference(identity))
+    if bool(identity) == bool(group):
+        raise InputError("请指定单个节点 ID 或使用 --group 指定分组。")
+    if group:
+        target = group.strip().lower()
+        matched = [
+            n["id"]
+            for n in catalog()["nodes"]
+            if n.get("supported") and str(n.get("group") or "").lower() == target
+        ]
+        if not matched:
+            raise InputError(f"未找到分组 {group} 下的可用节点。")
+        imported = [ProxyNode(**reference(uid)) for uid in matched]
+    else:
+        assert identity is not None
+        imported = [ProxyNode(**reference(identity))]
+
+    imported_ids = {n.source_id for n in imported}
 
     def change(config: ProxyConfig) -> None:
-        config.nodes = [n for n in config.nodes if n.source_id != node.source_id] + [node]
+        if replace:
+            config.nodes = imported
+            first = imported[0].name
+            config.selected = {
+                k: (v if v in RESERVED else first) for k, v in (config.selected or {"default": first}).items()
+            }
+            config.selected.setdefault("default", first)
+        else:
+            config.nodes = [n for n in config.nodes if n.source_id not in imported_ids] + imported
 
     return _result(update_config(settings, change))
 
 
 @app.command("import")
-def import_node(identity: str, json_output: Annotated[bool, typer.Option("--json")] = False) -> None:
-    """将 discover 显示的节点 ID 加入独立候选池，只保存来源引用。"""
-    run_settings(json_output, _import_node, identity)
+def import_node(
+    identity: Annotated[str | None, typer.Argument(help="discover 显示的节点 ID；配合 --group 时省略")] = None,
+    group: Annotated[str | None, typer.Option("--group", help="批量导入指定分组下的全部可用节点")] = None,
+    replace: Annotated[bool, typer.Option("--replace", help="用本次导入的节点替换现有节点池并切换默认节点")] = False,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """将 discover 显示的节点 ID 或分组加入独立候选池，只保存来源引用。"""
+    run_settings(json_output, _import_node, identity, group, replace)

@@ -81,6 +81,7 @@ class ProxyConfig(BaseModel):
     nodes: list[ProxyNode] = Field(default_factory=list)
     selected: dict[str, str] = Field(default_factory=lambda: {"default": "system"})
     auto_failover: bool = False
+    round_robin: bool = False
     max_attempts: int = Field(default=3, ge=1, le=8)
     cooldown_seconds: FiniteFloat = Field(default=600, ge=1, le=86400)
     interval_seconds: FiniteFloat = Field(default=2, ge=0, le=60)
@@ -221,12 +222,18 @@ def _routes(config: ProxyConfig, platform: str, state: dict[str, Any]) -> tuple[
     primary = route(selected)
     candidates = [primary] + (
         [route(n) for n in nodes if n != selected and (not primary.source_id or nodes[n].source_id)]
-        if config.auto_failover
+        if config.auto_failover or config.round_robin
         else []
     )
     preference_key = f"{config.generation}:{primary.key}"
     preferred = state["preferred"].get(preference_key)
-    candidates.sort(key=lambda r: r.key != preferred)
+    if config.round_robin and len(candidates) > 1:
+        keys = [r.key for r in candidates]
+        if preferred in keys:
+            idx = keys.index(preferred)
+            candidates = candidates[idx:] + candidates[:idx]
+    else:
+        candidates.sort(key=lambda r: r.key != preferred)
     return preference_key, candidates
 
 
@@ -238,23 +245,31 @@ class ProxyFailure(AuthBudgetError):
 
 def check_result(returncode: int, stderr: str, platform: str, *, independent: bool = False) -> None:
     message = stderr.lower()
-    if returncode and any(
-        s in message
-        for s in (
-            "sign in",
-            "log in",
-            "login required",
-            "captcha",
-            "private video",
-            "members-only",
-            "cookies are no longer valid",
-            "confirm you’re not a bot",
-            "confirm you're not a bot",
-        )
-    ):
-        raise AuthBudgetError(
-            "yt-dlp 遇到登录、验证码或权限限制；未自动更换出口。", details={"reason": "authentication_or_permission"}
-        )
+    if returncode:
+        if "members-only" in message or "join this channel" in message:
+            raise AuthBudgetError(
+                "yt-dlp 遇到频道会员专属限制；未自动更换出口。", details={"reason": "members_only"}
+            )
+        if "private video" in message:
+            raise AuthBudgetError(
+                "yt-dlp 遇到私有视频限制；未自动更换出口。", details={"reason": "private_video"}
+            )
+        if any(
+            s in message
+            for s in (
+                "sign in",
+                "log in",
+                "login required",
+                "captcha",
+                "cookies are no longer valid",
+                "confirm you’re not a bot",
+                "confirm you're not a bot",
+            )
+        ):
+            raise AuthBudgetError(
+                "yt-dlp 遇到登录、验证码或人机验证限制；未自动更换出口。",
+                details={"reason": "authentication_or_permission"},
+            )
     if (
         re.search(r"\bhttp(?: error)?[ :]+429\b", message)
         or "too many requests" in message
@@ -328,9 +343,13 @@ def execute[T](
                 if not config.auto_failover or not allow_failover:
                     break
             else:
-                state["preferred"][primary] = route.key
+                if not config.round_robin:
+                    state["preferred"][primary] = route.key
                 return result
             finally:
+                if config.round_robin and candidates:
+                    nxt = (candidates.index(route) + 1) % len(candidates)
+                    state["preferred"][primary] = candidates[nxt].key
                 state["last_finished"] = time.time()
                 _save_state(settings, platform, state)
         retry_after = min((max(0, state["cooldowns"].get(r.key, 0) - time.time()) for r in candidates), default=0)

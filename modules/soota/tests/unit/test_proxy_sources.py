@@ -50,6 +50,15 @@ def archive(records):
 
 def test_archive_decodes_without_executing_classes_and_rejects_cycles():
     assert decode_archive(archive([{"$class": plistlib.UID(0), **node()}, {"type": "Subscribe"}])) == [node()]
+    grouped = decode_archive(
+        archive(
+            [
+                node(data="https://sub.example.test/west"),
+                {"type": "Subscribe", "title": "WestData", "host": "https://sub.example.test/west"},
+            ]
+        )
+    )
+    assert grouped[0]["group"] == "WestData"
     for raw in (b"not a plist", archive([node(), node()]), archive([plistlib.UID(1)])):
         with pytest.raises(StorageError, match="未更改原应用"):
             decode_archive(raw)
