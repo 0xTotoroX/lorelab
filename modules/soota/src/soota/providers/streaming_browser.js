@@ -1,6 +1,6 @@
 /*
 [INPUT]: 国内视频站的单视频身份；由原生静音传输在自有页中执行。
-[OUTPUT]: 当前播放器身份、腾讯字幕清单及爱奇艺原生预载清单，不导出凭据。
+[OUTPUT]: 当前播放器身份、带原生格式的腾讯字幕清单及爱奇艺预载清单。
 [POS]: 只读既有播放器数据；必要播放只在已静音的自有页发生。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 */
@@ -18,7 +18,8 @@
         return JSON.stringify({...page(), native_id: data.vitem.vid, title: data.title,
           duration: data.duration, restricted: !!context.error || !!data.preview || page().restricted,
           tracks: (data.subtitleList || []).map(t => ({url: t.url, language: t.lang,
-            format: t.captionType === 1 ? "srt" : "vtt", name: t.name})), manifest_ready: true});
+            format: ({1: "srt", 2: "vtt", 3: "hls-vtt"})[t.captionType] || "unsupported",
+            name: t.name})), manifest_ready: true});
       }
       await sleep(200);
     }

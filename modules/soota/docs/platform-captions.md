@@ -53,12 +53,12 @@ Agent 已拥有 Ego 任务空间时可临时传入 `SOOTA_BAIDU_EGO_SPACE_ID`，
 
 ```sh
 soota ingest "播放页 URL" --provider streaming --want transcript,context \
-  --transcript captions-only --subtitle-format srt --subtitle-format vtt --max-cost 0 --json
+  --transcript captions-only --subtitle-format srt,vtt --max-cost 0 --json
 ```
 
 浏览器使用现有 OpenCLI profile（`opencli.profile` / `OPENCLI_PROFILE`）。先在自有静态空白标签上确认浏览器原生静音，再绑定并打开视频；读取结束再次核对静音并释放自有标签。无法确认静音、窗口或页面身份时停止，不退回可能有声的读取。Browser Bridge 需要原生标签管理、页面绑定及响应采集能力；不会自动升级或重启其他任务的连接。
 
-腾讯读取当前播放器已解析的清单；仅在自有临时 URL 使用 `__debugSuper=1` 开启播放器句柄，不更改访问权限。优酷与爱奇艺读取本次网页实际收到的 UPS / dash 响应；爱奇艺也读取新版页面已有的预载 dash，交叉核对播放 URL 解出的 tvId 与预载视频身份；必要广告播放也保持静音。只选择已有独立文本轨道，正文复用 SRT、VTT、XML/TTML 转换器。ASS、分片字幕及未识别格式明确停止；烧录在画面或翻译视频流里的文字不作为文本轨道。
+腾讯读取当前播放器已解析的清单；仅在自有临时 URL 使用 `__debugSuper=1` 开启播放器句柄，不更改访问权限。优酷与爱奇艺读取本次网页实际收到的 UPS / dash 响应；爱奇艺也读取新版页面已有的预载 dash，交叉核对播放 URL 解出的 tvId 与预载视频身份；必要广告播放也保持静音。只选择已有独立文本轨道，正文复用 SRT、VTT、XML/TTML 转换器。腾讯原生类型 3 的 HLS 包装仅支持已结束、含一份完整 VTT 的点播清单；相对地址按最终清单地址解析，子文件继续校验官方域名、大小和 UTF-8。多分片、直播、加密、独立初始化和时间映射明确停止。ASS 与未识别格式同样停止；烧录在画面或翻译视频流里的文字不作为文本轨道。
 
 没有明确生成方式的轨道保留 `unknown`；视频标注“含 AI 生成内容”不能证明字幕由 AI 生成。空轨道返回 `unknown`，不请求生成或启动 ASR。登录、试看与会员受限时停止。接口、签名地址和浏览器凭据不跨任务缓存，复用已有成品包前重新检查当前访问状态。具体视频的字幕下载、时间轴与全文覆盖仍须凭实际产物验收；元数据读取成功不代表取得字幕。
 
