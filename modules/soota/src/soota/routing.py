@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse, urlunparse
 
 from soota.errors import InputError, SourceError
 from soota.models import SourceRef
@@ -87,7 +87,7 @@ def recognize(url: str) -> SourceRef:
             platform="tencent", kind="video", id=match[1], url=cleaned, canonical_url=f"https://v.qq.com{path}"
         )
     if host in {"v.youku.com", "www.youku.com"}:
-        match = re.fullmatch(r"/v_show/id_([A-Za-z0-9]+)={0,2}\.html", path)
+        match = re.fullmatch(r"/v_show/id_([A-Za-z0-9]+)={0,2}(?:\.html)?", unquote(path))
         if not match:
             raise SourceError("请提供优酷的单视频播放链接。")
         return SourceRef(

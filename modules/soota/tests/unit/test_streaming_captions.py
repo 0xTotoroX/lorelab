@@ -164,3 +164,31 @@ def test_browser_disable_also_disables_streaming(settings):
     assert not provider_enabled(settings, "streaming")
     with pytest.raises(Exception, match="停用"):
         streaming.StreamingProvider(settings)
+
+
+@pytest.mark.parametrize("suffix", ["==.html", "%3D%3D.html", "%3D%3D", ""])
+def test_official_youku_links_keep_the_same_identity(suffix):
+    source = recognize("https://v.youku.com/v_show/id_XExample123" + suffix)
+    assert source.id == "XExample123"
+    assert source.canonical_url == "https://v.youku.com/v_show/id_XExample123.html"
+
+
+@pytest.mark.parametrize("url", ["https://www.iq.com/play/abc123def45",
+                                 "https://wetv.vip/en/play/abcdef12345",
+                                 "https://www.youku.tv/v/v_show/id_XExample123.html"])
+def test_international_sites_are_not_domestic_acceptance(url):
+    with pytest.raises(SourceError):
+        recognize(url)
+
+
+def test_iqiyi_prefetched_manifest_uses_same_parser_and_identity_boundary():
+    raw = response("iqiyi")
+    page = json.loads(raw["page"])
+    page.update(native_id="123", url_native_id="123",
+                prefetched_manifest=json.loads(raw["responses"][0]["body"]))
+    data = streaming.manifest(recognize(URLS["iqiyi"]), {"page": json.dumps(page), "responses": []})
+    assert data["tracks"][0]["language"] == "zh-Hans"
+    assert data["tracks"][0]["kind"] == "unknown"
+    page["url_native_id"] = "456"
+    with pytest.raises(ContractError):
+        streaming.manifest(recognize(URLS["iqiyi"]), {"page": json.dumps(page)})
