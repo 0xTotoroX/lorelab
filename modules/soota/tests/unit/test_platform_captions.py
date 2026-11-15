@@ -217,7 +217,7 @@ def test_baidu_bounded_download_blocks_external_redirects(settings, monkeypatch,
         return httpx.Response(200, text=BODY)
 
     monkeypatch.setattr(
-        "soota.providers.baidu.httpx.Client",
+        "soota.providers.browser.httpx.Client",
         lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
     )
     if redirect:
@@ -236,7 +236,7 @@ def test_baidu_download_never_logs_signed_failure_url(settings, monkeypatch):
         raise httpx.ReadTimeout("secret-url", request=request)
 
     monkeypatch.setattr(
-        "soota.providers.baidu.httpx.Client",
+        "soota.providers.browser.httpx.Client",
         lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
     )
     with pytest.raises(SourceError) as exc:
@@ -247,7 +247,7 @@ def test_baidu_download_never_logs_signed_failure_url(settings, monkeypatch):
 @pytest.mark.parametrize("positional", [True, False])
 def test_baidu_browser_session_is_owned_and_cleaned_up(settings, monkeypatch, positional):
     calls = []
-    monkeypatch.setattr("soota.providers.baidu.preflight", lambda *args: None)
+    monkeypatch.setattr("soota.providers.browser.preflight", lambda *args: None)
     monkeypatch.setattr("soota.providers.baidu.OpenCLIRuntime.resolve", lambda self: ("/test/opencli", "managed"))
 
     def run(argv, **kwargs):

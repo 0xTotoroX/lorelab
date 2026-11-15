@@ -1,6 +1,6 @@
-# 芒果 TV 与百度网盘已有字幕
+# 视频平台已有字幕
 
-这两个平台只接入已有字幕，支持 `transcript`、`context` 及字幕格式导出。不会请求平台生成字幕，也不会在没有字幕时下载音频或调用 ASR。视频下载、账号登录和字幕全文覆盖分别验收。
+本页列出的平台只接入已有字幕，支持 `transcript`、`context` 及字幕格式导出。不会请求平台生成字幕，也不会在没有字幕时下载音频或调用 ASR。视频下载、账号登录和字幕全文覆盖分别验收。
 
 ## 芒果 TV
 
@@ -47,9 +47,24 @@ Agent 已拥有 Ego 任务空间时可临时传入 `SOOTA_BAIDU_EGO_SPACE_ID`，
 
 实测样本：芒果公开视频 `7329822` 取得 `zh-hk` 字幕 887 条，来源类型保留 `unknown`；已登录 Ego 的百度个人视频取得 64 条中文字幕，清单明确提供 `AI-SUB=YES`，记录为 `auto`。两者均成功转换为 context 和 SRT，未获取音频或调用 ASR。这是样本验证，不代表全部视频或分享链接均有字幕。
 
+## 腾讯视频、优酷与爱奇艺国内站
+
+独立 Provider 为 `streaming`；`auto` 按同一能力与费用规则选用。支持腾讯 `v.qq.com/x/page/…html`、`/x/cover/…/…html`，优酷 `v.youku.com/v_show/id_…html`，爱奇艺国内站 `www.iqiyi.com/v_…html` / `w_…html` 单视频链接。国际站不替代国内站验收。
+
+```sh
+soota ingest "播放页 URL" --provider streaming --want transcript,context \
+  --transcript captions-only --subtitle-format srt --subtitle-format vtt --max-cost 0 --json
+```
+
+浏览器使用现有 OpenCLI profile（`opencli.profile` / `OPENCLI_PROFILE`）。先在自有静态空白标签上确认浏览器原生静音，再绑定并打开视频；读取结束再次核对静音并释放自有标签。无法确认静音、窗口或页面身份时停止，不退回可能有声的读取。Browser Bridge 需要原生标签管理、页面绑定及响应采集能力；不会自动升级或重启其他任务的连接。
+
+腾讯读取当前播放器已解析的清单；仅在自有临时 URL 使用 `__debugSuper=1` 开启播放器句柄，不更改访问权限。优酷与爱奇艺读取本次网页实际收到的 UPS / dash 响应，校验原生视频身份；必要广告播放也保持静音。只选择已有独立文本轨道，正文复用 SRT、VTT、XML/TTML 转换器。ASS、分片字幕及未识别格式明确停止；烧录在画面或翻译视频流里的文字不作为文本轨道。
+
+没有明确生成方式的轨道保留 `unknown`；视频标注“含 AI 生成内容”不能证明字幕由 AI 生成。空轨道返回 `unknown`，不请求生成或启动 ASR。登录、试看与会员受限时停止。接口、签名地址和浏览器凭据不跨任务缓存，复用已有成品包前重新检查当前访问状态。具体视频的字幕下载、时间轴与全文覆盖仍须凭实际产物验收；元数据读取成功不代表取得字幕。
+
 ## 规划、验收与恢复
 
-`plan create` 和 `providers priority show` 使用同一字幕能力和免费来源规则。`providers priority set mgtv captions ...`、`providers priority set baidu_netdisk captions ...` 可设置规则；这两个平台不生成条件 ASR 步骤。显式 `asr` 模式会在派发前拒绝。
+`plan create` 和 `providers priority show` 使用同一字幕能力和免费来源规则。`providers priority set mgtv captions ...`、`providers priority set baidu_netdisk captions ...` 可设置规则；本页平台均不生成条件 ASR 步骤。显式 `asr` 模式会在派发前拒绝。
 
 先检查 `transcript_status`、真实语言、`transcript_source`、字幕条数及导出文件，再判断采集是否完成。平台返回的最后一个字幕时间点不必等于片尾，不据此单独宣称全片对白完整。登录或上游返回未知时保留原任务，处理原因后恢复；不要把一次空结果缓存为“没有字幕”。
 

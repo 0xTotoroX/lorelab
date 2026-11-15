@@ -14,10 +14,6 @@ import time
 import warnings
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
-from uuid import uuid4
-
-import httpx
 
 from soota.billing import provider_enabled
 from soota.config import SootaSettings
@@ -33,8 +29,8 @@ from soota.models import (
     TranscriptSource,
     TranscriptStatus,
 )
-from soota.providers.opencli_context import preflight, resolve_profile
-from soota.providers.opencli_errors import failure, process_failure
+from soota.providers.browser import download_caption, official_url, read_opencli
+from soota.providers.opencli_context import resolve_profile
 from soota.providers.opencli_runtime import OpenCLIRuntime, RuntimeUnavailable
 from soota.providers.process import run_process
 from soota.providers.ytdlp import select_track
@@ -47,23 +43,7 @@ def capabilities_for(source: SourceRef) -> CapabilitySet:
 
 
 def subtitle_url(value: str) -> str:
-    try:
-        parsed = urlsplit(value)
-        host = parsed.hostname or ""
-        if (
-            parsed.scheme not in {"http", "https"}
-            or parsed.username
-            or parsed.password
-            or parsed.port not in {None, 80, 443}
-            or not any(
-                host == domain or host.endswith("." + domain)
-                for domain in ("baidu.com", "baidupcs.com", "baidubce.com")
-            )
-        ):
-            raise ValueError
-    except ValueError:
-        raise ContractError("百度字幕地址不属于已支持的官方域名，未发送下载请求。") from None
-    return value
+    return official_url(value, ("baidu.com", "baidupcs.com", "baidubce.com"))
 
 
 def parse_manifest(body: str) -> list[dict[str, Any]]:
@@ -131,47 +111,16 @@ class BaiduProvider:
         )
         if self.settings.baidu.browser == "ego":
             return self._checked_read(self._read_ego(source, script), mode)
-        session = "soota-baidu-" + uuid4().hex[:16]
-        with self.runtime.lock():
-            binary, _ = self.runtime.resolve()
-            probe = run_process([binary, "--version"], timeout=15, max_bytes=65536)
-            if probe.returncode:
-                raise RuntimeUnavailable("OpenCLI 版本检查失败。")
-            preflight(probe.stdout.strip(), self.profile)
-            help_result = run_process([binary, "browser", "--help"], timeout=15, max_bytes=65536)
-            if help_result.returncode:
-                raise RuntimeUnavailable("OpenCLI 浏览器命令不可用。")
-            positional = "<session>" in help_result.stdout.partition("\n")[0]
-            prefix = [binary, "--profile", self.profile, "browser"]
-            prefix += [session] if positional else ["--session", session]
-
-            def command(args: list[str]) -> Any:
-                try:
-                    result = run_process(
-                        prefix + args,
-                        timeout=self.settings.opencli.timeout_seconds,
-                        max_bytes=self.settings.opencli.max_output_bytes,
-                    )
-                except SourceError as exc:
-                    raise process_failure(exc, read_only=True) from exc
-                if result.returncode:
-                    raise failure(result, operation="baidu/subtitle", read_only=True)
-                try:
-                    return json.loads(result.stdout)
-                except ValueError:
-                    raise ContractError("OpenCLI 浏览器返回的结果不是 JSON。") from None
-
-            try:
-                command(["open", source.canonical_url])
-                value = command(["eval", script])
-            finally:
-                try:
-                    # 只释放本次拥有的标签页租约，不关闭用户标签页。
-                    result = run_process(prefix + ["close"], timeout=15, max_bytes=65536)
-                    if result.returncode:
-                        warnings.warn("百度字幕读取结束，但临时浏览器会话清理失败。", RuntimeWarning, stacklevel=2)
-                except SourceError:
-                    warnings.warn("百度字幕读取结束，但临时浏览器会话清理超时。", RuntimeWarning, stacklevel=2)
+        value = read_opencli(
+            self.settings,
+            source,
+            script,
+            profile=self.profile,
+            operation="baidu/subtitle",
+            session_prefix="soota-baidu",
+            runtime=self.runtime,
+            runner=run_process,
+        )
         return self._checked_read(value, mode)
 
     def _checked_read(self, value: Any, mode: str) -> dict[str, Any]:
@@ -327,35 +276,14 @@ console.log("SOOTA_BAIDU_RESULT:" + JSON.stringify(value));
         )
 
     def _download(self, url: str) -> str:
-        try:
-            return self._download_body(url)
-        except httpx.HTTPError:
-            raise SourceError("百度字幕正文传输失败，未记录签名地址。") from None
-
-    def _download_body(self, url: str) -> str:
-        with httpx.Client(timeout=self.settings.opencli.timeout_seconds, follow_redirects=False) as client:
-            for _ in range(4):
-                with client.stream("GET", subtitle_url(url), headers={"Referer": "https://pan.baidu.com/"}) as response:
-                    self.records.append(
-                        RequestRecord(endpoint="baidu:subtitle-body", billed=False, estimated_cost_usd=0)
-                    )
-                    if response.is_redirect and response.headers.get("location"):
-                        url = str(response.url.join(response.headers["location"]))
-                        continue
-                    if response.status_code in {401, 403, 429}:
-                        raise AuthBudgetError("百度字幕下载被拒绝或受限；未重试或生成字幕。")
-                    if response.status_code != 200:
-                        raise SourceError("百度字幕正文下载失败。")
-                    body = bytearray()
-                    for part in response.iter_bytes():
-                        body.extend(part)
-                        if len(body) > self.settings.opencli.max_output_bytes:
-                            raise SourceError("百度字幕正文超过大小上限。")
-                    try:
-                        return body.decode("utf-8-sig")
-                    except UnicodeError:
-                        raise ContractError("百度字幕正文不是有效 UTF-8。") from None
-        raise SourceError("百度字幕重定向次数超过上限。")
+        return download_caption(
+            self.settings,
+            url,
+            domains=("baidu.com", "baidupcs.com", "baidubce.com"),
+            referer="https://pan.baidu.com/",
+            records=self.records,
+            endpoint="baidu:subtitle-body",
+        )
 
     def cache_captions(self, item: MediaItem, result: CaptionAcquisition) -> None:
         cache = self._cache(self.identities[item.source.cache_identity])

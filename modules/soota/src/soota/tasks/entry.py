@@ -43,8 +43,12 @@ def execution_context(
     actual = (
         "local-input"
         if local_only
-        else actual or ("unbound-" + (scope or uuid4().hex)
-                        if provider in {"auto", "opencli", "opencli-mcp", "baidu"} else None)
+        else actual
+        or (
+            "unbound-" + (scope or uuid4().hex)
+            if provider in {"auto", "opencli", "opencli-mcp", "baidu", "streaming"}
+            else None
+        )
     )
     identity = [
         provider,

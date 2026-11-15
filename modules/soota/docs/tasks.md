@@ -68,7 +68,7 @@ soota ingest "文章 URL" --want context --optional images --max-cost 0 --json
 
 字幕模式沿用 `auto`、`captions-only`、`asr`、`none`：`auto` 只在确认无字幕时进入本地转写，`asr` 明确要求语音转写，`none` 不请求字幕。只取元数据可用 `inspect` 或 `--want data`；没有可复用正文且禁止取得字幕或转写时，CLI 会报告缺少目标产物。
 
-芒果 TV 单视频及百度网盘个人播放页通过同一任务管线获取 `transcript/context` 并导出字幕。芒果使用 `yt-dlp`，百度使用 `baidu`，支持选择 OpenCLI 或 Ego 的现有登录态。两者只读已有字幕，`auto` 也不进入音频或 ASR；显式 `asr` 会被拒绝。链接范围、账号核对与实测边界见[平台字幕](platform-captions.md)。
+芒果 TV 单视频及百度网盘个人播放页通过同一任务管线获取 `transcript/context` 并导出字幕。芒果使用 `yt-dlp`，百度使用 `baidu`，支持选择 OpenCLI 或 Ego 的现有登录态。腾讯、优酷、爱奇艺国内站单视频使用 `streaming`，浏览器在导航前确认原生静音。以上平台只读已有字幕，`auto` 也不进入音频或 ASR；显式 `asr` 会被拒绝。链接范围、账号核对与实测边界见[平台字幕](platform-captions.md)。
 
 ## Provider 优先级
 

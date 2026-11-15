@@ -2,7 +2,7 @@
 
 Read this for combinations, batches, local inputs, existing bundles, explicit native reads, or acquisition recovery. The maintained user-facing contract is `docs/tasks.md` in the Soota checkout.
 
-MGTV videos (`yt-dlp`) and Baidu Netdisk personal playback URLs (`baidu`) use the shared transcript/context pipeline and timed exports. They only read existing captions; even `auto` does not acquire audio or start ASR. Select the logged-in OpenCLI/Ego browser for Baidu and preserve account/file identity checks; see [platform captions](../../../docs/platform-captions.md).
+MGTV videos (`yt-dlp`) and Baidu Netdisk personal playback URLs (`baidu`) use the shared transcript/context pipeline and timed exports. Tencent Video, Youku and domestic iQIYI use `streaming`, confirming native tab mute before navigation. These platforms only read existing independent captions; even `auto` does not acquire audio or start ASR. Select the logged-in OpenCLI/Ego browser for Baidu and preserve account/file identity checks; see [platform captions](../../../docs/platform-captions.md).
 
 ## Translate the request into targets
 

@@ -26,6 +26,8 @@ from soota.providers.opencli_mcp import OpenCLIMCPProvider
 from soota.providers.opencli_mcp import capabilities_for as mcp_capabilities
 from soota.providers.opencli_runtime import RuntimeUnavailable
 from soota.providers.priority import ordered_names
+from soota.providers.streaming import StreamingProvider
+from soota.providers.streaming import capabilities_for as streaming_capabilities
 from soota.providers.tikhub.capability import capabilities_for as tikhub_capabilities
 from soota.providers.tikhub.client import TikHubProvider
 from soota.providers.treg.provider import TregProvider
@@ -33,7 +35,9 @@ from soota.providers.ytdlp import YtDlpProvider
 from soota.providers.ytdlp import capabilities_for as ytdlp_capabilities
 from soota.storage.cache import CacheStore
 
-ProviderName = Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg", "http"]
+ProviderName = Literal[
+    "auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "streaming", "tikhub", "monid", "treg", "http"
+]
 
 
 def validate_policy(provider: str, fallback: str | None, max_cost: float | None) -> None:
@@ -43,6 +47,7 @@ def validate_policy(provider: str, fallback: str | None, max_cost: float | None)
         "opencli",
         "yt-dlp",
         "baidu",
+        "streaming",
         "tikhub",
         "monid",
         "treg",
@@ -52,7 +57,8 @@ def validate_policy(provider: str, fallback: str | None, max_cost: float | None)
         "tikhub",
     }:
         raise InputError(
-            "--provider 支持 auto/opencli-mcp/opencli/yt-dlp/baidu/tikhub/monid/treg/http；--fallback 只支持 tikhub。"
+            "--provider 支持 auto/opencli-mcp/opencli/yt-dlp/baidu/streaming/tikhub/monid/treg/http；"
+            "--fallback 只支持 tikhub。"
         )
     if fallback and provider == "tikhub":
         raise InputError("TikHub 已是指定来源，无需再指定同名 fallback。")
@@ -181,6 +187,7 @@ def inspect_item(
         "opencli": (opencli_capabilities(source).inspect, OpenCLIProvider),
         "yt-dlp": (ytdlp_capabilities(source).inspect, YtDlpProvider),
         "baidu": (baidu_capabilities(source).inspect, BaiduProvider),
+        "streaming": (streaming_capabilities(source).inspect, StreamingProvider),
     }
     names = [n for n, (cap, _) in candidates.items() if cap]
     if tikhub_capabilities(source).inspect:
