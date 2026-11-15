@@ -1,6 +1,6 @@
 /*
 [INPUT]: 国内视频站的单视频身份；由原生静音传输在自有页中执行。
-[OUTPUT]: 当前页面/播放器身份及腾讯已解析字幕清单，不导出凭据。
+[OUTPUT]: 当前播放器身份、腾讯字幕清单及爱奇艺原生预载清单，不导出凭据。
 [POS]: 只读既有播放器数据；必要播放只在已静音的自有页发生。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 */
@@ -24,11 +24,27 @@
     }
     return JSON.stringify({...page(), manifest_ready: false});
   }
-  // 有些页面在广告开始播放后才请求正片信息。原生标签已先静音；不跳过广告或会员限制。
+  // 等待网页自己的播放流程；不强制播放隐藏的正片或广告媒体元素。
   for (let i = 0; i < 15; i++) {
+    if (request.platform === "iqiyi") {
+      const stage = window.playbackPageStageStatus;
+      const fast = stage?.fastPlay;
+      const acc = fast?._accData;
+      const payload = acc?.dashData;
+      const data = payload?.data;
+      const nativeId = String(acc?.videoInfo?.tvId || "");
+      const urlId = fast?.patchToID?.(location.href);
+      if (nativeId && nativeId === String(urlId) && nativeId === String(acc.tvid) &&
+          nativeId === String(data?.tvid) && payload.code && data.program) {
+        return JSON.stringify({...page(), title: acc.videoInfo.title,
+          native_id: nativeId, url_native_id: String(urlId),
+          restricted: !!stage.playInfo?.isVIPMovie || Number(acc.videoInfo.payMark) > 0 || page().restricted,
+          prefetched_manifest: {code: payload.code, data: {tvid: data.tvid, dstl: data.dstl,
+            prv: data.prv, preview: data.preview, program: {stl: data.program.stl}}}});
+      }
+    }
     document.querySelectorAll("video,audio").forEach(media => {
       media.muted = true;
-      void media.play().catch(() => {});
     });
     await sleep(1000);
   }

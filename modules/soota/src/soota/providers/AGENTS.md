@@ -11,7 +11,7 @@
 - `browser.py`：自有浏览器会话、官方字幕 URL 校验及有界 HTTP 传输，供字幕 Provider 复用。
 - `browser_muted.js`：先确认原生标签静音，再绑定并导航同一自有页；过滤播放接口回执并按原生 ID 清理。
 - `streaming.py`：腾讯、优酷与爱奇艺国内站既有字幕获取；视频身份/访问状态校验，不跨账号缓存签名接口。
-- `streaming_browser.js`：读取当前播放页及腾讯已解析清单；必要播放须由已确认静音的传输承载。
+- `streaming_browser.js`：读取当前播放页、腾讯已解析清单及爱奇艺原生预载清单；必要播放须由已确认静音的传输承载。
 - `audio.py`：音频来源选择、费用估算、已有音频复用和延迟派发。
 - `downie.py`：显式选择的 Downie 下载与完成状态处理。
 - `downie_complete.sh`：Downie 完成回调。

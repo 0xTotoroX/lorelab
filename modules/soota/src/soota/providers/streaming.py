@@ -59,6 +59,29 @@ def _json(body: Any) -> dict[str, Any]:
     return body
 
 
+def _iqiyi_manifest(body: Any, request_id: str, title: str | None) -> dict[str, Any]:
+    payload = _json(body)
+    if payload.get("code") != "A00000":
+        raise AuthBudgetError("爱奇艺播放信息受限或返回错误。")
+    data = payload.get("data", {})
+    native_id = str(data.get("tvid", ""))
+    if not native_id or native_id != request_id:
+        raise ContractError("爱奇艺字幕信息与原生视频身份不一致。")
+    if data.get("prv") or data.get("preview"):
+        raise AuthBudgetError("爱奇艺返回试看信息，未获取完整字幕。")
+    tracks = []
+    base = data.get("dstl") or ""
+    for track in data.get("program", {}).get("stl") or []:
+        format_name = next((fmt for fmt in ("srt", "webvtt", "xml") if track.get(fmt)), None)
+        if format_name is None:
+            raise ContractError("爱奇艺字幕格式尚未支持。")
+        path = track[format_name]
+        url = path if path.startswith(("https://", "http://")) else base.rstrip("/") + "/" + path.lstrip("/")
+        tracks.append({"url": url, "format": "vtt" if format_name == "webvtt" else format_name,
+                       "language": IQ_LANGUAGES.get(track.get("lid"), ""), "kind": "unknown"})
+    return {"native_id": native_id, "title": title, "tracks": tracks}
+
+
 def manifest(source: SourceRef, result: dict[str, Any]) -> dict[str, Any]:
     page = _json(result.get("page", result))
     actual = recognize(str(page.get("url", "")))
@@ -70,6 +93,11 @@ def manifest(source: SourceRef, result: dict[str, Any]) -> dict[str, Any]:
         if page.get("manifest_ready") is not True or page.get("native_id") != source.id:
             raise SourceError("尚未取得目标腾讯视频的完整播放信息。")
         return page
+    if source.platform == "iqiyi" and "prefetched_manifest" in page:
+        native_id = str(page.get("native_id", ""))
+        if not native_id or native_id != str(page.get("url_native_id", "")):
+            raise ContractError("爱奇艺预载信息与当前播放地址不一致。")
+        return _iqiyi_manifest(page["prefetched_manifest"], native_id, page.get("title"))
     candidates = []
     for response in result.get("responses", []):
         host, path = response.get("host", ""), response.get("path", "")
@@ -122,31 +150,7 @@ def manifest(source: SourceRef, result: dict[str, Any]) -> dict[str, Any]:
                 }
             )
         else:
-            if data.get("code") != "A00000":
-                raise AuthBudgetError("爱奇艺播放信息受限或返回错误。")
-            data = data.get("data", {})
-            native_id = str(data.get("tvid", ""))
-            if not native_id or native_id != str(response.get("request_id", "")):
-                raise ContractError("爱奇艺字幕信息与原生视频身份不一致。")
-            if data.get("prv") or data.get("preview"):
-                raise AuthBudgetError("爱奇艺返回试看信息，未获取完整字幕。")
-            tracks = []
-            base = data.get("dstl") or ""
-            for track in data.get("program", {}).get("stl") or []:
-                format_name = next((fmt for fmt in ("srt", "webvtt", "xml") if track.get(fmt)), None)
-                if format_name is None:
-                    raise ContractError("爱奇艺字幕格式尚未支持。")
-                path = track[format_name]
-                url = path if path.startswith(("https://", "http://")) else base.rstrip("/") + "/" + path.lstrip("/")
-                tracks.append(
-                    {
-                        "url": url,
-                        "format": "vtt" if format_name == "webvtt" else format_name,
-                        "language": IQ_LANGUAGES.get(track.get("lid"), ""),
-                        "kind": "unknown",
-                    }
-                )
-            candidates.append({"native_id": native_id, "title": page.get("title"), "tracks": tracks})
+            candidates.append(_iqiyi_manifest(data, str(response.get("request_id", "")), page.get("title")))
     if not candidates or len({row["native_id"] for row in candidates}) != 1:
         raise SourceError("未取得唯一目标视频的播放信息，未将未知状态当作无字幕。")
     return candidates[-1]
