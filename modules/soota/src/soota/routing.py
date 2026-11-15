@@ -15,8 +15,9 @@ from soota.models import SourceRef
 
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _BV = re.compile(r"BV[0-9A-Za-z]{10}")
-VIDEO_PLATFORMS = {"youtube", "bilibili", "mgtv", "baidu_netdisk"}
-CAPTION_ONLY_PLATFORMS = {"mgtv", "baidu_netdisk"}
+BROWSER_CAPTION_PLATFORMS = {"tencent", "youku", "iqiyi"}
+CAPTION_ONLY_PLATFORMS = {"mgtv", "baidu_netdisk", *BROWSER_CAPTION_PLATFORMS}
+VIDEO_PLATFORMS = {"youtube", "bilibili", *CAPTION_ONLY_PLATFORMS}
 _AV = re.compile(r"(?:av|AV)?(\d{1,12})$")
 _B23_HOSTS = {"b23.tv", "b23.live", "bili2233.cn"}
 _YT_HOSTS = {
@@ -78,23 +79,64 @@ def recognize(url: str) -> SourceRef:
         return _youtube(cleaned, parsed, host, path)
     if host in _BL_HOSTS or host.endswith(".bilibili.com"):
         return _bilibili(cleaned, parsed, host, path)
+    if host in {"v.qq.com", "m.v.qq.com"}:
+        match = re.fullmatch(r"/x/(?:page|cover/[A-Za-z0-9]+)/([A-Za-z0-9]{11})\.html", path)
+        if not match:
+            raise SourceError("请提供腾讯视频的单视频播放链接。")
+        return SourceRef(
+            platform="tencent", kind="video", id=match[1], url=cleaned, canonical_url=f"https://v.qq.com{path}"
+        )
+    if host in {"v.youku.com", "www.youku.com"}:
+        match = re.fullmatch(r"/v_show/id_([A-Za-z0-9]+)={0,2}\.html", path)
+        if not match:
+            raise SourceError("请提供优酷的单视频播放链接。")
+        return SourceRef(
+            platform="youku",
+            kind="video",
+            id=match[1],
+            url=cleaned,
+            canonical_url=f"https://v.youku.com/v_show/id_{match[1]}.html",
+        )
+    if host in {"www.iqiyi.com", "iqiyi.com", "m.iqiyi.com"}:
+        match = re.fullmatch(r"/([vw]_[A-Za-z0-9]+)\.html", path)
+        if not match:
+            raise SourceError("请提供爱奇艺国内站的单视频播放链接。")
+        return SourceRef(
+            platform="iqiyi",
+            kind="video",
+            id=match[1],
+            url=cleaned,
+            canonical_url=f"https://www.iqiyi.com/{match[1]}.html",
+        )
     if host in {"mgtv.com", "www.mgtv.com", "w.mgtv.com"}:
         match = re.fullmatch(r"/[bvh]/(?:[^/]+/)*(\d+)\.html", path)
         if not match:
             raise SourceError("请提供芒果 TV 的单视频播放链接。")
-        return SourceRef(platform="mgtv", kind="video", id=match[1], url=cleaned,
-                         canonical_url=f"https://www.mgtv.com{path.replace('/h/', '/b/', 1)}")
+        return SourceRef(
+            platform="mgtv",
+            kind="video",
+            id=match[1],
+            url=cleaned,
+            canonical_url=f"https://www.mgtv.com{path.replace('/h/', '/b/', 1)}",
+        )
     if host in {"pan.baidu.com", "yun.baidu.com"}:
         query = parse_qs(parsed.query)
         if path.rstrip("/") != "/pfile/video" or not query.get("path"):
-            raise SourceError("百度字幕需要目标视频的播放页链接。",
-                              hint="在网盘中打开该视频，复制包含 /pfile/video?path= 的地址；不会自动转存分享。")
+            raise SourceError(
+                "百度字幕需要目标视频的播放页链接。",
+                hint="在网盘中打开该视频，复制包含 /pfile/video?path= 的地址；不会自动转存分享。",
+            )
         video_path = query["path"][0]
         if len(query["path"]) != 1 or not video_path.startswith("/") or any(ord(c) < 32 for c in video_path):
             raise InputError("百度网盘视频路径无效。")
         identity = hashlib.sha256(video_path.encode()).hexdigest()[:24]
-        return SourceRef(platform="baidu_netdisk", kind="video", id=identity, url=cleaned,
-                         canonical_url="https://pan.baidu.com/pfile/video?" + urlencode({"path": video_path}))
+        return SourceRef(
+            platform="baidu_netdisk",
+            kind="video",
+            id=identity,
+            url=cleaned,
+            canonical_url="https://pan.baidu.com/pfile/video?" + urlencode({"path": video_path}),
+        )
     if host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}:
         parts = [part for part in path.split("/") if part]
         reserved = {"home", "explore", "search", "i", "settings", "messages", "notifications", "intent", "login"}

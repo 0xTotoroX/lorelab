@@ -97,13 +97,17 @@ LoreLab 接收 Soota 内容包并通过 Cubox、幕布各自的 CLI 组织知识
 
 支持 YouTube/Bilibili/芒果 TV 单视频元数据和字幕，通过外部 yt-dlp 执行。`inspect`、`ingest`、`youtube.video.detail` 和 `bilibili.video.detail` 按能力使用它；YouTube/Bilibili 另支持转写用的音频下载。统一任务的媒体页面提取和 YouTube 播放列表枚举另外复用 yt-dlp；这些入口不扩张字幕适配器的已接入平台。B 站当前使用默认分 P。`official` 表示网站的非自动字幕轨道，不保证作者上传前未使用 AI。
 
-芒果普通字幕的人工/AI 类型保留为 `unknown`。百度网盘通过独立 `baidu` Provider 复用 OpenCLI 或 Ego 登录态，只读已有字幕清单，不改安装包。两个新平台都不隐式生成字幕、下载音频或 ASR；链接、账号隔离缓存和错误边界见[芒果与百度字幕](platform-captions.md)。
+芒果普通字幕的人工/AI 类型保留为 `unknown`。百度网盘通过独立 `baidu` Provider 复用 OpenCLI 或 Ego 登录态，只读已有字幕清单，不改安装包。这些平台都不隐式生成字幕、下载音频或 ASR；链接、账号隔离缓存和错误边界见[平台已有字幕](platform-captions.md)。
 
 B 站 `ai-*` 轨道归为自动字幕；弹幕不作为字幕。登录提示会报错停止，不冒充“没有字幕”，也不触发付费兜底。
 
 字幕优先匹配请求语言，其次同语系；同一语言匹配级别优先非自动轨道。没有匹配语言时选择其他现有轨道，输出记录实际语言和轨道类型。不保存签名字幕 URL、请求头或 Cookie；根据所选轨道实际提供的格式，依次选择 JSON3、VTT、TTML、SRV3、SRV2、SRV1、SRT、XML、TXT 中的一份；转换不遍历其他格式。B 站通常提供 SRT。临时文件读取为原始正文后删除，正文交给统一转换层。缓存按程序路径、浏览器选择和请求语言的散列隔离，保留 300 秒；同一 profile 切换账号后需使用新的缓存目录。
 
 `SOOTA_YTDLP_BINARY` 指定程序，默认 PATH 中的 `yt-dlp`；`SOOTA_YTDLP_COOKIES_BROWSER` 使用 yt-dlp 的浏览器/profile 语法，默认 `chrome`，空字符串关闭 Cookie 读取。若提示 B 站字幕需要登录，先核对实际读取的 Chrome profile；`chrome` 自动选择的 profile 不一定是当前登录 B 站的 profile。个人选择仅从环境变量注入。Provider 适配随 Soota 更新；外部 yt-dlp 由其原安装工具维护，Downie 由应用自身更新。`updates apply` 不升级这两者。
+
+### 视频站字幕 Provider
+
+`--provider streaming` 通过原生静音的 OpenCLI 自有标签，读取腾讯、优酷与爱奇艺国内站已有独立字幕。`browser.py` / `browser_muted.js` 承载静音和有界传输，`streaming.py` / `streaming_browser.js` 校验视频/权限并取得原始轨道，正文仍由 `transcripts/formats/` 解析。空轨道保持未知；不生成字幕或取得转写音频。运行要求、格式与限制见[平台已有字幕](platform-captions.md#腾讯视频优酷与爱奇艺国内站)。
 
 ## Monid、treg 与优先级
 

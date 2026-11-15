@@ -61,7 +61,7 @@ def platforms() -> CommandResult:
             "platforms": rows,
             "task_names": TASK_NAMES,
         },
-        ["此表列出 TikHub API 产品；标准字幕另支持芒果 TV（yt-dlp）和百度网盘（baidu）。"
+        ["此表列出 TikHub API 产品；标准字幕另支持芒果 TV（yt-dlp）、百度网盘（baidu）以及腾讯/优酷/爱奇艺（streaming）。"
          "ASR 与可续跑视频目录支持 YouTube、Bilibili。微信按三项产品列出。"],
     )
 

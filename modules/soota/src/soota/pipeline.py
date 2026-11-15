@@ -43,6 +43,8 @@ from soota.providers.opencli_runtime import OpenCLIRuntime, RuntimeUnavailable
 from soota.providers.priority import ordered_names, quote_rows
 from soota.providers.quotes import online_prices
 from soota.providers.router import RequestBudget, inspect_item, remaining_budget, validate_policy
+from soota.providers.streaming import StreamingProvider
+from soota.providers.streaming import capabilities_for as streaming_capabilities
 from soota.providers.tikhub.capability import capabilities_for
 from soota.providers.tikhub.client import TikHubProvider
 from soota.providers.treg.provider import TregProvider
@@ -188,6 +190,7 @@ def inspect(
         "opencli": opencli_capabilities(source).model_dump(),
         "yt-dlp": ytdlp_capabilities(source).model_dump(),
         "baidu": baidu_capabilities(source).model_dump(),
+        "streaming": streaming_capabilities(source).model_dump(),
         "tikhub": capabilities_for(source).model_dump(),
     }
     data: dict[str, Any] = {"source": source.model_dump(), "capabilities": capabilities, "metadata": None}
@@ -231,7 +234,7 @@ def estimate(
     source = recognize(url)
     validate_policy(provider, None, None)
     if source.platform in CAPTION_ONLY_PLATFORMS and transcript == TranscriptMode.ASR:
-        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
+        raise InputError("该平台当前仅接入已有字幕，不支持该链接的音频转写。")
     ability = "inspect" if transcript in {TranscriptMode.NONE, TranscriptMode.ASR} else "captions"
     available = [
         n
@@ -240,6 +243,7 @@ def estimate(
             ("opencli", opencli_capabilities(source)),
             ("yt-dlp", ytdlp_capabilities(source)),
             ("baidu", baidu_capabilities(source)),
+            ("streaming", streaming_capabilities(source)),
         )
         if getattr(cap, ability)
     ]
@@ -287,12 +291,23 @@ def estimate(
     opencli = provider in {"auto", "opencli"} and opencli_capabilities(source).inspect
     local = provider in {"auto", "yt-dlp"} and ytdlp_capabilities(source).inspect
     baidu = provider in {"auto", "baidu"} and baidu_capabilities(source).inspect
+    streaming = provider in {"auto", "streaming"} and streaming_capabilities(source).inspect
     if (
         provider != "tikhub"
         and (transcript != TranscriptMode.ASR or audio_name != "tikhub")
-        and (mcp or opencli or local or baidu)
+        and (mcp or opencli or local or baidu or streaming)
     ):
-        free_name = "opencli-mcp" if mcp else "opencli" if opencli else "baidu" if baidu else "yt-dlp"
+        free_name = (
+            "opencli-mcp"
+            if mcp
+            else "opencli"
+            if opencli
+            else "baidu"
+            if baidu
+            else "streaming"
+            if streaming
+            else "yt-dlp"
+        )
         conditional_audio = (
             conditional_audio_estimate(source, settings, audio_name)
             if transcript in {TranscriptMode.AUTO, TranscriptMode.ASR}
@@ -327,7 +342,7 @@ def estimate(
                 ),
             },
         )
-    if provider in {"opencli-mcp", "opencli", "yt-dlp", "baidu"} and not (
+    if provider in {"opencli-mcp", "opencli", "yt-dlp", "baidu", "streaming"} and not (
         transcript == TranscriptMode.ASR and audio_name == "tikhub"
     ):
         raise SourceError(f"{provider} 尚未接入该来源或音频下载；可显式选择 TikHub。")
@@ -433,7 +448,7 @@ def ingest(
 ) -> CommandResult:
     parse_ranges(exclude_ranges or [])
     if transcript == TranscriptMode.ASR and recognize(url).platform in CAPTION_ONLY_PLATFORMS:
-        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
+        raise InputError("该平台当前仅接入已有字幕，不支持该链接的音频转写。")
     provider = selected_provider(settings, provider)
     audio_name = selected_audio_provider(settings, audio_provider)
     validate_policy(provider, fallback, max_cost)
@@ -665,9 +680,18 @@ def ingest_free(
             and ytdlp_capabilities(source).captions
         ):
             candidates.append(("yt-dlp", YtDlpProvider))
-        if (provider_enabled(settings, "baidu") and provider in {"auto", "baidu"}
-                and baidu_capabilities(source).captions):
+        if (
+            provider_enabled(settings, "baidu")
+            and provider in {"auto", "baidu"}
+            and baidu_capabilities(source).captions
+        ):
             candidates.append(("baidu", BaiduProvider))
+        if (
+            provider_enabled(settings, "streaming")
+            and provider in {"auto", "streaming"}
+            and streaming_capabilities(source).captions
+        ):
+            candidates.append(("streaming", StreamingProvider))
         if provider in {"auto", "monid", "treg"} and capabilities_for(source).captions:
             if (
                 provider_enabled(settings, "treg")

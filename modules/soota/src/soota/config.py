@@ -70,7 +70,7 @@ class WeirConfig(BaseModel):
 class PriorityRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["cost", "manual"] = "cost"
-    order: list[Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg"]] = Field(
+    order: list[Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "streaming", "tikhub", "monid", "treg"]] = Field(
         default_factory=list)
 
     @field_validator("order")
@@ -124,9 +124,12 @@ class AudioConfig(BaseModel):
 class RoutingConfig(BaseModel):
     price_ttl_seconds: int = Field(default=86400, gt=0)
     disabled_providers: set[
-        Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg", "weir", "downie", "http"]
+        Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "streaming", "tikhub", "monid", "treg",
+                "weir", "downie", "http"]
     ] = Field(default_factory=set)
-    default_provider: Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg"] = "auto"
+    default_provider: Literal[
+        "auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "streaming", "tikhub", "monid", "treg"
+    ] = "auto"
     priorities: dict[str, dict[str, PriorityRule]] = Field(default_factory=dict)
 
     @field_validator("default_provider", mode="before")

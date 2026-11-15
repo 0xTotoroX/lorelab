@@ -41,6 +41,7 @@ from soota.models import (
     TranscriptStatus,
 )
 from soota.providers.quotes import online_prices
+from soota.routing import BROWSER_CAPTION_PLATFORMS
 from soota.secrets import redact_any
 from soota.storage.atomic import atomic_write
 from soota.storage.jobs import JobStore, bind_job
@@ -243,8 +244,15 @@ def _run_item_locked(
         live = BaiduProvider(settings).inspect(source)
         previous = bundle.metadata.get("provenance", {}).get("file_identity")
         if previous is None or previous != live.provenance.get("file_identity"):
-            raise SourceError("百度网盘账号或文件与已有内容包不同，未复用旧字幕。",
-                              hint="确认账号后使用新的输出位置；不会覆盖另一账号的原文。")
+            raise SourceError(
+                "百度网盘账号或文件与已有内容包不同，未复用旧字幕。",
+                hint="确认账号后使用新的输出位置；不会覆盖另一账号的原文。",
+            )
+    if source.platform in BROWSER_CAPTION_PLATFORMS and bundle.transcript.status == TranscriptStatus.READY:
+        from soota.providers.streaming import StreamingProvider
+
+        # 复用旧包前重新检查当前浏览器的完整视频访问状态。
+        StreamingProvider(settings).inspect(source)
     issues = verify_artifacts(folder, bundle)
     if issues:
         row.warnings = list(dict.fromkeys([*row.warnings, *issues]))

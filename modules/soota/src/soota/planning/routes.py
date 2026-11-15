@@ -196,7 +196,7 @@ def _steps(settings: SootaSettings, spec: TaskSpec, seed: InputSpec) -> list[dic
     media_goals, text_goals = acquisition_goals(spec, seed)
     video = source.platform in VIDEO_PLATFORMS and source.kind in {"video", "shortlink"}
     if source.platform in CAPTION_ONLY_PLATFORMS and spec.transcript_mode == TranscriptMode.ASR:
-        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
+        raise InputError("该平台当前仅接入已有字幕，不支持该链接的音频转写。")
     if text_goals:
         if video:
             text_settings = settings.model_copy(deep=True)
