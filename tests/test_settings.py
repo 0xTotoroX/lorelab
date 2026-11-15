@@ -102,6 +102,17 @@ def test_check_is_real_validation_without_write(store):
     assert store.snapshot()['revision'] == data['revision']
 
 
+def test_baidu_browser_choice_saves_and_environment_can_override(store, monkeypatch):
+    store.save(store.snapshot()['revision'], {'soota.baidu.browser': 'ego'})
+    assert load_settings().baidu.browser == 'ego'
+    monkeypatch.setenv('SOOTA_BAIDU_BROWSER', 'opencli')
+    monkeypatch.setenv('SOOTA_BAIDU_EGO_SPACE_ID', '12')
+    current = load_settings()
+    assert current.baidu.browser == 'opencli' and current.baidu.ego_space_id == 12
+    field = next(f for f in store.snapshot()['fields'] if f['key'] == 'soota.baidu.browser')
+    assert field['locked'] and field['value'] == 'opencli'
+
+
 def test_environment_locked_values_and_workspace_switch_resets_cleanup(store, tmp_path, monkeypatch):
     monkeypatch.setenv('SOOTA_OUTPUT_DIR', str(tmp_path / 'external'))
     data = store.snapshot()

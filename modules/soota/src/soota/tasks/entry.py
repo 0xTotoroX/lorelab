@@ -23,7 +23,7 @@ from soota.features import read_params
 from soota.models import CommandResult, TranscriptMode
 from soota.providers.quotes import online_prices
 from soota.routing import recognize
-from soota.tasks.inputs import parse_inputs, parse_outputs
+from soota.tasks.inputs import parse_inputs, parse_outputs, source_for
 from soota.tasks.models import InputSpec, TaskSpec
 from soota.tasks.runner import execute
 
@@ -43,7 +43,8 @@ def execution_context(
     actual = (
         "local-input"
         if local_only
-        else actual or ("unbound-" + (scope or uuid4().hex) if provider in {"auto", "opencli", "opencli-mcp"} else None)
+        else actual or ("unbound-" + (scope or uuid4().hex)
+                        if provider in {"auto", "opencli", "opencli-mcp", "baidu"} else None)
     )
     identity = [
         provider,
@@ -52,6 +53,8 @@ def execution_context(
         settings.local.binary,
         settings.asr.model_dump(),
     ]
+    if provider == "baidu" or inputs and any(source_for(item).platform == "baidu_netdisk" for item in inputs):
+        identity.extend([settings.baidu.browser, settings.baidu.ego_space_id])
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 

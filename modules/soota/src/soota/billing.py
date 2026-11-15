@@ -124,6 +124,8 @@ def selected_provider(settings: SootaSettings, explicit: str | None) -> str:
         chosen = "yt-dlp"
     if chosen in settings.routing.disabled_providers:
         raise InputError(f"{chosen} 已在来源策略中停用。")
+    if chosen == "baidu" and settings.baidu.browser == "opencli" and not provider_enabled(settings, "opencli"):
+        raise InputError("百度字幕依赖的 OpenCLI 浏览器连接已停用。")
     if chosen == "opencli-mcp" and not settings.opencli_mcp.enabled:
         raise InputError("MCP 接入已停用；请使用 auto、opencli、yt-dlp 或 tikhub。")
     if chosen == "monid" and not settings.monid.enabled:
@@ -142,6 +144,8 @@ def provider_enabled(settings: SootaSettings, name: str) -> bool:
         and (name != "monid" or settings.monid.enabled)
         and (name != "treg" or settings.treg.enabled)
         and (name != "weir" or settings.weir.enabled)
+        and (name != "baidu" or settings.baidu.browser != "opencli"
+             or "opencli" not in settings.routing.disabled_providers)
     )
 
 

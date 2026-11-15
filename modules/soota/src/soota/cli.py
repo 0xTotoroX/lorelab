@@ -113,7 +113,7 @@ def doctor(
 def inspect(
     url: Annotated[str, typer.Argument(help="YouTube 或 Bilibili URL")],
     provider: Annotated[
-        str | None, typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/tikhub/monid/treg")
+        str | None, typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/baidu/tikhub/monid/treg")
     ] = None,
     fallback: Annotated[str | None, typer.Option("--fallback", help="显式允许 tikhub 兜底；仅已验证能力")] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
@@ -161,7 +161,7 @@ def estimate(
 def catalog(
     url: Annotated[str, typer.Argument(help="X/YouTube/Bilibili 主页、微信合集 URL 或公众号 gh_xxx")],
     provider: Annotated[
-        str | None, typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/tikhub/monid/treg/http")
+        str | None, typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/baidu/tikhub/monid/treg/http")
     ] = None,
     fallback: Annotated[str | None, typer.Option("--fallback", help="显式允许 tikhub 兜底；仅已验证能力")] = None,
     max_items: Annotated[int, typer.Option("--max-items", help="本任务累计收录的条数上限")] = 100,
@@ -221,7 +221,8 @@ def ingest(
     vault: Annotated[Path | None, typer.Option("--vault", hidden=True, help="显式 Obsidian Vault 目录")] = None,
     subdir: Annotated[str, typer.Option("--subdir", hidden=True, help="Vault 内目录，不猜测分类")] = "Soota",
     provider: Annotated[
-        str | None, typer.Option("--provider", help="auto/opencli/yt-dlp/tikhub/monid/treg/weir/http/local/downie")
+        str | None,
+        typer.Option("--provider", help="auto/opencli/yt-dlp/baidu/tikhub/monid/treg/weir/http/local/downie")
     ] = None,
     fallback: Annotated[str | None, typer.Option("--fallback", help="显式允许 tikhub 兜底；仅已验证能力")] = None,
     transcript: Annotated[TranscriptMode, typer.Option("--transcript")] = TranscriptMode.AUTO,

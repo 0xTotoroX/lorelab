@@ -1,6 +1,6 @@
 """
 [INPUT]: User config or read-only candidate documents, provider overrides and environment values.
-[OUTPUT]: Validated settings, explicit preference overlays and opt-in storage roots; previews never write files.
+[OUTPUT]: Validated preferences, browser selection and opt-in storage roots; previews never write files.
 [POS]: Shared configuration models and loading; credentials remain external.
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -70,7 +70,8 @@ class WeirConfig(BaseModel):
 class PriorityRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["cost", "manual"] = "cost"
-    order: list[Literal["opencli-mcp", "opencli", "yt-dlp", "tikhub", "monid", "treg"]] = Field(default_factory=list)
+    order: list[Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg"]] = Field(
+        default_factory=list)
 
     @field_validator("order")
     @classmethod
@@ -86,6 +87,12 @@ class OpenCLIConfig(BaseModel):
     timeout_seconds: float = Field(default=90, gt=0)
     max_output_bytes: int = Field(default=8_388_608, ge=1024)
     metadata_cache_seconds: int = Field(default=300, ge=0)
+
+
+class BaiduConfig(BaseModel):
+    browser: Literal["opencli", "ego"] = "opencli"
+    # Agent callers can reuse their current space; never close a caller-owned space.
+    ego_space_id: int | None = Field(default=None, gt=0, exclude=True)
 
 
 class OpenCLIMCPConfig(BaseModel):
@@ -117,9 +124,9 @@ class AudioConfig(BaseModel):
 class RoutingConfig(BaseModel):
     price_ttl_seconds: int = Field(default=86400, gt=0)
     disabled_providers: set[
-        Literal["opencli-mcp", "opencli", "yt-dlp", "tikhub", "monid", "treg", "weir", "downie", "http"]
+        Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg", "weir", "downie", "http"]
     ] = Field(default_factory=set)
-    default_provider: Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "tikhub", "monid", "treg"] = "auto"
+    default_provider: Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg"] = "auto"
     priorities: dict[str, dict[str, PriorityRule]] = Field(default_factory=dict)
 
     @field_validator("default_provider", mode="before")
@@ -153,6 +160,7 @@ class SootaSettings(BaseModel):
     treg: TregConfig = Field(default_factory=TregConfig)
     weir: WeirConfig = Field(default_factory=WeirConfig)
     opencli: OpenCLIConfig = Field(default_factory=OpenCLIConfig)
+    baidu: BaiduConfig = Field(default_factory=BaiduConfig)
     opencli_mcp: OpenCLIMCPConfig = Field(default_factory=OpenCLIMCPConfig)
     local: LocalProviderConfig = Field(default_factory=LocalProviderConfig)
     audio: AudioConfig = Field(default_factory=AudioConfig)
@@ -224,6 +232,7 @@ def _preferences(
             "content_selection": set(ContentSelectionConfig.model_fields),
             "audio": set(AudioConfig.model_fields),
             "opencli": set(OpenCLIConfig.model_fields),
+            "baidu": set(BaiduConfig.model_fields) - {"ego_space_id"},
             "opencli_mcp": set(OpenCLIMCPConfig.model_fields) - {"runtime_binary"},
             "local": set(LocalProviderConfig.model_fields) - {"binary", "cookies_browser"},
             "tikhub": set(TikHubConfig.model_fields) - {"runtime_python"},
@@ -327,6 +336,12 @@ def load_settings(
             {**(data.get("weir") or {}), **provider_data.get("weir", {}), **preferences.get("weir", {})}
         )
         audio_config = AudioConfig.model_validate(data.get("audio") or {})
+        baidu_config = BaiduConfig.model_validate({
+            **(data.get("baidu") or {}),
+            **({"browser": os.environ["SOOTA_BAIDU_BROWSER"]} if "SOOTA_BAIDU_BROWSER" in os.environ else {}),
+            **({"ego_space_id": os.environ["SOOTA_BAIDU_EGO_SPACE_ID"]}
+               if "SOOTA_BAIDU_EGO_SPACE_ID" in os.environ else {}),
+        })
         mcp_config = OpenCLIMCPConfig.model_validate(
             {
                 **(data.get("opencli_mcp") or {}),
@@ -377,6 +392,7 @@ def load_settings(
         treg=treg_config,
         weir=weir_config,
         audio=audio_config,
+        baidu=baidu_config,
         content_selection=selection_config,
         tikhub=TikHubConfig(
             base_url=str((data.get("tikhub") or {}).get("base_url", "https://api.tikhub.io")),
