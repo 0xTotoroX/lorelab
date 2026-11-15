@@ -95,7 +95,9 @@ LoreLab 接收 Soota 内容包并通过 Cubox、幕布各自的 CLI 组织知识
 
 使用 `--provider yt-dlp` 显式选择。旧 `--provider soota`、旧默认来源配置和未过期的 YouTube 缓存仍可读取；新输出统一标记 `yt-dlp`。Soota 程序名和 `SOOTA_YTDLP_*` 环境变量不变。
 
-支持 YouTube/Bilibili 单视频元数据和字幕，通过外部 yt-dlp 执行。`inspect`、`ingest`、`youtube.video.detail` 和 `bilibili.video.detail` 按能力使用它；同时支持转写用的音频下载。统一任务的媒体页面提取和 YouTube 播放列表枚举另外复用 yt-dlp；这些入口不扩张该字幕适配器的双平台契约。B 站当前使用默认分 P。`official` 表示网站的非自动字幕轨道，不保证作者上传前未使用 AI。
+支持 YouTube/Bilibili/芒果 TV 单视频元数据和字幕，通过外部 yt-dlp 执行。`inspect`、`ingest`、`youtube.video.detail` 和 `bilibili.video.detail` 按能力使用它；YouTube/Bilibili 另支持转写用的音频下载。统一任务的媒体页面提取和 YouTube 播放列表枚举另外复用 yt-dlp；这些入口不扩张字幕适配器的已接入平台。B 站当前使用默认分 P。`official` 表示网站的非自动字幕轨道，不保证作者上传前未使用 AI。
+
+芒果普通字幕的人工/AI 类型保留为 `unknown`。百度网盘通过独立 `baidu` Provider 复用 OpenCLI 或 Ego 登录态，只读已有字幕清单，不改安装包。两个新平台都不隐式生成字幕、下载音频或 ASR；链接、账号隔离缓存和错误边界见[芒果与百度字幕](platform-captions.md)。
 
 B 站 `ai-*` 轨道归为自动字幕；弹幕不作为字幕。登录提示会报错停止，不冒充“没有字幕”，也不触发付费兜底。
 
@@ -266,7 +268,8 @@ uv run soota runtime rollback --json
 | `providers/mcp_client.py` | 本地 stdio MCP 会话、响应大小与超时控制 |
 | `providers/opencli_mcp.py` | opencli-mcp 只读命令白名单、结果规范化和缓存 |
 | `providers/soota.py` | 旧 Python Provider 导入的兼容入口 |
-| `providers/ytdlp.py` | 双平台元数据、字幕探测、原始字幕格式选择和音频获取 |
+| `providers/ytdlp.py` | YouTube/Bilibili/芒果字幕探测和格式选择；前两者另支持音频 |
+| `providers/baidu.py` / `baidu_browser.js` | 百度网盘只读字幕、OpenCLI/Ego 传输与账号/文件隔离缓存 |
 | `providers/audio.py` | 音频来源选择与条件费用预估 |
 | `providers/downie.py` | Downie 任务提交、恢复、完成标记与音轨提取 |
 | `providers/downie_complete.sh` | Downie 下载完成后的受限目录回调 |

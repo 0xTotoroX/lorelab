@@ -18,6 +18,7 @@ from soota.errors import InputError, SootaError
 from soota.models import SourceRef, TranscriptMode
 from soota.providers.priority import NAMES, quote_rows, rank_quotes, rule_for
 from soota.providers.quotes import quote_scope
+from soota.routing import CAPTION_ONLY_PLATFORMS, VIDEO_PLATFORMS
 from soota.tasks.dependencies import acquisition_goals, task_stages
 from soota.tasks.inputs import source_for
 from soota.tasks.models import InputSpec, TaskSpec
@@ -193,7 +194,9 @@ def _steps(settings: SootaSettings, spec: TaskSpec, seed: InputSpec) -> list[dic
         return [_local(settings, source, "direct-media", [name] if name in {"http", "yt-dlp"} else [])]
     rows: list[dict[str, Any]] = []
     media_goals, text_goals = acquisition_goals(spec, seed)
-    video = source.platform in {"youtube", "bilibili"} and source.kind in {"video", "shortlink"}
+    video = source.platform in VIDEO_PLATFORMS and source.kind in {"video", "shortlink"}
+    if source.platform in CAPTION_ONLY_PLATFORMS and spec.transcript_mode == TranscriptMode.ASR:
+        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
     if text_goals:
         if video:
             text_settings = settings.model_copy(deep=True)
@@ -207,7 +210,8 @@ def _steps(settings: SootaSettings, spec: TaskSpec, seed: InputSpec) -> list[dic
                         text_settings, spec, source, capability, provider="tikhub", condition="provider_unavailable"
                     )
                 )
-            if spec.transcript_mode in {TranscriptMode.ASR, TranscriptMode.AUTO} and not spec.wants & {
+            if source.platform not in CAPTION_ONLY_PLATFORMS and spec.transcript_mode in {
+                TranscriptMode.ASR, TranscriptMode.AUTO} and not spec.wants & {
                 "audio",
                 "video",
             }:

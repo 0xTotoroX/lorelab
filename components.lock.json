@@ -26,7 +26,7 @@
         "name": "soota",
         "path": "modules/soota/skills/soota"
       },
-      "tree_sha256": "c85f822fb54e9ecd1f0dc7991e2b59de16ba5590fb6f67c82d82881faaa31100"
+      "tree_sha256": "c54ab17add747e821f184cb365f83853dafb4faeb5a5a8c8ab99d84cc112c9b2"
     },
     "mubu": {
       "path": "modules/mubu-cli",

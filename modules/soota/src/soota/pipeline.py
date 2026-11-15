@@ -1,3 +1,9 @@
+"""[INPUT]: 来源身份、字幕策略、已登记 Provider 与预算。
+[OUTPUT]: 元数据、估价及可追溯字幕内容包；芒果/百度仅取得已有字幕。
+[POS]: 共享单视频编排，复用获取/转换与原文保护，不隐式触发新增平台的 ASR。
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -25,6 +31,8 @@ from soota.models import (
 )
 from soota.providers.audio import audio_provider as make_audio_provider
 from soota.providers.audio import conditional_audio_estimate, selected_audio_provider
+from soota.providers.baidu import BaiduProvider
+from soota.providers.baidu import capabilities_for as baidu_capabilities
 from soota.providers.mcp_client import StdioMCPClient
 from soota.providers.monid.provider import MonidProvider
 from soota.providers.opencli import OpenCLIProvider
@@ -42,7 +50,7 @@ from soota.providers.ytdlp import YtDlpProvider
 from soota.providers.ytdlp import capabilities_for as ytdlp_capabilities
 from soota.render.bundle import write_bundle
 from soota.render.markdown import render_transcript
-from soota.routing import recognize
+from soota.routing import CAPTION_ONLY_PLATFORMS, recognize
 from soota.secrets import api_key_present, load_tikhub_api_key
 from soota.storage.atomic import atomic_write
 from soota.storage.cache import CacheStore
@@ -119,6 +127,8 @@ def doctor(settings: SootaSettings) -> CommandResult:
                 "bilibili.video",
                 "bilibili.captions",
                 "bilibili.audio",
+                "mgtv.video",
+                "mgtv.captions",
             ],
         },
         "tikhub_sdk_required": TIKHUB_SDK_VERSION,
@@ -177,6 +187,7 @@ def inspect(
         **({"opencli-mcp": mcp_capabilities(source).model_dump()} if settings.opencli_mcp.enabled else {}),
         "opencli": opencli_capabilities(source).model_dump(),
         "yt-dlp": ytdlp_capabilities(source).model_dump(),
+        "baidu": baidu_capabilities(source).model_dump(),
         "tikhub": capabilities_for(source).model_dump(),
     }
     data: dict[str, Any] = {"source": source.model_dump(), "capabilities": capabilities, "metadata": None}
@@ -219,6 +230,8 @@ def estimate(
         raise InputError("--mode 只支持 ingest 或 catalog。")
     source = recognize(url)
     validate_policy(provider, None, None)
+    if source.platform in CAPTION_ONLY_PLATFORMS and transcript == TranscriptMode.ASR:
+        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
     ability = "inspect" if transcript in {TranscriptMode.NONE, TranscriptMode.ASR} else "captions"
     available = [
         n
@@ -226,6 +239,7 @@ def estimate(
             ("opencli-mcp", mcp_capabilities(source)),
             ("opencli", opencli_capabilities(source)),
             ("yt-dlp", ytdlp_capabilities(source)),
+            ("baidu", baidu_capabilities(source)),
         )
         if getattr(cap, ability)
     ]
@@ -272,15 +286,17 @@ def estimate(
     )
     opencli = provider in {"auto", "opencli"} and opencli_capabilities(source).inspect
     local = provider in {"auto", "yt-dlp"} and ytdlp_capabilities(source).inspect
+    baidu = provider in {"auto", "baidu"} and baidu_capabilities(source).inspect
     if (
         provider != "tikhub"
         and (transcript != TranscriptMode.ASR or audio_name != "tikhub")
-        and (mcp or opencli or local)
+        and (mcp or opencli or local or baidu)
     ):
-        free_name = "opencli-mcp" if mcp else "opencli" if opencli else "yt-dlp"
+        free_name = "opencli-mcp" if mcp else "opencli" if opencli else "baidu" if baidu else "yt-dlp"
         conditional_audio = (
             conditional_audio_estimate(source, settings, audio_name)
             if transcript in {TranscriptMode.AUTO, TranscriptMode.ASR}
+            and source.platform not in CAPTION_ONLY_PLATFORMS
             and audio_name in {"tikhub", "monid", "treg", "auto"}
             else None
         )
@@ -311,7 +327,7 @@ def estimate(
                 ),
             },
         )
-    if provider in {"opencli-mcp", "opencli", "yt-dlp"} and not (
+    if provider in {"opencli-mcp", "opencli", "yt-dlp", "baidu"} and not (
         transcript == TranscriptMode.ASR and audio_name == "tikhub"
     ):
         raise SourceError(f"{provider} 尚未接入该来源或音频下载；可显式选择 TikHub。")
@@ -416,6 +432,8 @@ def ingest(
     audio_asset: AudioAsset | None = None,
 ) -> CommandResult:
     parse_ranges(exclude_ranges or [])
+    if transcript == TranscriptMode.ASR and recognize(url).platform in CAPTION_ONLY_PLATFORMS:
+        raise InputError("芒果和百度网盘当前仅接入已有字幕，不支持该链接的音频转写。")
     provider = selected_provider(settings, provider)
     audio_name = selected_audio_provider(settings, audio_provider)
     validate_policy(provider, fallback, max_cost)
@@ -647,6 +665,9 @@ def ingest_free(
             and ytdlp_capabilities(source).captions
         ):
             candidates.append(("yt-dlp", YtDlpProvider))
+        if (provider_enabled(settings, "baidu") and provider in {"auto", "baidu"}
+                and baidu_capabilities(source).captions):
+            candidates.append(("baidu", BaiduProvider))
         if provider in {"auto", "monid", "treg"} and capabilities_for(source).captions:
             if (
                 provider_enabled(settings, "treg")
@@ -743,7 +764,9 @@ def ingest_free(
                     attempted.append("yt-dlp")
         if not candidates:
             missing_reason = "所选来源尚未接入该视频字幕或费用超过预算。"
-    if transcript == TranscriptMode.ASR or confirmed_absent and transcript == TranscriptMode.AUTO:
+    if transcript == TranscriptMode.ASR or (
+        confirmed_absent and transcript == TranscriptMode.AUTO and source.platform not in CAPTION_ONLY_PLATFORMS
+    ):
         assert item is not None
         downloader = make_audio_provider(
             settings,

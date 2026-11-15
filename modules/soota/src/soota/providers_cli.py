@@ -154,7 +154,7 @@ def keys(
 
 
 def source_for(platform: str, capability: str) -> SourceRef:
-    if platform not in PLATFORM_NAMES and platform != "*":
+    if platform not in {*PLATFORM_NAMES, "mgtv", "baidu_netdisk", "*"}:
         raise InputError("未知平台；用 soota platforms 查看平台标识。")
     kind = ("channel" if platform == "youtube" else "user") if capability == "catalog" else "video"
     return SourceRef(

@@ -1,19 +1,22 @@
-"""[INPUT]: 公开来源 URL 或公众号 username。
-[OUTPUT]: 规范 SourceRef。
+"""[INPUT]: 公开来源 URL、百度个人视频播放页或公众号 username。
+[OUTPUT]: 规范 SourceRef；百度按目标文件路径区分，不转存分享。
 [POS]: 来源身份路由，微信细节委派 wechat.py。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
-from urllib.parse import parse_qs, urlparse, urlunparse
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from soota.errors import InputError, SourceError
 from soota.models import SourceRef
 
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _BV = re.compile(r"BV[0-9A-Za-z]{10}")
+VIDEO_PLATFORMS = {"youtube", "bilibili", "mgtv", "baidu_netdisk"}
+CAPTION_ONLY_PLATFORMS = {"mgtv", "baidu_netdisk"}
 _AV = re.compile(r"(?:av|AV)?(\d{1,12})$")
 _B23_HOSTS = {"b23.tv", "b23.live", "bili2233.cn"}
 _YT_HOSTS = {
@@ -75,6 +78,23 @@ def recognize(url: str) -> SourceRef:
         return _youtube(cleaned, parsed, host, path)
     if host in _BL_HOSTS or host.endswith(".bilibili.com"):
         return _bilibili(cleaned, parsed, host, path)
+    if host in {"mgtv.com", "www.mgtv.com", "w.mgtv.com"}:
+        match = re.fullmatch(r"/[bvh]/(?:[^/]+/)*(\d+)\.html", path)
+        if not match:
+            raise SourceError("请提供芒果 TV 的单视频播放链接。")
+        return SourceRef(platform="mgtv", kind="video", id=match[1], url=cleaned,
+                         canonical_url=f"https://www.mgtv.com{path.replace('/h/', '/b/', 1)}")
+    if host in {"pan.baidu.com", "yun.baidu.com"}:
+        query = parse_qs(parsed.query)
+        if path.rstrip("/") != "/pfile/video" or not query.get("path"):
+            raise SourceError("百度字幕需要目标视频的播放页链接。",
+                              hint="在网盘中打开该视频，复制包含 /pfile/video?path= 的地址；不会自动转存分享。")
+        video_path = query["path"][0]
+        if len(query["path"]) != 1 or not video_path.startswith("/") or any(ord(c) < 32 for c in video_path):
+            raise InputError("百度网盘视频路径无效。")
+        identity = hashlib.sha256(video_path.encode()).hexdigest()[:24]
+        return SourceRef(platform="baidu_netdisk", kind="video", id=identity, url=cleaned,
+                         canonical_url="https://pan.baidu.com/pfile/video?" + urlencode({"path": video_path}))
     if host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}:
         parts = [part for part in path.split("/") if part]
         reserved = {"home", "explore", "search", "i", "settings", "messages", "notifications", "intent", "login"}

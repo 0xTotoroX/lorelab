@@ -32,7 +32,14 @@ from soota.artifacts.models import Bundle, BundleV3
 from soota.config import SootaSettings
 from soota.errors import AuthBudgetError, InputError, SootaError, SourceError, StorageError
 from soota.media import MediaAsset, MediaService
-from soota.models import CommandResult, MediaItem, ProcessingManifest, TranscriptMode, TranscriptSource
+from soota.models import (
+    CommandResult,
+    MediaItem,
+    ProcessingManifest,
+    TranscriptMode,
+    TranscriptSource,
+    TranscriptStatus,
+)
 from soota.providers.quotes import online_prices
 from soota.secrets import redact_any
 from soota.storage.atomic import atomic_write
@@ -221,13 +228,23 @@ def _run_item_locked(
     row.bundle, row.errors = str(folder), []
     work = task_folder(settings, job.id) / row.item_id
     work.mkdir(parents=True, exist_ok=True)
-    item = safe_item(MediaItem(source=source_for(seed)))
+    source = source_for(seed)
+    item = safe_item(MediaItem(source=source))
     raw_root = _folder(spec, seed, raw=True) if spec.control_dir is not None and seed.kind != "bundle" else None
     bundle = (
         load_bundle(folder) if (folder / "manifest.json").is_file() else write_bundle(folder, item, raw_root=raw_root)
     )
     if raw_root is not None and (not isinstance(bundle, BundleV3) or bundle.raw_root != raw_root.resolve()):
         raise InputError("已有包的存储根与冻结请求不一致，未移动或改写原件。")
+    if source.platform == "baidu_netdisk" and bundle.transcript.status == TranscriptStatus.READY:
+        from soota.providers.baidu import BaiduProvider
+
+        # 同一个浏览器内也可能切换网盘账号；复用内容前重新核实文件。
+        live = BaiduProvider(settings).inspect(source)
+        previous = bundle.metadata.get("provenance", {}).get("file_identity")
+        if previous is None or previous != live.provenance.get("file_identity"):
+            raise SourceError("百度网盘账号或文件与已有内容包不同，未复用旧字幕。",
+                              hint="确认账号后使用新的输出位置；不会覆盖另一账号的原文。")
     issues = verify_artifacts(folder, bundle)
     if issues:
         row.warnings = list(dict.fromkeys([*row.warnings, *issues]))

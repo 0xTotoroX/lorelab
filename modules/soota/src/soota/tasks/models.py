@@ -66,7 +66,8 @@ class TaskRouting(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     allowed_providers: list[
-        Literal["opencli-mcp", "opencli", "yt-dlp", "tikhub", "monid", "treg", "weir", "downie", "http", "local"]
+        Literal["opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg",
+                "weir", "downie", "http", "local"]
     ]
     priorities: dict[str, dict[str, PriorityRule]] = Field(default_factory=dict)
     treg_youtube_captions: Literal["crawl4ai", "scrapecreators"] = "crawl4ai"
@@ -149,6 +150,7 @@ class TaskSpec(BaseModel):
             "opencli",
             "opencli-mcp",
             "yt-dlp",
+            "baidu",
             "tikhub",
             "monid",
             "treg",

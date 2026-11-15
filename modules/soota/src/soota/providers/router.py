@@ -17,6 +17,8 @@ from soota.billing import PaymentGate, provider_enabled, selected_provider
 from soota.config import SootaSettings
 from soota.errors import AuthBudgetError, InputError, SourceError
 from soota.models import MediaItem, RequestRecord, SourceRef
+from soota.providers.baidu import BaiduProvider
+from soota.providers.baidu import capabilities_for as baidu_capabilities
 from soota.providers.monid.provider import MonidProvider
 from soota.providers.opencli import OpenCLIProvider
 from soota.providers.opencli import capabilities_for as opencli_capabilities
@@ -31,7 +33,7 @@ from soota.providers.ytdlp import YtDlpProvider
 from soota.providers.ytdlp import capabilities_for as ytdlp_capabilities
 from soota.storage.cache import CacheStore
 
-ProviderName = Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "tikhub", "monid", "treg", "http"]
+ProviderName = Literal["auto", "opencli-mcp", "opencli", "yt-dlp", "baidu", "tikhub", "monid", "treg", "http"]
 
 
 def validate_policy(provider: str, fallback: str | None, max_cost: float | None) -> None:
@@ -40,6 +42,7 @@ def validate_policy(provider: str, fallback: str | None, max_cost: float | None)
         "opencli-mcp",
         "opencli",
         "yt-dlp",
+        "baidu",
         "tikhub",
         "monid",
         "treg",
@@ -49,7 +52,7 @@ def validate_policy(provider: str, fallback: str | None, max_cost: float | None)
         "tikhub",
     }:
         raise InputError(
-            "--provider 支持 auto/opencli-mcp/opencli/yt-dlp/tikhub/monid/treg/http；--fallback 只支持 tikhub。"
+            "--provider 支持 auto/opencli-mcp/opencli/yt-dlp/baidu/tikhub/monid/treg/http；--fallback 只支持 tikhub。"
         )
     if fallback and provider == "tikhub":
         raise InputError("TikHub 已是指定来源，无需再指定同名 fallback。")
@@ -177,6 +180,7 @@ def inspect_item(
         "opencli-mcp": (mcp_capabilities(source).inspect, OpenCLIMCPProvider),
         "opencli": (opencli_capabilities(source).inspect, OpenCLIProvider),
         "yt-dlp": (ytdlp_capabilities(source).inspect, YtDlpProvider),
+        "baidu": (baidu_capabilities(source).inspect, BaiduProvider),
     }
     names = [n for n, (cap, _) in candidates.items() if cap]
     if tikhub_capabilities(source).inspect:

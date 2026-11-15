@@ -6,7 +6,7 @@
 
 Soota 是本地优先的内容采集与解析 CLI。`ingest --want` 将视频、音频、字幕、文章正文、图片和数据接入同一套任务与内容包；输入清单和集合复用单项流程，任务保留预算、已完成产物和恢复点。默认保存原文 context。需要保存分析、笔记或阅读文章时，由 Agent 写作并提交给 LoreLab content，Soota 不生成这些语义产物。
 
-YouTube/Bilibili 字幕按平台和能力的费用规则选择来源，支持手动优先级；Monid 和 treg 为可选付费 Provider，免费来源默认优先。确认无字幕时按字幕模式选择本地转写。其他正文和媒体使用已绑定的原生工具或共享媒体处理器。MCP 当前默认停用。动态发现某个命令，不代表它已经接入所有标准产物或通过当前网站验收。
+YouTube/Bilibili 字幕按平台和能力的费用规则选择来源，支持手动优先级；Monid 和 treg 为可选付费 Provider，免费来源默认优先。确认无字幕时按字幕模式选择本地转写。芒果 TV 通过 yt-dlp、百度网盘通过只读 `baidu` Provider 获取已有字幕，不隐式生成或转写，见[平台字幕说明](docs/platform-captions.md)。其他正文和媒体使用已绑定的原生工具或共享媒体处理器。MCP 当前默认停用。动态发现某个命令，不代表它已经接入所有标准产物或通过当前网站验收。
 
 常用组合、输入格式和恢复方法见 [统一内容任务](docs/tasks.md)，语义分析、笔记、文章、大纲、整包导出及知识学习交付由 LoreLab 负责，见[工作流迁移说明](docs/knowledge.md)，高层职责见 [处理流程](docs/providers.md#处理流程与职责)。既有 `inspect`、`catalog`、`features`、`api` 和运行时管理入口继续保留，详见 [功能与费用策略](docs/features.md)、[终端教程](docs/terminal-tutorial.md) 和 [TikHub 接口说明](docs/tikhub-api.md)。
 

@@ -41,13 +41,14 @@ CAPTION_FORMAT_PREFERENCE = ("json3", "vtt", "ttml", "srv3", "srv2", "srv1", "sr
 
 
 def capabilities_for(source: SourceRef) -> CapabilitySet:
-    supported = source.platform in {"youtube", "bilibili"} and source.kind == "video"
+    supported = source.platform in {"youtube", "bilibili", "mgtv"} and source.kind == "video"
     catalog_supported = source.platform in {"youtube", "bilibili"} and source.kind in {"channel", "user", "album"}
-    return CapabilitySet(inspect=supported, captions=supported, audio=supported, catalog=catalog_supported)
+    return CapabilitySet(inspect=supported, captions=supported, audio=supported and source.platform != "mgtv",
+                         catalog=catalog_supported)
 
 
 class YtDlpProvider:
-    """yt-dlp metadata and captions for YouTube and Bilibili."""
+    """yt-dlp 元数据与字幕；芒果仅获取字幕，不隐式下载媒体。"""
 
     name = "yt-dlp"
 
@@ -128,7 +129,7 @@ class YtDlpProvider:
 
     def inspect(self, source: SourceRef, *, include_captions: bool = True) -> MediaItem:
         if not capabilities_for(source).inspect:
-            raise SourceError("yt-dlp Provider 当前接入 YouTube/Bilibili 单视频元数据和字幕。")
+            raise SourceError("yt-dlp Provider 当前接入 YouTube/Bilibili/芒果 TV 单视频元数据和字幕。")
         cached = self._cached(source, "inspect")
         if cached:
             item = MediaItem.model_validate(cached)
@@ -136,12 +137,12 @@ class YtDlpProvider:
                 raise ContractError("yt-dlp 缓存来源不匹配。")
             item.provenance["provider"] = self.name
             old_tracks = item.provenance.get("caption_tracks", {})
-            if any(old_tracks.get(kind) for kind in ("official", "auto")):
+            if any(old_tracks.get(kind) for kind in ("official", "auto", "unknown")):
                 item.provenance.setdefault("caption_availability", "present")
             legacy_filtered = (
                 include_captions
                 and item.provenance.get("caption_availability") == "present"
-                and not any(old_tracks.get(k) for k in ("official", "auto"))
+                and not any(old_tracks.get(k) for k in ("official", "auto", "unknown"))
                 and "caption_formats" not in item.provenance
             )
             if not legacy_filtered and (
@@ -169,8 +170,8 @@ class YtDlpProvider:
             if actual_id != source.id:
                 raise ValueError("source mismatch")
             # Store only selected metadata and track names, never signed URLs or headers.
-            tracks: dict[str, list[str]] = {"official": [], "auto": []}
-            available: dict[str, dict[str, list[str]]] = {"official": {}, "auto": {}}
+            tracks: dict[str, list[str]] = {"official": [], "auto": [], "unknown": []}
+            available: dict[str, dict[str, list[str]]] = {"official": {}, "auto": {}, "unknown": {}}
             actual_tracks = 0
             complete = include_captions and isinstance(info.get("subtitles"), dict)
             for kind, key in (("official", "subtitles"), ("auto", "automatic_captions")):
@@ -184,6 +185,9 @@ class YtDlpProvider:
                     if not supported:
                         continue
                     actual_kind = "auto" if source.platform == "bilibili" and lang.startswith("ai-") else kind
+                    if source.platform == "mgtv" and kind == "official":
+                        # 芒果公开轨道未标明人工/AI；不能把字幕字段名当作生成方式。
+                        actual_kind = "unknown"
                     tracks[actual_kind].append(lang)
                     available[actual_kind][lang] = supported
             item = MediaItem(
@@ -215,7 +219,7 @@ class YtDlpProvider:
 
     def get_captions(self, item: MediaItem) -> CaptionAcquisition:
         if not capabilities_for(item.source).captions:
-            raise SourceError("yt-dlp Provider 当前接入 YouTube/Bilibili 字幕。")
+            raise SourceError("yt-dlp Provider 当前接入 YouTube/Bilibili/芒果 TV 字幕。")
         cached = self._cached(item.source, "captions")
         if (
             cached
@@ -237,7 +241,7 @@ class YtDlpProvider:
         extension = next((fmt for fmt in CAPTION_FORMAT_PREFERENCE if fmt in formats), None) if formats else None
         extension = extension or ("srt" if bili else "json3")
         # Bilibili AI tracks are exposed by yt-dlp as ordinary subtitles.
-        ordinary = bili or kind == TranscriptSource.OFFICIAL
+        ordinary = bili or kind in {TranscriptSource.OFFICIAL, TranscriptSource.UNKNOWN}
         with tempfile.TemporaryDirectory(prefix="soota-captions-") as directory:
             self._run(
                 item.source,
@@ -264,7 +268,7 @@ class YtDlpProvider:
                 raise ContractError("yt-dlp 字幕不是有效 UTF-8 文本。") from exc
             result = CaptionAcquisition(
                 status=TranscriptStatus.READY,
-                language=language,
+                language=language.replace("_", "-"),
                 source=kind,
                 payload=CaptionPayload(format=extension, body=text),
             )
@@ -409,14 +413,16 @@ class YtDlpProvider:
 
 
 def select_track(tracks: dict[str, Any], preferred: str) -> tuple[str, TranscriptSource] | None:
-    candidates = [(lang, TranscriptSource(kind)) for kind in ("official", "auto") for lang in tracks.get(kind, [])]
+    candidates = [(lang, TranscriptSource(kind)) for kind in ("official", "auto", "unknown")
+                  for lang in tracks.get(kind, [])]
     if not candidates:
         return None
 
     def rank(track: tuple[str, TranscriptSource]) -> tuple[int, bool, str]:
         lang, kind = track
-        lang = lang.removeprefix("ai-")
-        match = 0 if lang == preferred else 1 if lang.split("-")[0] == preferred.split("-")[0] else 2
+        lang = lang.removeprefix("ai-").replace("_", "-").lower()
+        wanted = preferred.replace("_", "-").lower()
+        match = 0 if lang == wanted else 1 if lang.split("-")[0] == wanted.split("-")[0] else 2
         return match, kind != TranscriptSource.OFFICIAL, lang
 
     return min(candidates, key=rank)
