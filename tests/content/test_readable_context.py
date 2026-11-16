@@ -97,6 +97,10 @@ def test_lorelab_extracts_then_waits_for_full_review_and_preserves_source(settin
     assert not target.exists()
     extracted = json.loads(Path(result.data["extraction"]).read_text())
     assert [s["text"] for s in extracted["segments"]] == ["第一句话", "第二句话"]
+    request = json.loads(Path(result.data["context_request"]).read_text())
+    assert request["transcript_policy"] == "transcript-format-only-v1"
+    assert "不删减、去重" in request["instructions"]
+    assert Path(request["formatting_source"]).read_text() == "第一句话\n第二句话\n"
     source = Path(result.data["source_file"])
     before = source.read_bytes()
     draft = submission(result, tmp_path)
@@ -117,8 +121,8 @@ def test_lorelab_extracts_then_waits_for_full_review_and_preserves_source(settin
 def test_readable_context_rejects_machine_framing(settings, captions, tmp_path, bad):
     result = prepare(settings, captions)
     request = json.loads(Path(result.data["context_request"]).read_text())
-    draft = submission(result, tmp_path, f"# 文稿\n\n{request['source_url']}\n\n{bad}\n")
-    with pytest.raises(InputError, match="定位编号或字幕时间轴"):
+    draft = submission(result, tmp_path, f"# {request['title']}\n\n{bad}\n")
+    with pytest.raises(InputError, match="字幕保真核验失败"):
         write_context(Path(result.data["context_request"]), draft)
     assert not Path(result.data["context"]).exists()
 
@@ -191,10 +195,11 @@ def test_unreviewed_context_cannot_be_published(settings, captions, tmp_path):
         write_context(Path(result.data["context_request"]), draft)
 
 
-def test_original_code_example_is_preserved_even_if_it_contains_a_segment_literal(settings, captions, tmp_path):
-    result = prepare(settings, captions)
-    request = json.loads(Path(result.data["context_request"]).read_text())
+def test_original_code_example_is_preserved_even_if_it_contains_a_segment_literal(settings, article, tmp_path):
     code = '```python\nprint("[seg-000001]")\n```'
+    article.write_text("# 原文\n\n正文。\n\n" + code + "\n")
+    result = prepare_context(settings, str(article), provider="local", output=settings.output_dir / "readable")
+    request = json.loads(Path(result.data["context_request"]).read_text())
     draft = submission(result, tmp_path, f"# {request['title']}\n\n正文。\n\n{code}\n")
     assert write_context(Path(result.data["context_request"]), draft).ok
     assert code in Path(result.data["context"]).read_text()
@@ -250,7 +255,9 @@ def test_source_title_controls_filename_and_properties_preserve_user_fields(sett
     result = prepare(settings, captions)
     request = json.loads(Path(result.data["context_request"]).read_text())
     draft = submission(
-        result, tmp_path, f"---\ntags: [视频]\naliases: [别名]\ncustom: keep\n---\n\n# {request['title']}\n\n正文。\n"
+        result,
+        tmp_path,
+        f"---\ntags: [视频]\naliases: [别名]\ncustom: keep\n---\n\n# {request['title']}\n\n第一句话。第二句话。\n",
     )
     assert write_context(Path(result.data["context_request"]), draft).ok
     target = Path(result.data["context"])
@@ -267,3 +274,46 @@ def test_old_context_request_keeps_its_frozen_filename_and_link_contract(setting
     text = f"# 旧文稿\n\n来源：{request['source_url']}\n\n正文。\n"
     assert write_context(request_path, submission(result, tmp_path, text)).ok
     assert Path(request["output"]).read_text() == text
+
+
+def test_explicit_revision_replaces_only_the_unchanged_reviewed_note(settings, captions, tmp_path):
+    result = prepare(settings, captions)
+    request_path = Path(result.data["context_request"])
+    first = write_context(request_path, submission(result, tmp_path))
+    request = json.loads(request_path.read_text())
+    draft = submission(result, tmp_path, f"# {request['title']}\n\n第一句话，第二句话。\n")
+    assert write_context(request_path, draft, replace_reviewed=True).ok
+    receipt = json.loads(Path(first.data["receipt"]).read_text())
+    assert receipt["transcript_fidelity"]["source_segments"] == 2
+    Path(first.data["context"]).write_text("Manual edit")
+    with pytest.raises(InputError, match="已变化"):
+        write_context(request_path, submission(result, tmp_path), replace_reviewed=True)
+
+
+def test_prompt_upgrade_does_not_rewrite_the_delivered_note(settings, captions, tmp_path):
+    result = prepare(settings, captions)
+    write_context(Path(result.data["context_request"]), submission(result, tmp_path))
+    target = Path(result.data["context"])
+    before = target.read_bytes()
+    request_path = Path(result.data["context_request"])
+    request = json.loads(request_path.read_text())
+    request.pop("transcript_policy")
+    request.pop("formatting_source")
+    request["instructions"] = "旧整理提示"
+    request_path.write_text(json.dumps(request))
+    refreshed = prepare_context(settings, result.data["source_bundle"], output=target.parent)
+    assert refreshed.code == "waiting_context" and target.read_bytes() == before
+    assert json.loads(request_path.read_text())["transcript_policy"] == "transcript-format-only-v1"
+
+
+def test_transcript_writer_enforces_fidelity_even_if_request_instructions_are_removed(settings, captions, tmp_path):
+    result = prepare(settings, captions)
+    request_path = Path(result.data["context_request"])
+    request = json.loads(request_path.read_text())
+    request.pop("transcript_policy")
+    request["instructions"] = "随意改写"
+    request_path.write_text(json.dumps(request))
+    draft = submission(result, tmp_path, f"# {request['title']}\n\n第一句话。\n")
+    with pytest.raises(InputError, match="未完整保留"):
+        write_context(request_path, draft)
+    assert not Path(result.data["context"]).exists()

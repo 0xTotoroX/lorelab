@@ -29,19 +29,20 @@ LoreLab 在一个仓库中维护 Soota、Cubox CLI、幕布 CLI 和四套独立 
 
 ```mermaid
 flowchart TD
-    media["网页 / 视频 / 音频 / 本地文件"] --> ingest["Soota：采集与解析"]
+    media["网页 / 视频 / 音频 / 本地文件"] --> ingest["Soota：获取一种可用来源文件"]
     cubox["Cubox CLI：读取收藏正文"] --> ingest
-    ingest --> context["context.md：源文本与证据位置"]
-    context -->|明确请求语义产物| content["Agent 写作 → LoreLab content 校验、渲染"]
-    context -->|明确目的地| export["LoreLab content：整包导出"]
-    content -->|明确目的地| export
-    context -->|明确要求知识归档| article["Agent 写作 → LoreLab knowledge 发布与核对"]
+    ingest --> source["内部目录：来源文件与证据"]
+    source -->|要求来源文稿| context["LoreLab + Agent：保真整理与核验 → 资料/原标题.md"]
+    source -->|明确请求语义产物| content["Agent 写作 → LoreLab content 校验、渲染"]
+    content -->|明确目的地| export["LoreLab content：整包导出"]
+    context -->|明确要求知识归档| article["Agent 主题综合 → LoreLab knowledge 发布与核对"]
+    source -->|明确要求知识归档| article
     article --> vault["Obsidian / Markdown"]
     vault -->|明确要求学习| study["LoreLab + Agent：学习大纲"]
     study --> mubu["幕布 CLI：写入与核对"]
 ```
 
-- **采集**：Soota 默认只取得一种可提取的来源文件，不凑齐 SRT/JSON/MD。LoreLab 提取并组织 Agent 审阅后，把单来源可读文稿交付到资料目录，文件名及正文标题沿用来源原标题；来源信息写入笔记属性，正文无时间轴、定位编号及额外来源说明。
+- **采集**：Soota 默认只取得一种可提取的来源文件，不凑齐 SRT/JSON/MD。LoreLab 提取并组织 Agent 审阅后，把单来源可读文稿交付到资料目录，文件名及正文标题沿用来源原标题；视频文稿仅繁体转简体、补标点、断句和合段，全部原话按序保留，不删减、纠错或加入解释判断。来源信息写入笔记属性，正文无字幕结构时间轴、定位编号及额外来源说明。
 - **分析与笔记**：需要保存单来源分析、笔记、文章或大纲时使用 `lorelab content`，Agent 读取 context 写作，CLI 校验并保存。普通聊天总结直接回答，不要求入库。
 - **整理**：明确要求写文章时，由 Agent 阅读来源、目标目录规则和相关既有笔记，将一个或多个来源组织成连贯的文章。分析、总结请求可以直接使用 context，不必先写文章。
 - **学习**：从用户选定的已有文章整理学习树，按概念、关系和问题组织，不固定分支数量，也不把一句话拆成多个碎片。
