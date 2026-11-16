@@ -1,5 +1,5 @@
 """[INPUT]: Soota 来源文件包和 Agent 实读后提交的来源文稿。
-[OUTPUT]: 内部提取/证据、可恢复审阅请求和资料目录的 context.md。
+[OUTPUT]: 内部提取/证据、可恢复审阅请求、按原标题命名的资料文稿及来源笔记属性。
 [POS]: 单来源文件到可读文稿的边界；不综合其他来源、不修改历史原件。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+import yaml
 from markdown_it import MarkdownIt
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 from soota.artifacts.bundle import artifact_path, file_sha256, load_bundle, verify_artifacts
@@ -26,6 +27,36 @@ class ContextSubmission(BaseModel):
     source_fingerprint: str
     reviewed_complete: StrictBool
     context_markdown: str
+
+
+def _filename(title: str) -> str:
+    # 保留原题，仅对跨平台文件系统禁止的字符作最小替换。
+    replacements = str.maketrans('/\\:*?"<>|', "／＼：＊？＂＜＞｜")
+    name = re.sub(r"[\x00-\x1f]", " ", title).translate(replacements).strip().rstrip(". ")
+    if not name or name in {".", ".."}:
+        raise InputError("来源标题不能用作文件名。")
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", name.split(".", 1)[0], re.IGNORECASE):
+        name = "_" + name
+    if len(name.encode("utf-8")) > 252:
+        raise InputError("来源标题超过文件名长度上限，需要明确可用的文件名。")
+    return name + ".md"
+
+
+def _with_properties(text: str, title: str, bundle) -> str:
+    properties = {}
+    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.DOTALL)
+    if match:
+        try:
+            properties = yaml.safe_load(match[1]) or {}
+        except yaml.YAMLError as exc:
+            raise InputError("文稿的笔记属性不是有效 YAML。") from exc
+        if not isinstance(properties, dict):
+            raise InputError("文稿的笔记属性必须是键值对象。")
+        text = text[match.end() :].lstrip("\r\n")
+    properties.update(title=title, url=bundle.source.canonical_url, platform=bundle.source.platform)
+    if bundle.metadata.get("creator"):
+        properties["author"] = bundle.metadata["creator"]
+    return "---\n" + yaml.safe_dump(properties, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + text
 
 
 def _source(folder: Path):
@@ -171,7 +202,7 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
     if not (extraction.get("text", "").strip() or extraction.get("segments")):
         raise SourceError("来源提取结果为空；未创建可交付文稿。")
     request = {
-        "schema_version": 1,
+        "schema_version": 2,
         "source_bundle": str(folder.resolve()),
         "source_fingerprint": fingerprint,
         "source_file": str(path),
@@ -179,13 +210,16 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
         "source_url": bundle.source.canonical_url,
         "source_sha256": file_sha256(path),
         "extraction": str(state / "extraction.json"),
-        "output": str(output / "context.md"),
+        "title": extraction["title"],
+        "output": str(output / _filename(extraction["title"])),
         "submission_schema": ContextSubmission.model_json_schema(),
         "instructions": (
             "实读完整来源并核对可用范围。已有文章保留原文结构；视频/音频文稿补标点、断句、合段，"
             "保留完整含义、例子、条件、代码与链接，不摘要、不补造事实、不混合其他来源。"
             "正文使用自然段，不展示 seg/para 定位编号、HTML 证据锚点或时间轴。"
-            "保留标题与来源链接；不确定或缺失内容明确说明。完成审阅后才提交 reviewed_complete=true。"
+            "文件名与来源标题一致，正文标题沿用来源标题。来源地址、作者和平台由 CLI 写入笔记属性，"
+            "供 Obsidian Bases 展示；不在正文末尾另加来源或处理过程说明。"
+            "不确定或缺失内容在相应内容附近明确说明。完成审阅后才提交 reviewed_complete=true。"
         ),
     }
     state.mkdir(parents=True, exist_ok=True)
@@ -234,7 +268,7 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             raise InputError("文稿请求或提交无效。") from exc
         if (
             not isinstance(request, dict)
-            or request.get("schema_version") != 1
+            or request.get("schema_version") not in {1, 2}
             or any(
                 not isinstance(request.get(key), str) or not request[key]
                 for key in ("source_bundle", "source_fingerprint", "output")
@@ -261,10 +295,20 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             reading_text,
         ):
             raise InputError("资料文稿不能包含定位编号或字幕时间轴。")
-        if bundle.source.canonical_url not in text:
+        if request["schema_version"] == 1 and bundle.source.canonical_url not in text:
             raise InputError("文稿缺少可追溯的来源链接。")
         target = Path(request["output"])
-        if not target.is_absolute() or target.resolve() != target or target.name != "context.md":
+        expected = "context.md"
+        if request["schema_version"] == 2:
+            title = request.get("title")
+            if not isinstance(title, str) or not title.strip():
+                raise InputError("文稿请求缺少来源标题。")
+            expected = _filename(title)
+            heading = re.search(r"(?m)^# (.+)$", reading_text)
+            if heading is None or heading[1] != title:
+                raise InputError("文稿正文标题必须与来源标题一致。")
+            text = _with_properties(text, title, bundle)
+        if not target.is_absolute() or target.resolve() != target or target.name != expected:
             raise InputError("文稿输出路径无效。")
         folder = Path(request["source_bundle"]).resolve()
         if target.is_relative_to(folder) or folder.is_relative_to(target.parent):

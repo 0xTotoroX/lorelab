@@ -19,7 +19,7 @@ LoreLab/
     └── 项目记录/               # 核验报告；本机维护手册也可收在内部目录
 ```
 
-新 source 文件和获取记录进入 `.lorelab/state/content/source-files/`，LoreLab 的提取证据与审阅回执进入 `.lorelab/state/contexts/`，可读 `context.md` 保存到资料中的来源目录。Soota 取得一种可提取格式即可，不凑齐 SRT/JSON/MD。历史资料中的字幕、媒体和旧包原位保留；目录职责更新不触发存量迁移。
+新 source 文件和获取记录进入 `.lorelab/state/content/source-files/`，LoreLab 的提取证据与审阅回执进入 `.lorelab/state/contexts/`，可读 context 以来源原标题命名为 Markdown，保存在资料中的来源目录；来源 URL、作者、平台在笔记属性中，可由 Obsidian Bases 展示，正文不追加来源及处理说明。Soota 取得一种可提取格式即可，不凑齐 SRT/JSON/MD。历史资料中的字幕、媒体和旧包原位保留；目录职责更新不触发存量迁移。
 
 `workspace show` 是所有调用方共同使用的目录解析结果。v2 的身份文件是 `.lorelab/workspace.json`，个人要求位于 `配置/个人要求/`，名单位于 `配置/关注名单.json`。新任务位于 `.lorelab/state/`；知识全局选择器只保存当前工作区，局部 `配置/交付设置.json` 只保存明确设置的值，其他服务默认沿用现有配置。局部配置不能更改工作区选择或继承旧目录的删除授权。`配置/采集偏好.toml` 明确原件、内容包控制文件与新采集任务位置，激活时只切换全局 Soota 的偏好文件指针；其余全局设置、凭据与账本保留。独立 Soota 和配置台因此读取同一选择。
 
