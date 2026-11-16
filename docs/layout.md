@@ -36,7 +36,7 @@ lorelab/
 
 ## 用户工作区
 
-工作区由 `lorelab workspace init` 创建，具体目录和配置见[工作区说明](workspace.md)。v2 用 `知识/` 保存 Markdown、`资料/` 保存原件、`配置/` 保存个人要求与实际设置，`.lorelab/` 保存可恢复状态、证据和检查记录。个人流程仍由 Agent 阅读；设置台只改设置与查看运行记录，阅读器由用户选择。v1 的 profile/materials/state/reports 原路径继续可用，调用方统一通过 `workspace.layout()` 解析，不拼接版本特有目录。
+工作区由 `lorelab workspace init` 创建，具体目录和配置见[工作区说明](workspace.md)。v2 用 `知识/` 保存 Markdown、`资料/` 保存原版文章或整理成文的单来源文稿及必要附件、`配置/` 保存个人要求与实际设置，`.lorelab/` 保存新采集源文件、提取证据、可恢复状态和检查记录。Soota 默认只采集一种可用来源格式；LoreLab 提取并组织 Agent 审阅后交付资料 context，知识层再做主题综合。旧包与历史内容保持原位。个人流程仍由 Agent 阅读；设置台只改设置与查看运行记录，阅读器由用户选择。v1 的 profile/materials/state/reports 原路径继续可用，调用方统一通过 `workspace.layout()` 解析，不拼接版本特有目录。
 
 工作区默认是普通文件夹，不初始化 Git 或 Obsidian，不创建远端或上传内容；新目录默认排除个人规则、材料、任务和报告。用户自行选择备份方式。凭据仍使用各组件的用户配置，旧任务与冻结来源按原位置恢复。
 

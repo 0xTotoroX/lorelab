@@ -1,5 +1,25 @@
 # 单来源内容处理与导出
 
+## 来源文件到资料文稿
+
+新流程分为 Soota 文件采集、LoreLab 单来源成文和 knowledge 主题综合三个阶段。Soota 默认 `--want source`，只保留实际获得的一种来源文件，不要求同时生成 SRT、JSON、MD。JSON3、SRT、VTT、HTML、Markdown 等按实际格式交接；来源文件和获取记录在 `.lorelab`，获取成功不代表全文完整。独立 Soota 不需要 LoreLab 即可采集文件。
+
+```sh
+soota ingest "https://example.org/source" --want source --max-cost 0 --json
+lorelab content prepare-context /path/to/source-bundle/manifest.json --output /path/to/materials/source --json
+lorelab content write-context /path/to/context-request.json --submission /path/to/context-submission.json --json
+```
+
+`prepare-context` 也可直接接受链接或本地文件：先调用 Soota 获取来源，再由 LoreLab 发起格式提取，返回 `waiting_context`（退出码 2）、内部 extraction 和审阅请求。Agent 必须实读完整提取结果及必要原件：已有文章保持原文结构；视频/音频整理成句成段的完整来源文稿，不压缩成摘要、不删观点和例子、不混入其他来源，不补造事实。来源不完整或只有音乐、无语音时按实际范围说明，不编写缺失内容。当前该入口支持已接入的文本、HTML 和字幕格式；二进制文档及无字幕音视频明确要求专用提取器，不自动调用语音识别或下载模型。
+
+提交包含 `source_fingerprint`、`reviewed_complete: true`、`context_markdown`。`write-context` 核对来源未变、标题和来源链接齐备、正文无 seg/para 编号和字幕时间轴，将 `context.md` 保存到资料目录，内部保存证据与 `context-receipt.json`。全文完整性由 Agent 审阅，程序的机械检查不能证明语义覆盖。不同的已有文稿不会覆盖，相同字节可复用。
+
+资料文稿是单个来源的文章；知识文章再按主题综合、提炼、去重和合并。知识任务的 `--bundles-file` 可列入 `context-receipt.json`，同时冻结来源文件、文稿和回执。既有正文不随本次边界调整而重写。
+
+## 兼容内容任务
+
+下述 v1/v2/v3 原文包、技术 context、语义 ingest/resume 和导出契约保留供显式旧入口与冻结任务恢复；其中逐句 context 不表示新版可读资料文稿。新采集和来源文稿使用上面的入口，不能把兼容路径当作新的默认成文流程。
+
 `lorelab content` 接收链接、本地文件或已有内容包，复用 Soota 获取原文，再校验、保存 Agent 提交的分析、笔记、文章或大纲。内容理解与写作由 Agent 完成，CLI 不调用语言模型。普通聊天总结可以直接使用已有正文，不要求创建任务或写入知识库。
 
 ## 可选的原件与控制包分离
@@ -39,7 +59,7 @@ Soota 全局 `[soota].preferences_file` 可指向可选用户 TOML；`SOOTA_PREF
 | 将选定 Cubox 收藏或内容包组织成知识文章并核对交付 | `lorelab knowledge`，见[知识流程](knowledge.md) |
 | 从明确选定的已有文章制作幕布学习树 | `lorelab study`，见[独立学习任务](knowledge.md#独立学习任务-study) |
 
-Soota 新采集任务只接受 `video/audio/transcript/context/markdown/images/data`。`markdown` 保存源正文，不意味着语义改写。`note/article/analysis/outline` 由 LoreLab content 处理；它也可组合采集目标，例如 `context,note`。知识归档、幕布交付和来源清理都不是单来源分析的隐含步骤。
+兼容采集任务支持 `video/audio/transcript/context/markdown/images/data`；新 source 和可读文稿使用本文开头的新流程。`markdown` 保存源正文，不意味着语义改写。`note/article/analysis/outline` 由 LoreLab content 处理；它也可组合采集目标，例如 `context,note`。知识归档、幕布交付和来源清理都不是单来源分析的隐含步骤。
 
 ## 获取来源并接续写作
 

@@ -6,7 +6,7 @@ LoreLab 的显式知识任务将选定的 Cubox 收藏或现有内容包整理�
 
 内容理解、全文审阅和语义写作由外部 Agent 完成；程序校验来源身份、指纹、证据链接、目的地及写入结果。用户以后明确要求学习或复习时，使用独立 `study` 任务从选定的现有文章制作幕布大纲。文章完成不会自动触发大纲或定时同步，不建立幕布返回 Obsidian 的索引。
 
-普通 `soota ingest` 仍默认停在未加工的 `context.md`；下载、聊天总结或分析不隐含知识归档。单来源语义产物与整包导出使用 [LoreLab content](content.md)；只有明确请求知识文章交付或从选定文章制作学习大纲时，才进入本文流程。CLI 不调用语言模型，Agent 负责实读、写作和语义审核。
+普通 `soota ingest` 默认停在实际来源文件；资料 context 由 LoreLab 提取并经 Agent 整理、审阅，知识层再做主题综合。旧逐句技术 context 仅供兼容；下载、聊天总结或分析不隐含知识归档。单来源语义产物与整包导出使用 [LoreLab content](content.md)；只有明确请求知识文章交付或从选定文章制作学习大纲时，才进入本文流程。CLI 不调用语言模型，Agent 负责实读、写作和语义审核。
 
 ## 默认文章流程
 
@@ -133,7 +133,7 @@ lorelab knowledge prepare --bundles-file /path/to/source-bundles.json \
   --vault /path/to/KnowledgeVault --subdir 知识
 ```
 
-`--bundles-file` 与 `--ids-file` 互斥；`--source-bundles` 专用于 Cubox ID 的补抓映射，不能把这两种参数互换。内容包必须有已登记并校验的 `context.md`，并至少有已验证的 `body.md` 或 ready 状态的 `transcript.md`。后续分析输入使用完整的已校验 `context.md`；同包同时含正文与字幕时，两者都保留在分析输入中，不只选取 body。仅数据、媒体、空包或缺少正文证据的包不能冒充可读来源。
+`--bundles-file` 也可列入 `content write-context` 返回的 `context-receipt.json`，冻结已审阅文稿、来源文件与回执；其与 `--ids-file` 互斥；`--source-bundles` 专用于 Cubox ID 的补抓映射，不能把这两种参数互换。内容包必须有已登记并校验的 `context.md`，并至少有已验证的 `body.md` 或 ready 状态的 `transcript.md`。后续分析输入使用完整的已校验 `context.md`；同包同时含正文与字幕时，两者都保留在分析输入中，不只选取 body。仅数据、媒体、空包或缺少正文证据的包不能冒充可读来源。
 
 原包只读。任务保存来源快照、原包 manifest 与所有登记产物的 hash；外部包后来改变会拒绝继续，不以新内容偷偷替换已冻结的来源。只有正文时沿用 `content.scope`；含字幕时完整范围为 `unknown`，但正文明确为 `excerpt` 时继续保留 `excerpt`。审阅覆盖不会自动填成 complete，Agent 仍须审阅原包、context 和实际媒体范围：文件完整、下载成功或 hash 匹配都不证明原始帖子或视频内容完整。
 

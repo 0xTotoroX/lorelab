@@ -70,9 +70,10 @@ def _folder(spec: TaskSpec, seed: InputSpec, *, raw: bool = False) -> Path:
     source = source_for(seed)
     platform = re.sub(r"[^A-Za-z0-9._-]", "_", source.platform)
     ident = re.sub(r"[^A-Za-z0-9_-]", "_", source.id)
+    prefix = "source-files/" if "source" in spec.wants and not raw else ""
     if spec.control_dir is None:
-        return spec.output / platform / ident
-    return safe_path(spec.output if raw else spec.control_dir, f"{platform}/{ident}")
+        return safe_path(spec.output, f"{prefix}{platform}/{ident}")
+    return safe_path(spec.output if raw else spec.control_dir, f"{prefix}{platform}/{ident}")
 
 
 def _error(exc: SootaError | OSError) -> dict[str, Any]:
@@ -143,7 +144,10 @@ def _cache_matches(artifact: Any, spec: TaskSpec, row: TaskItem) -> bool:
             or artifact.attributes.get("text_signature") == spec.text_signature
         )
     attrs = artifact.attributes
-    if artifact.kind in {"body", "transcript", "context"} and attrs.get("text_signature") != spec.text_signature:
+    if (
+        artifact.kind in {"source", "body", "transcript", "context"}
+        and attrs.get("text_signature") != spec.text_signature
+    ):
         return False
     return attrs.get("input_fingerprint") == row.input_fingerprint and (
         not spec.execution_context or attrs.get("acquisition_context") == spec.execution_context
@@ -173,6 +177,14 @@ def _source_current(folder: Path, bundle: Bundle, spec: TaskSpec, row: TaskItem)
 
 
 def _satisfied(folder: Path, bundle: Bundle, goal: str, spec: TaskSpec, row: TaskItem) -> bool:
+    if goal == "source" and row.identity.startswith("local:bundle:"):
+        return any(_valid(folder, bundle, kind) for kind in ("source", "body", "transcript"))
+    if goal == "source":
+        active = bundle.metadata.get("source_file")
+        return any(
+            (active is None or a.path == active) and _cache_matches(a, spec, row)
+            for a in _valid(folder, bundle, "source")
+        )
     if goal in {"context", "markdown"}:
         return _source_current(folder, bundle, spec, row)
     if goal == "transcript":
@@ -303,6 +315,45 @@ def _run_item_locked(
                         )
                     )
     media_goals, text_goals = acquisition_goals(spec, seed, operation.files if operation else None)
+    if "source" in spec.wants and not _satisfied(folder, bundle, "source", spec, row):
+
+        def fetch_source() -> None:
+            from soota.tasks.sources import collect_source
+
+            nonlocal bundle
+            if seed.kind == "operation" and operation is None:
+                raise SourceError("原生操作尚未成功，未登记来源文件。")
+            acquired = collect_source(settings, spec, seed, operation=operation)
+            if len(acquired.content) > spec.max_bytes:
+                raise SourceError("来源文件超过大小上限。")
+            item = safe_item(acquired.item)
+            if seed.kind != "bundle" and bundle.source.cache_identity != item.source.cache_identity:
+                raise InputError("来源文件与请求身份不一致。")
+            bundle.metadata_from_item(item)
+            bundle.metadata["provenance"] = item.provenance
+            bundle.metadata["source_file"] = acquired.filename
+            bundle.processing.provider = str(item.provenance.get("provider", spec.provider))
+            write_artifact(
+                folder,
+                bundle,
+                path=acquired.filename,
+                kind="source",
+                format=acquired.format,
+                content=acquired.content,
+                provider=bundle.processing.provider,
+                force=spec.force,
+                attributes={
+                    **acquired.attributes,
+                    "source_format": acquired.format,
+                    "acquisition_context": spec.execution_context,
+                    "input_fingerprint": row.input_fingerprint,
+                    "text_signature": spec.text_signature,
+                },
+            )
+            row.steps["source"].provider = bundle.processing.provider
+
+        _step(settings, job, row, "source", fetch_source)
+        bundle = load_bundle(folder)
     previous_media = {goal for goal in media_goals if _satisfied(folder, bundle, goal, spec, row)}
     if media_goals - previous_media:
 
@@ -340,7 +391,7 @@ def _run_item_locked(
 
         _step(settings, job, row, "media", fetch_media)
     bundle = load_bundle(folder)
-    if text_goals and (
+    if text_goals - {"source"} and (
         not _source_current(folder, bundle, spec, row)
         or "transcript" in spec.wants
         and not _has_transcript(bundle, spec)
@@ -496,8 +547,9 @@ def _run_item_locked(
 
         _step(settings, job, row, "images", save_images)
     bundle = load_bundle(folder)
-    bundle.metadata["task"] = {"task_id": job.id, "item_id": row.item_id}
-    save_bundle(folder, bundle)
+    if not (seed.kind == "bundle" and spec.wants == {"source"}):
+        bundle.metadata["task"] = {"task_id": job.id, "item_id": row.item_id}
+        save_bundle(folder, bundle)
     bundle = load_bundle(folder)
     missing = [goal for goal in spec.required if not _satisfied(folder, bundle, goal, spec, row)]
     if row.steps.get("media", StepState()).status in {"failed", "blocked"}:
@@ -507,6 +559,11 @@ def _run_item_locked(
             "missing_outputs": sorted(missing),
             "artifacts": [a.model_dump(mode="json") for a in bundle.artifacts],
             "context": str(folder / "context.md") if (folder / "context.md").is_file() else None,
+            "source_files": [
+                str(artifact_path(folder, bundle, a.path))
+                for a in bundle.artifacts
+                if a.kind == "source" and a.path == bundle.metadata.get("source_file", a.path)
+            ],
             "manifest": str(folder / "manifest.json"),
             "output": str(folder),
             **({"raw": str(bundle.raw_root)} if isinstance(bundle, BundleV3) else {}),

@@ -149,8 +149,8 @@ def _templates(version: int, config_layout: str = "grouped") -> dict[str, str]:
     templates = {
         ".lorelab/AGENTS.md": """# LoreLab 内部文件
 
-知识文章在实际配置的知识目录，原件在资料，生效设置与个人要求在配置。
-本目录保存运行状态、证据、操作手册和项目记录，不能把冻结任务当临时文件移动。
+知识文章在实际配置的知识目录，单来源可读文稿与原版文章在资料，生效设置与个人要求在配置。
+本目录保存新采集源文件、提取证据、运行状态、操作手册和项目记录，不能把冻结任务当临时文件移动。
 Agent 先运行 workspace show 定位目录，再实读配置中的个人要求与流程；不执行 Markdown。
 """,
         "配置/知识/交付设置.json": "{}\n",

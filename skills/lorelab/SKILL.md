@@ -5,13 +5,13 @@ description: 处理单来源分析、笔记、文章与内容包导出，按目�
 
 # LoreLab
 
-LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出，knowledge/study 负责知识文章、学习和交付流程，从本仓库安装自行维护的 Soota、Cubox CLI、幕布 CLI 及完整 Skill。Soota 获取源文本、媒体和 context；Agent 实读来源、理解、写作并审阅分类与合并；LoreLab 校验提交、渲染产物、冻结知识审阅、核对交付和恢复状态。CLI 不自行调用语言模型。
+LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出，knowledge/study 负责知识文章、学习和交付流程，从本仓库安装自行维护的 Soota、Cubox CLI、幕布 CLI 及完整 Skill。Soota 只获取可提取的来源文件与媒体；LoreLab 负责正文提取和资料 context 的审阅交付；Agent 实读来源、理解、写作并审阅分类与合并；LoreLab 校验提交、渲染产物、冻结知识审阅、核对交付和恢复状态。CLI 不自行调用语言模型。
 
 运行 `lorelab doctor` 核对绑定入口，用 `lorelab skills list` 定位实际 Skill source。入口存在不代表账号、来源完整性或云端交付已通过验收，也不代表 Agent 已重新加载 Skill。
 
 个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位实际配置、个人要求、资料、内部状态与目的地，先读返回的 profile 及目标目录适用规则。新目录分为知识、资料、配置及 `.lorelab`；外部知识目的地继续用真实路径，不创建重复阅读入口。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
 
-微信公众号正文和目录由 Soota 获取；tracking 可登记 gh_username/公开合集、导入 Soota catalog 或本机 wx biz-articles JSON，并核对 pos_num/idx。`pending/record` 区分有效文件、明确 remote_deleted 证据和失败待补；完整合集、本机覆盖与全号历史分别报告，不把验证页或目录缺失算成删除。具体命令和对账条件见[公众号核对](../../docs/tracking.md#微信公众号导入与完整核对)。
+微信公众号来源网页和目录由 Soota 获取，正文提取与资料成文由 LoreLab 负责；tracking 可登记 gh_username/公开合集、导入 Soota catalog 或本机 wx biz-articles JSON，并核对 pos_num/idx。`pending/record` 区分有效文件、明确 remote_deleted 证据和失败待补；完整合集、本机覆盖与全号历史分别报告，不把验证页或目录缺失算成删除。具体命令和对账条件见[公众号核对](../../docs/tracking.md#微信公众号导入与完整核对)。
 
 用户自己的流程保存在 `workspace show` 返回的 workflows（v2 为 `配置/个人要求/workflows/`，旧 v1 为 `profile/workflows/`），按本次任务实读后组合功能。阶段、对象、产物与写作要求属于个人流程；需要的新通用能力补进 CLI/代码，只有用户明确选入的完整公共流程才随产品分发。先实读 `workspace show` 返回的 `agent_rules`；旧版工作区仍按解析出的原路径使用。工作区是普通读写目录，不要求 Git 或独立 Obsidian。CLI 不解析执行 Markdown。
 
@@ -44,7 +44,7 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 ## 内容与交付
 
-普通采集默认停在 context；总结或分析可直接使用 context，不先增加文章步骤。普通聊天总结直接回答，不要求采集、创建任务或入库。需要保存单来源语义产物时使用 `lorelab content`；Soota 新任务只处理 `video/audio/transcript/context/markdown/images/data`。明确要求知识整理时才选定目的地、阅读目标目录的 `AGENTS.md` 与相关既有笔记。个人分类、prompt 和路径由目标目录或用户配置提供，不放进共享 Skill。
+普通采集默认停在来源文件。需要保存来源文稿时，使用 `content prepare-context` 取得内部提取结果和审阅请求，Agent 实读全文后提交 `content write-context`，将自然成段的 `context.md` 写到资料；已有文章保留原结构，视频补标点、断句、合段，保全完整含义、条件和例子。定位编号、时间轴、证据映射留在内部文件，不能出现在阅读正文。总结或分析可直接读取来源，不强加保存文章步骤。普通聊天总结直接回答，不要求采集、创建任务或入库。需要保存单来源语义产物时使用 `lorelab content`；Soota 默认使用 `source`，保留一种实际可用格式即可，不要求固定 SRT/JSON/MD；显式旧目标和冻结任务继续兼容。明确要求知识整理时才选定目的地、阅读目标目录的 `AGENTS.md` 与相关既有笔记。个人分类、prompt 和路径由目标目录或用户配置提供，不放进共享 Skill。
 
 用 `lorelab knowledge prepare --ids-file FILE` 接入明确选定的 Cubox ID，或用互斥的 `--bundles-file FILE` 接入 Soota v2 内容包。以返回的真实 JOB、来源、指纹和审阅模板为准。Agent 必须实读并判断来源完整性；程序校验不能证明语义覆盖。
 
