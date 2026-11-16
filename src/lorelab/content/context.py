@@ -113,9 +113,12 @@ def _extract(bundle, path: Path, format: str) -> dict:
             "crawl4ai-youtube",
             "scrapecreators-youtube",
         }
-        raw = json.loads(text) if structured else text
-        if format == "soota-segments-document":
-            raw, format = raw["segments"], "soota-segments"
+        try:
+            raw = json.loads(text) if structured else text
+            if format == "soota-segments-document":
+                raw, format = raw["segments"], "soota-segments"
+        except (ValueError, KeyError, TypeError) as exc:
+            raise SourceError("来源 JSON 格式无效或缺少字幕片段，未创建可读文稿。") from exc
         segments = parse_payload(CaptionPayload(format=format, body=raw))
     if not segments:
         raise SourceError("来源文件没有可提取的字幕正文。")
@@ -229,6 +232,15 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             submission = ContextSubmission.model_validate_json(submission_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, ValidationError) as exc:
             raise InputError("文稿请求或提交无效。") from exc
+        if (
+            not isinstance(request, dict)
+            or request.get("schema_version") != 1
+            or any(
+                not isinstance(request.get(key), str) or not request[key]
+                for key in ("source_bundle", "source_fingerprint", "output")
+            )
+        ):
+            raise InputError("文稿请求缺少有效的来源身份或输出路径。")
         bundle, source_path, _, fingerprint = _source(Path(request["source_bundle"]))
         if fingerprint != request["source_fingerprint"] or fingerprint != submission.source_fingerprint:
             raise InputError("来源文件或元数据已变化，未接收旧文稿。")

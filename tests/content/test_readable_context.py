@@ -212,3 +212,29 @@ def test_reacquisition_in_another_format_selects_the_active_source_not_the_first
     result = prepare_context(settings, second.data["output"], output=settings.output_dir / "readable")
     extraction = json.loads(Path(result.data["extraction"]).read_text())
     assert extraction["segments"][0]["text"] == "New source text."
+
+
+def test_malformed_source_json_reports_a_safe_cli_error(settings, tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from lorelab.content.cli import app
+
+    malformed = tmp_path / "input.json3"
+    malformed.write_text('{"events":')
+    monkeypatch.setattr("soota.config.load_settings", lambda: settings)
+    result = CliRunner().invoke(
+        app,
+        [
+            "prepare-context",
+            str(malformed),
+            "--provider",
+            "local",
+            "--output",
+            str(tmp_path / "readable"),
+            "--json",
+        ],
+    )
+    assert result.exit_code != 0
+    error = json.loads(result.stdout)
+    assert "来源 JSON 格式无效" in error["message"]
+    assert "Traceback" not in result.output and not (tmp_path / "readable" / "context.md").exists()
