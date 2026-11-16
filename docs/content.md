@@ -10,9 +10,13 @@ lorelab content prepare-context /path/to/source-bundle/manifest.json --output /p
 lorelab content write-context /path/to/context-request.json --submission /path/to/context-submission.json --json
 ```
 
-`prepare-context` 也可直接接受链接或本地文件：先调用 Soota 获取来源，再由 LoreLab 发起格式提取，返回 `waiting_context`（退出码 2）、内部 extraction 和审阅请求。Agent 必须实读完整提取结果及必要原件：已有文章保持原文结构；视频/音频整理成句成段的完整来源文稿，不压缩成摘要、不删观点和例子、不混入其他来源，不补造事实。来源不完整或只有音乐、无语音时按实际范围说明，不编写缺失内容。当前该入口支持已接入的文本、HTML 和字幕格式；二进制文档及无字幕音视频明确要求专用提取器，不自动调用语音识别或下载模型。
+`prepare-context` 也可直接接受链接或本地文件：先调用 Soota 获取来源，再由 LoreLab 发起格式提取，返回 `waiting_context`（退出码 2）、内部 extraction 和审阅请求。Agent 必须实读完整提取结果及必要原件：已有文章保持原文结构；视频/音频只允许繁体转简体、补标点、断句和合段，严格按原字幕顺序保留全部原话。不得删减、去重、概括、换词、弱化、纠错，或新增解释、判断及小标题。重复、口头语、寒暄、玩笑、广告、人名、数字、单位、英文、原有符号和疑似字幕错误均保留，不展开缩写或补写单位。只剥离字幕格式中的时间轴与编号，台词中原有的同名内容仍保留。来源缺失情况写入任务记录，不在文稿中补写编者说明或猜测。当前该入口支持已接入的文本、HTML 和字幕格式；二进制文档及无字幕音视频明确要求专用提取器，不自动调用语音识别或下载模型。
 
-提交包含 `source_fingerprint`、`reviewed_complete: true`、`context_markdown`。新请求使用 schema v2，交付文件为 `<来源原标题>.md`，正文 H1 与原标题一致，仅对文件系统非法字符作最小替换；旧 schema v1 请求保留原路径和校验，不自动迁移。`write-context` 核对来源未变、正文标题及无机器编号/时间轴后，将 `title/url/author/platform` 写入 YAML 笔记属性，保留已有 tags、aliases 等未知属性。来源信息可由 Obsidian Bases 展示，正文不另加来源节、处理过程或重复说明。资料文稿与内部证据、`context-receipt.json` 分开保存。全文完整性由 Agent 审阅，程序的机械检查不能证明语义覆盖。不同的已有文稿不会覆盖，相同字节可复用。
+提交包含 `source_fingerprint`、`reviewed_complete: true`、`context_markdown`。新请求使用 schema v2，交付文件为 `<来源原标题>.md`，正文 H1 与原标题一致，仅对文件系统非法字符作最小替换；旧 schema v1 请求保留原路径和校验，不自动迁移。`write-context` 核对来源未变、正文标题及格式后，将 `title/url/author/platform` 写入 YAML 笔记属性，保留提交中的 tags、aliases 等未知属性。来源信息可由 Obsidian Bases 展示，正文不另加来源节、处理过程或重复说明。资料文稿与内部证据、`context-receipt.json` 分开保存。
+
+字幕请求另提供内部 `formatting-source.txt`：逐个原片段通过固定版本 OpenCC `tw2s` 作繁简转换，不替换地区词汇。`write-context` 从经来源指纹核验的源文件重新提取，要求候选正文逐字、按序保留简体基准与原有符号，仅允许新增标点及调整空白，并核对数字和英文词串边界；不能靠删除请求中的提示词绕过检查。回执的 `transcript_fidelity` 保存规则版本、片段数、字符数、基准 hash、数字/英文核验结果及转换版本。字符检查不能证明新增标点没有改变含义，Agent 仍须逐句审阅。来源不变时可刷新旧字幕请求的整理提示，不自动改写已交付正文。
+
+不同的已有文稿默认不覆盖，相同字节可复用。当前授权包含明确修订时，可在审阅新稿后使用 `write-context --replace-reviewed`；仅当旧文稿与已登记回执、同一来源及交付路径全部一致才替换，未登记的人工改动仍停止。修订提交须携带应保留的原笔记属性；此选项不是通用强制覆盖。
 
 资料文稿是单个来源的文章；知识文章再按主题综合、提炼、去重和合并。知识任务的 `--bundles-file` 可列入 `context-receipt.json`，同时冻结来源文件、文稿和回执。既有正文不随本次边界调整而重写。
 

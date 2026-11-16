@@ -52,12 +52,15 @@ def prepare_context_command(
 def write_context_command(
     request: Annotated[Path, typer.Argument(help="prepare-context 返回的 context-request.json")],
     submission: Annotated[Path, typer.Option("--submission", help="经全文审阅的来源文稿提交")],
+    replace_reviewed: Annotated[
+        bool, typer.Option("--replace-reviewed", help="明确修订与原回执一致的已审阅文稿；未登记的人工改动仍保留")
+    ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """核对来源与文稿，把 context.md 写到资料目录；不覆盖不同的已有内容。"""
+    """核对原字幕与来源身份，按原标题交付资料文稿；显式修订仍保护人工修改。"""
     from lorelab.content.context import write_context
 
-    run(json_output, write_context, request, submission)
+    run(json_output, write_context, request, submission, replace_reviewed=replace_reviewed)
 
 
 def _emit_check(result: CommandResult, json_output: bool = True) -> None:

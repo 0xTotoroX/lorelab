@@ -1,6 +1,6 @@
 """[INPUT]: Soota 来源文件包和 Agent 实读后提交的来源文稿。
-[OUTPUT]: 内部提取/证据、可恢复审阅请求、按原标题命名的资料文稿及来源笔记属性。
-[POS]: 单来源文件到可读文稿的边界；不综合其他来源、不修改历史原件。
+[OUTPUT]: 内部提取/证据、保真整理请求、按原标题命名的资料文稿、属性及核验回执。
+[POS]: 单来源文件到可读文稿的边界；字幕只作繁简/标点/分段，保护原件与人工修改。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
 
@@ -20,6 +20,9 @@ from soota.errors import InputError, SourceError
 from soota.models import CaptionPayload, CommandResult, TranscriptMode
 from soota.storage.atomic import atomic_write
 from soota.tasks.state import _bundle_lock
+
+from .fidelity import INSTRUCTIONS as TRANSCRIPT_INSTRUCTIONS
+from .fidelity import POLICY, check_transcript, transcript_reference
 
 
 class ContextSubmission(BaseModel):
@@ -222,14 +225,29 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
             "不确定或缺失内容在相应内容附近明确说明。完成审阅后才提交 reviewed_complete=true。"
         ),
     }
+    if extraction["kind"] == "transcript":
+        request["transcript_policy"] = POLICY
+        request["formatting_source"] = str(state / "formatting-source.txt")
+        request["instructions"] = TRANSCRIPT_INSTRUCTIONS
     state.mkdir(parents=True, exist_ok=True)
     with _bundle_lock(state):
         request_path = state / "context-request.json"
         previous = json.loads(request_path.read_text()) if request_path.is_file() else None
         receipt = state / "context-receipt.json"
         if previous and previous != request and receipt.exists():
-            raise InputError("来源或请求已变化，已有资料文稿未覆盖；请独立审阅后选择新的交付位置。")
+            prompt_fields = {"instructions", "transcript_policy", "formatting_source"}
+            same_request = isinstance(previous, dict) and {
+                k: v for k, v in previous.items() if k not in prompt_fields
+            } == {k: v for k, v in request.items() if k not in prompt_fields}
+            if not same_request or extraction["kind"] != "transcript":
+                raise InputError("来源或请求已变化，已有资料文稿未覆盖；请独立审阅后选择新的交付位置。")
+            # 只更新同一来源、同一交付的字幕整理规则；已交付正文不随提示词升级改写。
+            _, _, existing, _ = verified_context(receipt)
+            if existing != Path(request["output"]):
+                raise InputError("旧文稿与当前请求不一致，未更新整理规则。")
         atomic_write(state / "extraction.json", json.dumps(extraction, ensure_ascii=False, indent=2) + "\n")
+        if extraction["kind"] == "transcript":
+            atomic_write(state / "formatting-source.txt", transcript_reference(extraction["segments"]))
         atomic_write(request_path, json.dumps(request, ensure_ascii=False, indent=2) + "\n")
     return CommandResult(
         ok=False,
@@ -257,7 +275,7 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
     )
 
 
-def write_context(request_path: Path, submission_path: Path) -> CommandResult:
+def write_context(request_path: Path, submission_path: Path, *, replace_reviewed: bool = False) -> CommandResult:
     request_path = request_path.expanduser().absolute()
     state = request_path.parent
     with _bundle_lock(state):
@@ -275,12 +293,15 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             )
         ):
             raise InputError("文稿请求缺少有效的来源身份或输出路径。")
-        bundle, source_path, _, fingerprint = _source(Path(request["source_bundle"]))
+        bundle, source_path, format, fingerprint = _source(Path(request["source_bundle"]))
         if fingerprint != request["source_fingerprint"] or fingerprint != submission.source_fingerprint:
             raise InputError("来源文件或元数据已变化，未接收旧文稿。")
         if not submission.reviewed_complete:
             raise InputError("尚未确认完成全文审阅，未交付文稿。")
         text = submission.context_markdown.strip() + "\n"
+        audit = None
+        extraction = _extract(bundle, source_path, format) if request["schema_version"] == 2 else None
+        transcript = extraction is not None and extraction["kind"] == "transcript"
         visible = text.splitlines()
         for token in MarkdownIt().parse(text):
             if token.type in {"fence", "code_block"} and token.map:
@@ -289,7 +310,7 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
         reading_text = "\n".join(visible)
         if not re.search(r"(?m)^# .+", reading_text) or len(text.splitlines()) < 3:
             raise InputError("文稿需要标题和正文。")
-        if re.search(
+        if not transcript and re.search(
             r"\[(?:seg|para)-[A-Za-z0-9_-]+\]|<a\b[^>]*\bid=[\"\'](?:seg|para)-"
             r"|(?m:^#{1,6}\s+(?:seg|para)-)|\d{2}:\d{2}:\d{2}[,.]\d{3}\s*(?:-->|-)",
             reading_text,
@@ -307,6 +328,8 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             heading = re.search(r"(?m)^# (.+)$", reading_text)
             if heading is None or heading[1] != title:
                 raise InputError("文稿正文标题必须与来源标题一致。")
+            if transcript:
+                audit = check_transcript(extraction["segments"], text)
             text = _with_properties(text, title, bundle)
         if not target.is_absolute() or target.resolve() != target or target.name != expected:
             raise InputError("文稿输出路径无效。")
@@ -314,10 +337,17 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
         if target.is_relative_to(folder) or folder.is_relative_to(target.parent):
             raise InputError("资料文稿与来源控制包不能重叠。")
         content = text.encode("utf-8")
-        if target.exists() and (not target.is_file() or target.read_bytes() != content):
-            raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
+        replace = target.exists() and (not target.is_file() or target.read_bytes() != content)
+        if replace:
+            if not replace_reviewed:
+                raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
+            _, _, existing, receipt = verified_context(state / "context-receipt.json")
+            if existing != target or receipt["source_fingerprint"] != fingerprint:
+                raise InputError("旧文稿与当前请求不一致，未替换。")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
+        if replace:
+            atomic_write(target, text)
+        elif not target.exists():
             with target.open("xb") as stream:
                 stream.write(content)
         receipt = {
@@ -329,6 +359,8 @@ def write_context(request_path: Path, submission_path: Path) -> CommandResult:
             "context_sha256": file_sha256(target),
             "reviewed_complete": True,
         }
+        if audit is not None:
+            receipt["transcript_fidelity"] = audit
         atomic_write(state / "context-receipt.json", json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
     return CommandResult(
         ok=True,
