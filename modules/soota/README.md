@@ -4,9 +4,9 @@
 
 源码和配套 Skill 统一在 LoreLab 的 `modules/soota/` 开发，独立 Soota 仓库由同步流程生成，保留原有提交历史。使用 Soota 不需要安装 LoreLab；独立安装、升级与开发入口见[维护说明](docs/maintenance.md)。
 
-Soota 是本地优先的内容采集与解析 CLI。`ingest --want` 将视频、音频、字幕、文章正文、图片和数据接入同一套任务与内容包；输入清单和集合复用单项流程，任务保留预算、已完成产物和恢复点。默认保存原文 context。需要保存分析、笔记或阅读文章时，由 Agent 写作并提交给 LoreLab content，Soota 不生成这些语义产物。
+Soota 是本地优先的文件采集 CLI。`ingest --want` 将视频、音频、字幕、文章正文、图片和数据接入同一套任务与内容包；输入清单和集合复用单项流程，任务保留预算、已完成产物和恢复点。默认 `--want source`，只保留实际取得的一种来源文件及获取证据，不要求同时生成 SRT、JSON、MD，也不提取或编写 context。LoreLab 负责提取来源、组织 Agent 全文审阅，把单来源可读文稿保存为资料中的 `context.md`。显式旧目标和冻结任务保留兼容。需要保存分析、笔记或阅读文章时，由 Agent 写作并提交给 LoreLab content，Soota 不生成这些语义产物。
 
-YouTube/Bilibili 字幕按平台和能力的费用规则选择来源，支持手动优先级；Monid 和 treg 为可选付费 Provider，免费来源默认优先。确认无字幕时按字幕模式选择本地转写。芒果 TV 通过 yt-dlp、百度网盘通过只读 `baidu` Provider 获取已有字幕，不隐式生成或转写，见[平台字幕说明](docs/platform-captions.md)。其他正文和媒体使用已绑定的原生工具或共享媒体处理器。MCP 当前默认停用。动态发现某个命令，不代表它已经接入所有标准产物或通过当前网站验收。
+YouTube/Bilibili 字幕按平台和能力的费用规则选择来源，支持手动优先级；Monid 和 treg 为可选付费 Provider，免费来源默认优先。source 不因缺少字幕而隐式转写；旧转写任务仍按冻结模式恢复。芒果 TV 通过 yt-dlp、百度网盘通过只读 `baidu` Provider 获取已有字幕，不隐式生成或转写，见[平台字幕说明](docs/platform-captions.md)。其他正文和媒体使用已绑定的原生工具或共享媒体处理器。MCP 当前默认停用。动态发现某个命令，不代表它已经接入所有标准产物或通过当前网站验收。
 
 腾讯视频、优酷与爱奇艺国内站可通过 `streaming` 读取已有独立字幕；临时播放页在打开视频前确认原生静音。芒果使用 `yt-dlp`，百度网盘使用 `baidu`。这些平台不生成字幕、不隐式转写，详见[平台已有字幕](docs/platform-captions.md)。
 

@@ -52,7 +52,7 @@ app = typer.Typer(
     cls=UTF8Group,
     add_completion=False,
     no_args_is_help=True,
-    help="Soota：采集正文、字幕和媒体，解析为可追溯的 context。",
+    help="Soota：采集来源文件、字幕和媒体；正文提取与 context 整理由 LoreLab 完成。",
 )
 jobs_app = typer.Typer(help="查看任务与续跑目录采集")
 app.add_typer(jobs_app, name="jobs")
@@ -161,7 +161,8 @@ def estimate(
 def catalog(
     url: Annotated[str, typer.Argument(help="X/YouTube/Bilibili 主页、微信合集 URL 或公众号 gh_xxx")],
     provider: Annotated[
-        str | None, typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/baidu/streaming/tikhub/monid/treg/http")
+        str | None,
+        typer.Option("--provider", help="auto/opencli-mcp/opencli/yt-dlp/baidu/streaming/tikhub/monid/treg/http"),
     ] = None,
     fallback: Annotated[str | None, typer.Option("--fallback", help="显式允许 tikhub 兜底；仅已验证能力")] = None,
     max_items: Annotated[int, typer.Option("--max-items", help="本任务累计收录的条数上限")] = 100,
@@ -196,7 +197,7 @@ def ingest(
         str | None,
         typer.Option(
             "--want",
-            help="目标产物，逗号分隔：video/audio/transcript/context/markdown/images/data",
+            help="目标产物，逗号分隔：source（默认）/video/audio/transcript/images/data；旧 context/markdown 兼容",
         ),
     ] = None,
     optional: Annotated[str | None, typer.Option("--optional", help="可选产物，失败不影响必需目标")] = None,

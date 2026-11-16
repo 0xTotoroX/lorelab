@@ -1,4 +1,4 @@
-"""[INPUT]: 已有 Soota v2/v3 内容包清单、登记产物及正文/字幕。
+"""[INPUT]: 已审阅资料文稿回执，或旧 Soota v2/v3 内容包、登记产物及正文/字幕。
 [OUTPUT]: 私有来源快照与可复用的本地分析输入；不修改或删除原包。
 [POS]: 知识任务的非 Cubox 输入适配，复用 artifacts 校验。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -28,7 +28,10 @@ def inputs(path: Path) -> list[Path]:
         require(candidate.resolve() == candidate, "来源包路径不能包含符号链接或越界片段。")
         if candidate.name == "manifest.json":
             candidate = candidate.parent
-        require(candidate.is_dir(), "来源包必须是现有目录或 manifest.json。")
+        require(
+            candidate.is_dir() or candidate.is_file() and candidate.name == "context-receipt.json",
+            "来源包必须是现有目录、manifest.json 或 context-receipt.json。",
+        )
         if candidate not in result:
             result.append(candidate)
     return result
@@ -41,20 +44,30 @@ def identities(paths: list[Path]) -> list[str]:
 def collect(job: Path, state: dict, paths: list[Path]):
     sources, mapping, by_path = [], [], {}
     for identity, folder in zip(identities(paths), paths, strict=True):
+        receipt_path = folder if folder.is_file() and folder.name == "context-receipt.json" else None
+        if receipt_path is not None:
+            from lorelab.content.context import verified_context
+
+            folder, _, _, _ = verified_context(receipt_path)
         manifest_path = inside(folder, "manifest.json")
         raw_manifest = manifest_path.read_bytes()
         require(read_json(manifest_path).get("schema_version") in {2, 3}, "知识输入只接受 Soota v2/v3 内容包。")
         bundle = load_bundle(folder)
         require(not verify_artifacts(folder, bundle), "来源包登记产物不完整或已修改。")
         artifacts = {a.path: a for a in bundle.artifacts}
-        require(
-            "context.md" in artifacts
-            and artifacts["context.md"].verification == "hash"
-            and artifacts["context.md"].sha256 == bundle.context_fingerprint,
-            "来源包缺少已验证 context。",
-        )
-        context = artifact_path(folder, bundle, "context.md")
-        check_file(context, bundle.context_fingerprint)
+        if receipt_path is not None:
+            _, _, context, receipt = verified_context(receipt_path)
+            context_fingerprint = receipt["context_sha256"]
+        else:
+            require(
+                "context.md" in artifacts
+                and artifacts["context.md"].verification == "hash"
+                and artifacts["context.md"].sha256 == bundle.context_fingerprint,
+                "来源包缺少已验证 context。",
+            )
+            context = artifact_path(folder, bundle, "context.md")
+            context_fingerprint = bundle.context_fingerprint
+        check_file(context, context_fingerprint)
         required = []
         scope = "unknown"
         if bundle.content is not None and bundle.content.has_text:
@@ -63,7 +76,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
         if bundle.transcript.status.value == "ready":
             required.append(("transcript.md", "transcript"))
             scope = "excerpt" if scope == "excerpt" else "unknown"
-        require(required, "来源包没有可用正文或字幕。")
+        require(required or receipt_path is not None, "来源包没有可用正文或字幕。")
         for name, kind in required:
             require(
                 name in artifacts and artifacts[name].kind == kind and artifacts[name].verification == "hash",
@@ -72,11 +85,14 @@ def collect(job: Path, state: dict, paths: list[Path]):
             require(artifact_path(folder, bundle, name).read_bytes().strip(), "来源正文不能为空。")
         # context 保留正文和字幕；同时存在时不能只挑正文而漏掉视频内容。
         raw = context.read_bytes()
-        require(digest(raw) == bundle.context_fingerprint, "来源 context 在读取时已改变。")
+        require(digest(raw) == context_fingerprint, "来源 context 在读取时已改变。")
         source_path = job / "sources" / digest(raw) / "source.txt"
         immutable(source_path, raw)
         files = {str(artifact_path(folder, bundle, a.path)): a.sha256 for a in bundle.artifacts}
         files[str(manifest_path)] = digest(raw_manifest)
+        if receipt_path is not None:
+            files[str(receipt_path)] = digest(receipt_path.read_bytes())
+            files[str(context)] = context_fingerprint
         check_file(manifest_path, files[str(manifest_path)])
         snapshot = job / "supplements" / identity
         immutable(snapshot / "manifest.json", raw_manifest)

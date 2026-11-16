@@ -14,7 +14,7 @@ Downie、macOS Keychain 和 Apple Silicon MLX 是可选 Mac 功能，不能阻�
 
 ## 处理流程与职责
 
-这张图按职责展示 Soota 的采集、处理、产物与恢复。每个框包含内部的工具、格式和失败处理；只有请求的目标需要某一步时才执行它。默认文字采集到 context 结束，媒体目标直接交付文件。语义产物和导出由外部 LoreLab content 执行，知识整理和学习复习分别由明确请求触发。
+这张图按职责展示 Soota 的采集、处理、产物与恢复。每个框包含内部的工具、格式和失败处理；只有请求的目标需要某一步时才执行它。新 source 采集只交付一种实际来源文件，不调用正文解析或 context 渲染；LoreLab 接收文件后提取并组织 Agent 成文。媒体目标直接交付文件。下图中转换/context 分支保留供显式旧目标和冻结任务兼容。语义产物和导出由外部 LoreLab content 执行，知识整理和学习复习分别由明确请求触发。
 
 ```mermaid
 flowchart TD
@@ -181,7 +181,7 @@ timeout_seconds = 900
 
 默认等待上限为 900 秒，可通过 `[audio].timeout_seconds` 修改。未收到标记时返回 `download_pending`，不会取消 Downie 队列，也不会重复提交。重新运行会等待原任务；需要先在 Downie 中处理登录、下载错误或脚本设置。若前面已由 TikHub 确认无字幕，未完成任务保存该决定，恢复时不再次付费查询字幕。普通旧 `missing` 缓存不具备这种恢复语义。
 
-默认采集到 context 即结束，不自动生成阅读文章或分析。各工具字幕格式、选择偏好及后续处理边界见 [字幕格式与 context](subtitle-formats.md)。
+新采集默认到来源文件即结束；LoreLab 负责正文提取及资料文稿。旧 context 及字幕转换流程继续兼容，不自动重写历史文章。各工具字幕格式、选择偏好及后续处理边界见 [字幕格式与 context](subtitle-formats.md)。
 
 ## 最近快照、缓存和账号
 

@@ -32,6 +32,34 @@ except ImportError:
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="分析、笔记、文章、内容交付与旧任务恢复。")
 
 
+@app.command("prepare-context")
+def prepare_context_command(
+    input: Annotated[str, typer.Argument(help="来源链接、本地文件或已有来源包")],
+    output: Annotated[
+        Path | None, typer.Option("--output", help="资料文稿目录；分离工作区默认使用资料中的来源目录")
+    ] = None,
+    provider: Annotated[str, typer.Option("--provider")] = "auto",
+    max_cost: Annotated[float, typer.Option("--max-cost", help="来源采集累计 USD 上限，默认免费")] = 0,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """采集一种来源文件，在 LoreLab 提取后等待 Agent 整理可读文稿。"""
+    from lorelab.content.context import prepare_context
+
+    run_settings(json_output, prepare_context, input, output=output, provider=provider, max_cost=max_cost)
+
+
+@app.command("write-context")
+def write_context_command(
+    request: Annotated[Path, typer.Argument(help="prepare-context 返回的 context-request.json")],
+    submission: Annotated[Path, typer.Option("--submission", help="经全文审阅的来源文稿提交")],
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """核对来源与文稿，把 context.md 写到资料目录；不覆盖不同的已有内容。"""
+    from lorelab.content.context import write_context
+
+    run(json_output, write_context, request, submission)
+
+
 def _emit_check(result: CommandResult, json_output: bool = True) -> None:
     if json_output:
         # 显式读取的本地原件需保留原值，不能套用采集日志的 URL/正文脱敏改写。

@@ -18,11 +18,10 @@ from pydantic import ValidationError
 
 from soota.billing import selected_provider
 from soota.config import SootaSettings
-from soota.errors import InputError, SourceError
+from soota.errors import InputError
 from soota.features import read_params
 from soota.models import CommandResult, TranscriptMode
 from soota.providers.quotes import online_prices
-from soota.routing import recognize
 from soota.tasks.inputs import parse_inputs, parse_outputs, source_for
 from soota.tasks.models import InputSpec, TaskSpec
 from soota.tasks.runner import execute
@@ -140,45 +139,7 @@ def ingest(
         )
     if type(workers) is not int or not 1 <= workers <= 8:
         raise InputError("workers 必须为 1–8 的整数。")
-    # Keep the established single-video default command contract. Explicit
-    # goals and new input types use the shared artifact task executor.
-    legacy = (
-        settings.storage.control_dir is None
-        and want is None
-        and optional is None
-        and inputs_file is None
-        and operation is None
-        and language is None
-        and destination is None
-        and vault is None
-        and max_items in {None, 1}
-        and input_format is None
-        and workers == 1
-    )
-    if legacy and url:
-        try:
-            source = recognize(url)
-            legacy = source.kind in {"video", "shortlink"}
-        except (InputError, SourceError):
-            legacy = False
-        if legacy:
-            from soota.pipeline import ingest as legacy_ingest
-
-            return legacy_ingest(
-                settings,
-                url,
-                provider=provider,
-                fallback=fallback,
-                transcript=transcript,
-                audio_provider=audio_provider,
-                output=output,
-                max_cost=max_cost,
-                dry_run=dry_run,
-                force=force,
-                prefer_youtube=prefer_youtube,
-                exclude_promotions=exclude_promotions,
-                exclude_ranges=exclude_ranges,
-            )
+    # 新任务默认只采集来源文件；旧 pipeline 和冻结请求继续保留兼容入口。
     spec = prepare_task(
         settings,
         url,
@@ -296,8 +257,18 @@ def prepare_task(
             min_height=min_height,
             allow_silent=allow_silent,
             force=force,
-            prefer_youtube=settings.content_selection.prefer_youtube if prefer_youtube is None else prefer_youtube,
-            exclude_promotions=(settings.content_selection.prefer_youtube if prefer_youtube is None else prefer_youtube)
+            prefer_youtube=(
+                False if want is None or "source" in want.split(",") else settings.content_selection.prefer_youtube
+            )
+            if prefer_youtube is None
+            else prefer_youtube,
+            exclude_promotions=(
+                False
+                if want is None or "source" in want.split(",")
+                else settings.content_selection.prefer_youtube
+                if prefer_youtube is None
+                else prefer_youtube
+            )
             if exclude_promotions is None
             else exclude_promotions,
             exclude_ranges=exclude_ranges or [],

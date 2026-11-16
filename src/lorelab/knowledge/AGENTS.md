@@ -20,7 +20,7 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `world_taxonomy.json`：历史固定分类的可选模板；默认改为从空分类按实际需要生长，旧 v1 任务继续兼容。
 - `runtime.py`：独立 CLI 发现或受管绑定单次调用；旧配置兼容与 v2 局部设置覆盖；全局选择器不复制到局部文件；JSON 回执、非 JSON/超时的私有有界诊断与无 shell 的 argv。
 - `workflow.py`：文章批次、可选组合交付、核对与授权清理入口。
-- `bundles.py`：已验证 v2/v3 正文/字幕包输入，源包只读并保留指纹。
+- `bundles.py`：已审阅 context 回执及旧 v2/v3 正文/字幕包输入；源文件、可读文稿和回执只读核验并冻结。
 - `workflow_sources.py`：Cubox 来源与保护范围、补抓及 LoreLab content 采集/分析任务交接；工作副本和处理包明确限定在批次内。
 - `workflow_review.py`：来源覆盖、证据映射、Agent 提交与完成产物冻结。
 - `workflow_publish.py`：Markdown 交付与幕布单次派发、整树核对；保持旧共享锁。
@@ -28,6 +28,6 @@ LoreLab 负责知识流程的唯一实现；采集任务仍归 Soota 的 `tasks/
 - `workflow_state.py`：不可变任务、路径、指纹、锁、工作区新任务定位和旧 schema 默认语义。
 - `study.py`：只读选定文章、冻结学习大纲和按需幕布交付。
 
-默认采集仍到 context 结束；用户明确要求知识整理才调用此流程。语义理解归 Skill/Agent，程序不自动生成文章。旧 JOB 按绝对路径原地读取，不搬迁来源/回执或改写冻结 spec；旧任务缺少 with_outline/cleanup_after 时保留组合交付门槛。
+默认采集止于来源文件，资料文稿由 LoreLab 提取并组织 Agent 审阅后交付；用户明确要求知识整理才调用此流程。语义理解归 Skill/Agent，程序不自动生成文章。旧 JOB 按绝对路径原地读取，不搬迁来源/回执或改写冻结 spec；旧任务缺少 with_outline/cleanup_after 时保留组合交付门槛。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

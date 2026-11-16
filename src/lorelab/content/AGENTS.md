@@ -6,6 +6,7 @@
 
 - `__init__.py`：包入口。
 - `api.py`：请求目标解析与内容任务入口；复用 Soota 原始参数验证，允许单任务明确处理记录目录。
+- `context.py`：单格式来源文件的提取、全文审阅交接与资料 context.md 交付；来源指纹、无机器编号正文及人工修改保护；审阅回执供知识流程只读接入。
 - `cli.py`：`content ingest/resume/render/export/check`，兼容旧参数；check 离线只读。
 - `check.py`：基于 Markdown token 列出代码与链接，核对原件保全；来源区及 H1 文件名检查显式启用，不判断语义完整性。
 - `models.py`：语义提交类型、内容任务和纯采集请求投影。

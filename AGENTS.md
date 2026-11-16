@@ -15,6 +15,14 @@ Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / Type
 
 ## 约定
 
+### 来源文件、资料文稿与知识
+
+新流程按 `.lorelab → 资料 → 知识` 分工：Soota 只采集可供提取的来源文件，取得一份实际可用的 JSON/SRT/VTT/HTML/Markdown 等即可，不为每个来源凑齐 SRT、JSON、MD。`source` 是新采集的默认目标，文件与获取证据保存在内部来源包；是否足以成文由 LoreLab 实读、提取和审阅确认，文件获取成功不等于全文完整。
+
+LoreLab `content prepare-context/write-context` 负责来源提取、Agent 成文和核验。资料中的 `context.md` 是单来源的完整可读文章：已有文章保留原文结构，视频/音频补标点、断句和合段，保留原意、例子、条件、代码与链接，不摘要或混入其他来源；正文不展示时间轴、seg/para 定位编号或证据锚点，证据与审阅回执留在 `.lorelab`。知识层才做主题综合、提炼、去重与合并。CLI 不自行调用模型。
+
+旧 v1/v2/v3 技术 context、显式旧采集目标、语义任务与知识任务继续按原契约恢复，不将其逐句文本当成新版资料文稿；不批量重写、搬动或清理历史内容。下述旧 context/正文包约定适用于这些兼容路径。新可读文稿通过审阅回执接入 knowledge，来源文件、文稿和回执均核验、冻结。调整边界时同步代码、文档、Skill 与地图，个人内容不随原则更新而重写。
+
 本仓库是产品开发主源。`components.lock.json` 记录导入来源提交及当前源码指纹，修改组件或 Skill 时同步刷新并验收。原作者仓库仅为人工选择的补丁来源。独立源码导出与组件命令必须持续可用。
 
 Cubox、Soota、幕布的源码、测试、文档与 Skill 只修改对应 `modules/cubox-cli/`、`modules/soota/`、`modules/mubu-cli/`。三个独立仓库都是单向生成的发行出口；`components sync {cubox,soota,mubu}` 从已提交、指纹一致的主源生成后继提交，保留原历史，拒绝独立修改、倒退与强推。`release prepare/publish` 统一准备两包版本和配对标签，GitHub 工作流分发源码与纯 Skill 插件；具体契约见 `docs/releases.md`。首次历史接入只保留原提交图，不以旧根目录覆盖产品源码。

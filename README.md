@@ -17,7 +17,7 @@ LoreLab 在一个仓库中维护 Soota、Cubox CLI、幕布 CLI 和四套独立 
 | 项目与仓库 | 职责 | CLI | 配套 Skill |
 | --- | --- | --- | --- |
 | LoreLab（本仓库） | 单来源语义内容与导出、知识文章、学习交付与清理，以及成套安装维护 | `lorelab` | [lorelab](skills/lorelab/SKILL.md) |
-| [Soota](https://github.com/0xTotoroX/soota) | 正文与媒体采集、下载、解析、context 及采集任务恢复 | `soota` | [soota](modules/soota/skills/soota/SKILL.md) |
+| [Soota](https://github.com/0xTotoroX/soota) | 来源文件与媒体采集、下载及采集任务恢复 | `soota` | [soota](modules/soota/skills/soota/SKILL.md) |
 | [Cubox CLI](https://github.com/0xTotoroX/cubox-cli) | 查询收藏、批量读取正文、管理文件夹及执行授权清理 | `cubox-cli` | [cubox](modules/cubox-cli/skills/cubox/SKILL.md) |
 | [幕布 CLI](https://github.com/0xTotoroX/mubu-cli) | 文档与节点管理、大纲批量写入、导出和回读 | `mubu-cli` | [mubu-integration](modules/mubu-cli/SKILL.md) |
 
@@ -41,12 +41,12 @@ flowchart TD
     study --> mubu["幕布 CLI：写入与核对"]
 ```
 
-- **采集**：默认到 `context.md` 结束，按原顺序提取源文本，不自动总结、润色或改写。字幕时间轴另存为 `transcript.md`。
+- **采集**：Soota 默认只取得一种可提取的来源文件，不凑齐 SRT/JSON/MD。LoreLab 提取并组织 Agent 审阅后，把单来源可读文稿交付为资料中的 `context.md`，正文无时间轴与定位编号。
 - **分析与笔记**：需要保存单来源分析、笔记、文章或大纲时使用 `lorelab content`，Agent 读取 context 写作，CLI 校验并保存。普通聊天总结直接回答，不要求入库。
 - **整理**：明确要求写文章时，由 Agent 阅读来源、目标目录规则和相关既有笔记，将一个或多个来源组织成连贯的文章。分析、总结请求可以直接使用 context，不必先写文章。
 - **学习**：从用户选定的已有文章整理学习树，按概念、关系和问题组织，不固定分支数量，也不把一句话拆成多个碎片。
 
-Soota 负责生成 context 和采集任务恢复；LoreLab content 负责所有单来源语义产物的校验、渲染和整包导出，knowledge/study 负责知识文章、学习大纲、交付核对与授权清理。工作流与写作提示词只在 LoreLab 维护，LoreLab 通过 Soota 获取并校验原文内容包，不实现另一套采集或 context 解析器。语义理解和写作由 Agent 完成，CLI 不自行调用语言模型。
+Soota 负责来源文件采集和任务恢复；LoreLab content 负责来源提取、可读 context 的审阅交付，以及单来源语义产物的校验、渲染和整包导出。knowledge/study 负责知识文章、学习大纲、交付核对与授权清理。工作流与写作提示词只在 LoreLab 维护，LoreLab 不另建网络采集，内容提取复用已有格式库。语义理解和写作由 Agent 完成，CLI 不自行调用语言模型。
 
 现有内容包转入知识任务时，目前会再建立本地分析包；原包保持只读，不重新下载媒体。LoreLab 编排这一过程，解析仍调用 Soota，详见[内容包输入](docs/knowledge.md#现有内容包输入)。
 
@@ -126,7 +126,7 @@ lorelab content export --bundle /path/to/bundle --destination /path/to/archive
 lorelab content export --bundle /path/to/bundle --vault /path/to/KnowledgeVault --subdir 收件箱
 ```
 
-`note/article/analysis/outline` 由 LoreLab content 处理，采集复用 Soota；Soota 新任务只接受 `video/audio/transcript/context/markdown/images/data`。分析和总结无需先写文章，只有明确请求归档才选知识目的地。导出保护人工修改，渲染 `--force` 不取消导出冲突检查。字段与旧任务恢复见 [内容处理](docs/content.md)。
+`note/article/analysis/outline` 由 LoreLab content 处理，采集复用 Soota；Soota 默认目标为 `source`，另可明确获取媒体、字幕导出、图片和数据；旧 `context/markdown` 目标仅作兼容。分析和总结无需先写文章，只有明确请求归档才选知识目的地。导出保护人工修改，渲染 `--force` 不取消导出冲突检查。字段与旧任务恢复见 [内容处理](docs/content.md)。
 
 ### 将来源整理为知识文章
 
