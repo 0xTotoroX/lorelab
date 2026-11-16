@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from soota.config import StorageConfig
 from soota.errors import ContractError, InputError
 from soota.models import CaptionAcquisition, CaptionPayload, MediaItem, TranscriptSource, TranscriptStatus
@@ -82,7 +83,7 @@ def submission(result, tmp_path, text=None):
             {
                 "source_fingerprint": result.data["source_fingerprint"],
                 "reviewed_complete": True,
-                "context_markdown": text or f"# 来源文稿\n\n来源：{request['source_url']}\n\n第一句话。第二句话。\n",
+                "context_markdown": text or f"# {request['title']}\n\n第一句话。第二句话。\n",
             },
             ensure_ascii=False,
         )
@@ -105,6 +106,11 @@ def test_lorelab_extracts_then_waits_for_full_review_and_preserves_source(settin
     assert source.read_bytes() == before == captions.read_bytes()
     assert "第一句话。第二句话。" in target.read_text()
     assert "seg-" not in target.read_text() and "00:00:" not in target.read_text()
+    assert target.name == "input.md"
+    _, properties, body = target.read_text().split("---", 2)
+    metadata = yaml.safe_load(properties)
+    assert metadata["title"] == "input" and metadata["url"] == captions.as_uri()
+    assert "来源：" not in body and "## 来源" not in body and captions.as_uri() not in body
 
 
 @pytest.mark.parametrize("bad", ["[seg-000001] 第一句话", '<a id="para-abc"></a>正文', "00:00:00,100 --> 00:00:01,800"])
@@ -189,7 +195,7 @@ def test_original_code_example_is_preserved_even_if_it_contains_a_segment_litera
     result = prepare(settings, captions)
     request = json.loads(Path(result.data["context_request"]).read_text())
     code = '```python\nprint("[seg-000001]")\n```'
-    draft = submission(result, tmp_path, f"# 原件示例\n\n来源：{request['source_url']}\n\n正文。\n\n{code}\n")
+    draft = submission(result, tmp_path, f"# {request['title']}\n\n正文。\n\n{code}\n")
     assert write_context(Path(result.data["context_request"]), draft).ok
     assert code in Path(result.data["context"]).read_text()
 
@@ -238,3 +244,26 @@ def test_malformed_source_json_reports_a_safe_cli_error(settings, tmp_path, monk
     error = json.loads(result.stdout)
     assert "来源 JSON 格式无效" in error["message"]
     assert "Traceback" not in result.output and not (tmp_path / "readable" / "context.md").exists()
+
+
+def test_source_title_controls_filename_and_properties_preserve_user_fields(settings, captions, tmp_path):
+    result = prepare(settings, captions)
+    request = json.loads(Path(result.data["context_request"]).read_text())
+    draft = submission(
+        result, tmp_path, f"---\ntags: [视频]\naliases: [别名]\ncustom: keep\n---\n\n# {request['title']}\n\n正文。\n"
+    )
+    assert write_context(Path(result.data["context_request"]), draft).ok
+    target = Path(result.data["context"])
+    properties = yaml.safe_load(target.read_text().split("---", 2)[1])
+    assert properties["tags"] == ["视频"] and properties["aliases"] == ["别名"] and properties["custom"] == "keep"
+
+
+def test_old_context_request_keeps_its_frozen_filename_and_link_contract(settings, captions, tmp_path):
+    result = prepare(settings, captions)
+    request_path = Path(result.data["context_request"])
+    request = json.loads(request_path.read_text())
+    request.update(schema_version=1, output=str(Path(result.data["context"]).parent / "context.md"))
+    request_path.write_text(json.dumps(request))
+    text = f"# 旧文稿\n\n来源：{request['source_url']}\n\n正文。\n"
+    assert write_context(request_path, submission(result, tmp_path, text)).ok
+    assert Path(request["output"]).read_text() == text
