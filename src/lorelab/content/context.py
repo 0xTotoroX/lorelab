@@ -342,7 +342,8 @@ def resolve_materials_dir(root: Path, bundle) -> Path:
 
     materials = workspace.layout(root)["materials"]
     creator_dir = resolve_creator_name(root, bundle)
-    target = materials / (creator_dir or "单篇收藏")
+    platform_dir = materials / "微信公众号" if bundle.source.platform == "wechat_mp" else materials
+    target = platform_dir / (creator_dir or "单篇收藏")
     if not target.resolve().is_relative_to(materials.resolve()):
         raise InputError("资料输出目录越界。")
     return target
@@ -379,7 +380,7 @@ def _resolve_imported_record(folder: Path, root: Path | None) -> tuple[Path, dic
 
 
 def _resolve_source_from_imported_note(note_path: Path, root: Path | None) -> Path | None:
-    """从已导入的资料 Markdown（如 资料/<作者>/<年>/<月>/<标题>.md）按 source_id 定位原件来源包。"""
+    """从已导入的资料 Markdown 按 source_id 定位原件来源包。"""
     if root is None or not note_path.is_file() or note_path.is_symlink():
         return None
     try:
