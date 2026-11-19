@@ -394,20 +394,74 @@ def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
         encoding="utf-8",
     )
 
+    old_receipt_bytes = old_receipt.read_bytes()
+
+    # 再加一个仅含字幕原件（无已交付阅读稿）的包、一个带未登记 MD 的异常目录、以及一篇微信公众号剪藏
+    _make_video_bundle(
+        active_ws / ".lorelab/state/content",
+        "bilibili",
+        "BV124411L7L8",
+        "微星Afterburner使用教程",
+        "硬件茶谈",
+        ["第一段字幕10", "第二段字幕20"],
+    )
+    unreg_bundle = _make_video_bundle(
+        active_ws / ".lorelab/state/content",
+        "youtube",
+        "Unreg01",
+        "未登记草稿视频",
+        "路人甲",
+        ["一段字幕100"],
+    )
+    unreg_raw = active_ws / "资料/youtube/Unreg01"
+    unreg_raw.mkdir(parents=True, exist_ok=True)
+    (unreg_raw / "手写未审阅草稿.md").write_text("# 草稿\n\n未经过审阅回执的内容。\n", encoding="utf-8")
+
+    clip_dir = active_ws / "资料/微信公众号/80后菠萝博士 菠萝因子"
+    clip_dir.mkdir(parents=True, exist_ok=True)
+    clip_md = clip_dir / "减肥针还能抗癌？.md"
+    clip_md.write_text(
+        '---\ntitle: "减肥针还能抗癌？"\nurl: "https://mp.weixin.qq.com/s/fZbXAAqpA6BQu-cjvbIDuA"\n'
+        'author: "80后菠萝博士 菠萝因子"\ncubox_id: "7501950207626577591"\n---\n\n# 减肥针还能抗癌？\n\n正文内容。\n',
+        encoding="utf-8",
+    )
+
     # 1. 先跑预演（execute=False）
-    dry = migrate_workspace(active_ws, sample=["youtube/OoZepwIzKXY"], execute=False)
-    assert dry.ok and dry.data["counts"]["upgradable_with_context"] == 1
+    dry = migrate_workspace(active_ws, execute=False)
+    assert dry.ok
+    assert dry.data["counts"]["upgradable_with_context"] == 1
+    assert dry.data["counts"]["source_only_register"] == 1
+    assert dry.data["counts"]["wechat_clipped_to_register"] == 1
+    assert dry.data["counts"]["conflicts_or_missing"] == 1
+    assert dry.data["conflicts_or_missing"][0]["key"] == "youtube/Unreg01"
+    assert "unregistered_markdown" in dry.data["conflicts_or_missing"][0]["reason"]
     assert not (active_ws / ".lorelab/content/youtube/OoZepwIzKXY").exists()
+    assert not (active_ws / ".lorelab/content/youtube/Unreg01/context-receipt.json").exists()
 
     # 2. 执行迁移（execute=True）
-    exec_res = migrate_workspace(active_ws, sample=["youtube/OoZepwIzKXY"], execute=True)
-    assert exec_res.ok and exec_res.data["counts"]["actions_executed"] == 1
+    exec_res = migrate_workspace(active_ws, execute=True)
+    assert exec_res.ok and exec_res.data["counts"]["actions_executed"] == 3
     new_bundle_dir = active_ws / ".lorelab/content/youtube/OoZepwIzKXY"
     new_note = active_ws / "资料/电丸科技 ak" / f"{title}.md"
     assert (new_bundle_dir / "manifest.json").is_file()
     assert (new_bundle_dir / "source.json").is_file()
     assert (new_bundle_dir / "context-receipt.json").is_file()
     assert new_note.is_file()
+    # 旧回执字节必须原样保留，绝不被覆写
+    assert old_receipt.read_bytes() == old_receipt_bytes
+    # 仅含原件无阅读稿的包没有被伪造回执
+    assert (active_ws / ".lorelab/content/bilibili/BV124411L7L8/manifest.json").is_file()
+    assert not (active_ws / ".lorelab/content/bilibili/BV124411L7L8/context-receipt.json").exists()
+    # 公众号剪藏已登记到 .lorelab/content/wechat_clip/，且未伪造审阅回执
+    clip_bundles = list((active_ws / ".lorelab/content/wechat_clip").glob("*/manifest.json"))
+    assert len(clip_bundles) == 1
+    assert not (clip_bundles[0].parent / "context-receipt.json").exists()
+
+    # 3. 第二次执行迁移：全部已处理条目均按迁移后目标与来源一致性识别为 already_migrated，0 重复动作
+    second_res = migrate_workspace(active_ws, execute=True)
+    assert second_res.ok
+    assert second_res.data["counts"]["actions_executed"] == 0
+    assert second_res.data["counts"]["already_migrated"] == 3
 
     # 删除旧 verbatim.md 后，新版回执与 verified_context 依然完全可用（已解除对 verbatim.md 的运行依赖）
     old_verbatim.unlink()
@@ -415,15 +469,27 @@ def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
     assert v_folder == new_bundle_dir and v_note == new_note
     assert "verbatim" not in v_rcpt
 
-    # 3. 人工移动阅读稿后按 source_id 自动定位并修复回执
+    # 4. 人工移动阅读稿后按 source_id 自动定位并修复回执
     moved_note = active_ws / "资料/单篇收藏" / f"{title}.md"
     moved_note.parent.mkdir(parents=True, exist_ok=True)
     new_note.rename(moved_note)
     _, _, repaired_note, _ = verified_context(new_bundle_dir / "context-receipt.json")
     assert repaired_note == moved_note
     repaired_note.rename(new_note)
+    # 恢复回执的原始迁移字节以便测试后续回退指纹校验
+    verified_context(new_bundle_dir / "context-receipt.json")
 
-    # 4. 逆向回退恢复
+    # 5. 若迁移后用户手工修改了阅读稿，rollback 必须检测到指纹变化并拒绝回退删除，保护人工修改
+    saved_note_bytes = new_note.read_bytes()
+    new_note.write_text(new_note.read_text(encoding="utf-8") + "\n人工新增段落。\n", encoding="utf-8")
+    with pytest.raises(InputError, match="已被人工修改"):
+        rollback_migration(active_ws)
+    assert new_note.is_file() and "人工新增段落" in new_note.read_text(encoding="utf-8")
+
+    # 还原人工修改后，逆向回退成功恢复
+    new_note.write_bytes(saved_note_bytes)
     rb = rollback_migration(active_ws)
-    assert rb.ok and rb.data["removed_count"] >= 3
+    assert rb.ok and rb.data["removed_count"] >= 7
     assert old_note.is_file()
+    assert old_receipt.read_bytes() == old_receipt_bytes
+    assert clip_md.is_file()

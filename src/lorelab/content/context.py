@@ -730,8 +730,6 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
         if audit is not None:
             receipt["transcript_fidelity"] = audit
         atomic_write(primary_receipt, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
-        if primary_receipt != state / "context-receipt.json" and (state / "context-receipt.json").is_file():
-            atomic_write(state / "context-receipt.json", json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
     # 检查是否有挂起待保存的总结（waiting_context 工作流自动接续）
     if root is not None:
         from .summary import apply_pending_summary_if_any

@@ -545,8 +545,6 @@ def _fold_summary_into_note(
         else receipt_path
     )
     atomic_write(target_receipt, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
-    if target_receipt != receipt_path and receipt_path.is_file():
-        atomic_write(receipt_path, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
     index_path = None
     if root is not None:
         idx_res = rebuild_summary_index(root)
@@ -779,9 +777,19 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
     root = root or workspace.resolve_workspace()
     if root is None:
         raise InputError("需要先指定或激活 LoreLab 工作区才能重建总结索引。")
+    root = root.expanduser().resolve()
     paths = workspace.layout(root)
     materials = paths["materials"]
     index_path = paths["summary_index"]
+    link_base = root
+    try:
+        vault_str = workspace.show(root).get("vault")
+        if isinstance(vault_str, str) and vault_str:
+            vault_dir = Path(vault_str).expanduser().resolve()
+            if root.is_relative_to(vault_dir):
+                link_base = vault_dir
+    except Exception:
+        link_base = root
 
     reusable_entries: list[dict] = []
     glossary_entries: list[dict] = []
@@ -810,7 +818,8 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
                 )
             except InputError:
                 continue
-            rel_no_ext = str(md.relative_to(root)).removesuffix(".md")
+            rel_base = link_base if md.resolve().is_relative_to(link_base) else root
+            rel_no_ext = str(md.resolve().relative_to(rel_base)).removesuffix(".md")
             backlink = f"[[{rel_no_ext}\\|{note_title}]]"
             for row in parsed["reusable_knowledge"]:
                 reusable_entries.append(
