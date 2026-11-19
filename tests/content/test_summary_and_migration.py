@@ -560,6 +560,28 @@ def test_normal_ingest_into_workspace_content_and_mid_batch_crash_safety(active_
     monkeypatch.setattr(_shutil, "copy2", orig_copy2)
     latest_ledger = json.loads((active_ws / ".lorelab/state/migration/latest.json").read_text(encoding="utf-8"))
     assert len(latest_ledger["actions"]) >= 1
+    # 若崩溃后用户在未完成的 status="writing" 目标路径手写了未知内容，rollback 同样必须校验 expected_after_sha256 并拒绝误删
+    pending_target = active_ws / ".lorelab/content/wechat_clip/cubox-999888777/source.md"
+    pending_target.parent.mkdir(parents=True, exist_ok=True)
+    pending_target.write_text("user manual edit after crash", encoding="utf-8")
+    with pytest.raises(InputError, match="已被人工修改"):
+        rollback_migration(active_ws)
+    pending_target.unlink()
     rb_crash = rollback_migration(active_ws)
     assert rb_crash.ok
     assert not (active_ws / ".lorelab/content/bilibili/BVCrash1").exists()
+
+    # 4. 超长标题（>252 UTF-8 字节）在 _filename 及 migrate_workspace 下不抛错退出，正文保留完整原标题
+    long_title = "超长标题测试_" + "甲乙丙丁戊己庚辛壬癸" * 10
+    _make_video_bundle(
+        active_ws / ".lorelab/state/content",
+        "youtube",
+        "LongTitle01",
+        long_title,
+        "王局拍案",
+        ["测试超长标题字幕100"],
+    )
+    dry_long = migrate_workspace(active_ws, sample=["youtube/LongTitle01"], execute=False)
+    assert dry_long.ok and dry_long.data["counts"]["source_only_register"] == 1
+    prep_long = prepare_context(settings, "youtube/LongTitle01")
+    assert len(Path(prep_long.data["context"]).name.encode("utf-8")) <= 252
