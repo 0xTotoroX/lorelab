@@ -234,12 +234,24 @@ def prepare_task(
             raise InputError("原生参数需要 --operation。")
         inputs = parse_inputs(url, inputs_file)
     chosen = selected_provider(settings, provider)
+    parsed_outputs = parse_outputs(want, optional)
+    resolved_output = (output or settings.output_dir).expanduser().resolve()
+    resolved_control = settings.storage.control_dir.expanduser().resolve() if settings.storage.control_dir else None
+    if (
+        output is None
+        and {o.kind for o in parsed_outputs} == {"source"}
+        and resolved_control is not None
+        and resolved_control.parts[-3:] == (".lorelab", "state", "content")
+        and (resolved_control.parents[1] / "workspace.json").is_file()
+    ):
+        resolved_output = (resolved_control.parents[1] / "content").resolve()
+        resolved_control = None
     try:
         spec = TaskSpec(
             inputs=inputs,
-            outputs=parse_outputs(want, optional),
-            output=(output or settings.output_dir).expanduser().resolve(),
-            control_dir=settings.storage.control_dir.expanduser().resolve() if settings.storage.control_dir else None,
+            outputs=parsed_outputs,
+            output=resolved_output,
+            control_dir=resolved_control,
             provider=chosen,
             fallback=fallback,
             audio_provider=audio_provider,

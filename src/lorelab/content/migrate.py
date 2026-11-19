@@ -165,6 +165,7 @@ def _is_target_bundle_synced(
     expected_primary_path: str,
     expected_primary_sha256: str,
     *,
+    root: Path | None = None,
     require_receipt: bool = False,
     expected_note_path: Path | None = None,
     expected_body_sha256: str | None = None,
@@ -187,7 +188,7 @@ def _is_target_bundle_synced(
         if not rcpt_file.is_file() or expected_note_path is None or not expected_note_path.is_file():
             return False
         try:
-            _, _, v_note, v_rcpt = verified_context(rcpt_file)
+            _, _, v_note, v_rcpt = verified_context(rcpt_file, root=root)
         except Exception:
             return False
         if v_note.resolve() != expected_note_path.resolve():
@@ -275,9 +276,21 @@ def _inventory_wechat_clips(
             source_ref.cache_identity,
             "source.md",
             raw_sha,
+            root=root,
             require_receipt=False,
         ):
             already_synced.append({"key": key, "path": rel, "bundle": str(target_bundle_dir)})
+            continue
+        dest_md = target_bundle_dir / "source.md"
+        if dest_md.exists() and (not dest_md.is_file() or file_sha256(dest_md) != raw_sha):
+            clip_conflicts.append(
+                {
+                    "key": key,
+                    "path": rel,
+                    "bundle": str(target_bundle_dir),
+                    "reason": "target_clip_source_md_hash_conflict",
+                }
+            )
             continue
 
         to_register.append(
@@ -419,6 +432,7 @@ def migrate_workspace(
             bundle.source.cache_identity,
             primary.path,
             primary.sha256,
+            root=root,
             require_receipt=chosen_note is not None,
             expected_note_path=target_note_path if chosen_note is not None else None,
             expected_body_sha256=expected_body_sha,
@@ -515,17 +529,23 @@ def migrate_workspace(
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         ledger_path = mig_dir / f"migration-{run_id}.json"
 
-        # 写前事务清单（pre-write journal）：先持久化计划，再逐项写入并登记 before/after 快照
-        pre_journal = {
+        # 写前事务清单（pre-write journal）：每项写入前后实时落盘，防中途崩溃丢失已写明细
+        journal = {
             "run_id": run_id,
             "status": "in_progress",
             "workspace": str(root),
             "started_at": datetime.now(UTC).isoformat(),
             "planned_bundles": [op["plan"] for op in planned_bundle_ops],
             "planned_wechat_clips": clips_to_register,
-            "actions": [],
+            "actions": actions_executed,
         }
-        atomic_write(ledger_path, json.dumps(pre_journal, ensure_ascii=False, indent=2) + "\n")
+
+        def _flush_journal():
+            payload = json.dumps(journal, ensure_ascii=False, indent=2) + "\n"
+            atomic_write(ledger_path, payload)
+            atomic_write(mig_dir / "latest.json", payload)
+
+        _flush_journal()
 
         for op in planned_bundle_ops:
             item_plan = op["plan"]
@@ -538,20 +558,34 @@ def migrate_workspace(
             upgraded_note_text = op["upgraded_note_text"]
             receipt_data = op["receipt_data"]
 
-            file_records: list[dict] = []
-            target_bundle_dir.mkdir(parents=True, exist_ok=True)
             dest_primary = target_bundle_dir / primary.path
+            manifest_target = target_bundle_dir / "manifest.json"
+            new_receipt_path = target_bundle_dir / "context-receipt.json"
+
+            # 逐项写前登记（捕获写前状态并先行落盘）
+            planned_targets = [dest_primary, manifest_target]
+            if chosen_note is not None and upgraded_note_text is not None:
+                planned_targets.extend([target_note_path, new_receipt_path])
+            file_records: list[dict] = []
+            for tpath in planned_targets:
+                existed = tpath.is_file()
+                file_records.append(
+                    {
+                        "path": str(tpath),
+                        "existed_before": existed,
+                        "before_b64": base64.b64encode(tpath.read_bytes()).decode("ascii") if existed else None,
+                        "after_sha256": file_sha256(tpath) if existed else None,
+                    }
+                )
+            act_entry = {"key": item_plan["key"], "status": "writing", "files": file_records}
+            actions_executed.append(act_entry)
+            _flush_journal()
+
+            target_bundle_dir.mkdir(parents=True, exist_ok=True)
             dest_primary.parent.mkdir(parents=True, exist_ok=True)
             if not dest_primary.is_file():
                 shutil.copy2(primary_path, dest_primary)
-                file_records.append(
-                    {
-                        "path": str(dest_primary),
-                        "existed_before": False,
-                        "before_b64": None,
-                        "after_sha256": file_sha256(dest_primary),
-                    }
-                )
+            file_records[0]["after_sha256"] = file_sha256(dest_primary)
 
             single_artifact = Artifact(
                 path=primary.path,
@@ -582,37 +616,14 @@ def migrate_workspace(
                 artifacts=[single_artifact],
                 context_fingerprint=None,
             )
-            manifest_target = target_bundle_dir / "manifest.json"
-            existed_manifest = manifest_target.is_file()
-            before_manifest = (
-                base64.b64encode(manifest_target.read_bytes()).decode("ascii") if existed_manifest else None
-            )
             atomic_write(manifest_target, new_bundle.model_dump_json(indent=2) + "\n")
-            file_records.append(
-                {
-                    "path": str(manifest_target),
-                    "existed_before": existed_manifest,
-                    "before_b64": before_manifest,
-                    "after_sha256": file_sha256(manifest_target),
-                }
-            )
+            file_records[1]["after_sha256"] = file_sha256(manifest_target)
 
             if chosen_note is not None and upgraded_note_text is not None:
                 _, new_source_path, _, new_fp, _ = _source_descriptors(target_bundle_dir)
-                existed_note = target_note_path.is_file()
-                before_note = (
-                    base64.b64encode(target_note_path.read_bytes()).decode("ascii") if existed_note else None
-                )
                 target_note_path.parent.mkdir(parents=True, exist_ok=True)
                 atomic_write(target_note_path, upgraded_note_text)
-                file_records.append(
-                    {
-                        "path": str(target_note_path),
-                        "existed_before": existed_note,
-                        "before_b64": before_note,
-                        "after_sha256": file_sha256(target_note_path),
-                    }
-                )
+                file_records[2]["after_sha256"] = file_sha256(target_note_path)
 
                 # 只在 .lorelab/content/<plat>/<id>/context-receipt.json 签发新回执，绝不覆写旧 .lorelab/state/contexts/ 下的历史回执字节！
                 new_receipt = {
@@ -633,40 +644,48 @@ def migrate_workspace(
                 }
                 if receipt_data and "transcript_fidelity" in receipt_data:
                     new_receipt["transcript_fidelity"] = receipt_data["transcript_fidelity"]
-                new_receipt_path = target_bundle_dir / "context-receipt.json"
-                existed_rcpt = new_receipt_path.is_file()
-                before_rcpt = (
-                    base64.b64encode(new_receipt_path.read_bytes()).decode("ascii") if existed_rcpt else None
-                )
                 atomic_write(new_receipt_path, json.dumps(new_receipt, ensure_ascii=False, indent=2) + "\n")
-                file_records.append(
-                    {
-                        "path": str(new_receipt_path),
-                        "existed_before": existed_rcpt,
-                        "before_b64": before_rcpt,
-                        "after_sha256": file_sha256(new_receipt_path),
-                    }
-                )
+                file_records[3]["after_sha256"] = file_sha256(new_receipt_path)
 
-            actions_executed.append({"key": item_plan["key"], "files": file_records})
+            act_entry["status"] = "completed"
+            _flush_journal()
 
         for clip in clips_to_register:
             target_bundle_dir = Path(clip["to_bundle"])
             _check_inside_workspace(root, target_bundle_dir)
-            target_bundle_dir.mkdir(parents=True, exist_ok=True)
             src_md = Path(clip["abs_path"])
             dest_md = target_bundle_dir / "source.md"
-            file_records = []
-            if not dest_md.is_file():
-                shutil.copy2(src_md, dest_md)
-                file_records.append(
+            manifest_target = target_bundle_dir / "manifest.json"
+            if dest_md.exists() and (not dest_md.is_file() or file_sha256(dest_md) != clip["sha256"]):
+                conflicts_or_missing.append(
                     {
-                        "path": str(dest_md),
-                        "existed_before": False,
-                        "before_b64": None,
-                        "after_sha256": file_sha256(dest_md),
+                        "key": clip["key"],
+                        "path": clip["path"],
+                        "bundle": str(target_bundle_dir),
+                        "reason": "target_clip_source_md_hash_conflict",
                     }
                 )
+                continue
+            file_records = []
+            for tpath in (dest_md, manifest_target):
+                existed = tpath.is_file()
+                file_records.append(
+                    {
+                        "path": str(tpath),
+                        "existed_before": existed,
+                        "before_b64": base64.b64encode(tpath.read_bytes()).decode("ascii") if existed else None,
+                        "after_sha256": file_sha256(tpath) if existed else None,
+                    }
+                )
+            act_entry = {"key": clip["key"], "status": "writing", "files": file_records}
+            actions_executed.append(act_entry)
+            _flush_journal()
+
+            target_bundle_dir.mkdir(parents=True, exist_ok=True)
+            if not dest_md.is_file():
+                shutil.copy2(src_md, dest_md)
+            file_records[0]["after_sha256"] = file_sha256(dest_md)
+
             sref = SourceRef.model_validate(clip["source_ref"])
             item = MediaItem(
                 source=sref,
@@ -701,30 +720,14 @@ def migrate_workspace(
                 files={"manifest.json": "manifest.json", "source.md": "source.md"},
                 artifacts=[clip_artifact],
             )
-            manifest_target = target_bundle_dir / "manifest.json"
-            existed_manifest = manifest_target.is_file()
-            before_manifest = (
-                base64.b64encode(manifest_target.read_bytes()).decode("ascii") if existed_manifest else None
-            )
             atomic_write(manifest_target, clip_bundle.model_dump_json(indent=2) + "\n")
-            file_records.append(
-                {
-                    "path": str(manifest_target),
-                    "existed_before": existed_manifest,
-                    "before_b64": before_manifest,
-                    "after_sha256": file_sha256(manifest_target),
-                }
-            )
-            actions_executed.append({"key": clip["key"], "files": file_records})
+            file_records[1]["after_sha256"] = file_sha256(manifest_target)
+            act_entry["status"] = "completed"
+            _flush_journal()
 
-        final_journal = {
-            **pre_journal,
-            "status": "completed",
-            "completed_at": datetime.now(UTC).isoformat(),
-            "actions": actions_executed,
-        }
-        atomic_write(ledger_path, json.dumps(final_journal, ensure_ascii=False, indent=2) + "\n")
-        atomic_write(mig_dir / "latest.json", ledger_path.read_text(encoding="utf-8"))
+        journal["status"] = "completed"
+        journal["completed_at"] = datetime.now(UTC).isoformat()
+        _flush_journal()
 
     return CommandResult(
         ok=True,
@@ -770,18 +773,20 @@ def rollback_migration(root: Path | None = None, *, ledger_file: Path | None = N
     if ledger.get("workspace") and Path(ledger["workspace"]).resolve() != root:
         raise InputError("迁移账本不属于当前工作区，拒绝跨库回退。")
 
-    # 第一步：全量预检（边界检查 + 符号链接检查 + 迁移后人工修改指纹核对）
+    # 第一步：全量预检（边界检查 + 符号链接检查 + 已完成项的迁移后人工修改指纹核对）
     all_records: list[dict] = []
     for act in reversed(ledger.get("actions", [])):
+        completed_act = act.get("status", "completed") == "completed"
         for rec in reversed(act.get("files", [])):
             p = Path(rec["path"])
             _check_inside_workspace(root, p)
             if p.exists():
                 if not p.is_file():
                     raise InputError(f"回退目标不是普通文件：{p}")
-                current_sha = file_sha256(p)
-                if current_sha != rec.get("after_sha256"):
-                    raise InputError(f"迁移后文件已被人工修改（指纹不一致），拒绝回退删除或覆盖：{p}")
+                if completed_act and rec.get("after_sha256") is not None:
+                    current_sha = file_sha256(p)
+                    if current_sha != rec.get("after_sha256"):
+                        raise InputError(f"迁移后文件已被人工修改（指纹不一致），拒绝回退删除或覆盖：{p}")
             all_records.append(rec)
 
     # 第二步：预检全部通过后，按逆序恢复原字节或移除新增文件

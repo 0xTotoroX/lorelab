@@ -493,3 +493,73 @@ def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
     assert old_note.is_file()
     assert old_receipt.read_bytes() == old_receipt_bytes
     assert clip_md.is_file()
+
+
+def test_normal_ingest_into_workspace_content_and_mid_batch_crash_safety(active_ws, settings, tmp_path, monkeypatch):
+    from soota.tasks.entry import ingest
+    from soota.tasks.runner import resume
+
+    # 1. 从普通 ingest 采集本地 MD 文件，直接落盘 .lorelab/content/local/<id>/，无 source-files/ 嵌套，且支持 resume
+    local_md = tmp_path / "真實本地文章.md"
+    local_md.write_text("# 真實本地文章\n\n第一段內容。\n\n第二段內容。\n", encoding="utf-8")
+    prep = prepare_context(settings, str(local_md), provider="local")
+    assert prep.code == "waiting_context"
+    bundle_dir = Path(prep.data["source_bundle"])
+    assert bundle_dir.parent == active_ws / ".lorelab/content/local"
+    assert "source-files" not in bundle_dir.parts
+    job_id = prep.data["source_job_id"]
+    resumed = resume(settings, job_id)
+    assert resumed.ok
+    assert Path(resumed.data["output"]) == bundle_dir
+
+    # 2. 微信剪藏若目标 source.md 已存在且字节不同，必须报冲突跳过，绝不跳过复制却签新 manifest
+    clip_dir = active_ws / "资料/微信公众号/测试作者"
+    clip_dir.mkdir(parents=True, exist_ok=True)
+    clip_file = clip_dir / "冲突测试剪藏.md"
+    clip_file.write_text(
+        '---\ntitle: "冲突测试剪藏"\ncubox_id: "999888777"\n---\n\n# 冲突测试剪藏\n\n真实剪藏正文。\n',
+        encoding="utf-8",
+    )
+    conflict_target = active_ws / ".lorelab/content/wechat_clip/cubox-999888777"
+    conflict_target.mkdir(parents=True, exist_ok=True)
+    (conflict_target / "source.md").write_text(" tampered different bytes ", encoding="utf-8")
+    mig_conflict = migrate_workspace(active_ws, sample=["wechat_clip/cubox-999888777"], execute=True)
+    assert mig_conflict.data["counts"]["conflicts_or_missing"] == 1
+    assert mig_conflict.data["conflicts_or_missing"][0]["reason"] == "target_clip_source_md_hash_conflict"
+    assert not (conflict_target / "manifest.json").exists()
+    (conflict_target / "source.md").unlink()
+    conflict_target.rmdir()
+
+    # 3. 模拟批量迁移中途崩溃：第一项已写完，第二项抛出异常中断，验证 latest.json 已持久化第一项并可安全回退
+    _make_video_bundle(
+        active_ws / ".lorelab/state/content",
+        "bilibili",
+        "BVCrash1",
+        "崩溃测试视频1",
+        "硬件茶谈",
+        ["测试字幕1"],
+    )
+    import shutil as _shutil
+
+    orig_copy2 = _shutil.copy2
+    calls = []
+
+    def crash_on_second(src, dst, *a, **kw):
+        calls.append(str(dst))
+        if len(calls) >= 2:
+            raise OSError("simulated mid-batch crash")
+        return orig_copy2(src, dst, *a, **kw)
+
+    monkeypatch.setattr(_shutil, "copy2", crash_on_second)
+    with pytest.raises(OSError, match="simulated mid-batch crash"):
+        migrate_workspace(
+            active_ws,
+            sample=["bilibili/BVCrash1", "wechat_clip/cubox-999888777"],
+            execute=True,
+        )
+    monkeypatch.setattr(_shutil, "copy2", orig_copy2)
+    latest_ledger = json.loads((active_ws / ".lorelab/state/migration/latest.json").read_text(encoding="utf-8"))
+    assert len(latest_ledger["actions"]) >= 1
+    rb_crash = rollback_migration(active_ws)
+    assert rb_crash.ok
+    assert not (active_ws / ".lorelab/content/bilibili/BVCrash1").exists()

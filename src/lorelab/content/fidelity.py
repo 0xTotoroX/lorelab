@@ -134,7 +134,7 @@ def check_transcript_reading(segments: list[dict], markdown: str) -> dict:
         raise InputError(f"字幕保真核验失败：口语阅读稿出现了原字幕未包含的新增数值 {added_numbers}。")
     if missing_numbers:
         raise InputError(f"字幕保真核验失败：口语阅读稿遗漏了原字幕中的数值 {missing_numbers}。")
-    if len(source) >= 10 and len(candidate) < int(len(source) * 0.45):
+    if len(source) >= 10 and len(candidate) < int(len(source) * 0.80):
         raise InputError("字幕保真核验失败：文稿未完整保留原字幕。")
     return {
         "policy": READING_POLICY,
