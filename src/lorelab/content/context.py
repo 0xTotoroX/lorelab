@@ -53,15 +53,25 @@ def _safe_segment(value: str, *, label: str = "目录名") -> str:
     return name
 
 
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    out = encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip(". ")
+    return out
+
+
 def _filename(title: str, *, suffix_tag: str | None = None) -> str:
-    # 保留原题，仅对跨平台文件系统禁止的字符作最小替换。
-    name = _safe_segment(title, label="来源标题")
-    if suffix_tag:
-        tag = _safe_segment(suffix_tag, label="消歧标识")
-        name = f"{name}（{tag}）"
-    if len(name.encode("utf-8")) > 252:
-        raise InputError("来源标题超过文件名长度上限，需要明确可用的文件名。")
-    return name + ".md"
+    # 保留原题，仅对跨平台文件系统禁止的字符作最小替换；标题过长时采用可读截断消歧名（正文 H1 仍保留完整原标题）。
+    base_name = _safe_segment(title, label="来源标题")
+    tag_part = f"（{_safe_segment(suffix_tag, label='消歧标识')}）" if suffix_tag else ""
+    full_name = f"{base_name}{tag_part}"
+    if len(full_name.encode("utf-8")) > 240:
+        digest8 = hashlib.sha256(title.encode("utf-8")).hexdigest()[:8]
+        tail = tag_part if tag_part else f"（{digest8}）"
+        budget = max(32, 240 - len((f"…{tail}").encode("utf-8")))
+        full_name = f"{_truncate_utf8(base_name, budget)}…{tail}"
+    return full_name + ".md"
 
 
 def split_note_parts(text: str) -> tuple[dict, str | None, str]:
