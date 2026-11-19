@@ -1,6 +1,6 @@
 """[INPUT]: Soota 来源文件包和 Agent 实读后提交的来源文稿。
 [OUTPUT]: 内部提取/证据、保真整理请求、按原标题命名的资料文稿、属性及核验回执。
-[POS]: 单来源文件到可读文稿的边界；字幕只作繁简/标点/分段，保护原件与人工修改。
+[POS]: 单来源文件到可读文稿的边界；支持口语阅读稿与严格原话策略，保护原件与人工修改。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
 
@@ -21,48 +21,128 @@ from soota.models import CaptionPayload, CommandResult, TranscriptMode
 from soota.storage.atomic import atomic_write
 from soota.tasks.state import _bundle_lock
 
-from .fidelity import INSTRUCTIONS as TRANSCRIPT_INSTRUCTIONS
-from .fidelity import POLICY, check_transcript, transcript_reference
+from .fidelity import (
+    INSTRUCTIONS as TRANSCRIPT_INSTRUCTIONS,
+    POLICY,
+    READING_INSTRUCTIONS,
+    READING_POLICY,
+    SUMMARY_BLOCK_RE,
+    check_transcript,
+    check_transcript_reading,
+    strip_managed_summary,
+    transcript_reference,
+)
 
 
 class ContextSubmission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_fingerprint: str
     reviewed_complete: StrictBool
-    context_markdown: str
+    context_markdown: str | None = None
+    reading_markdown: str | None = None
+    transcript_policy: str | None = None
 
 
-def _filename(title: str) -> str:
-    # 保留原题，仅对跨平台文件系统禁止的字符作最小替换。
+def _safe_segment(value: str, *, label: str = "目录名") -> str:
     replacements = str.maketrans('/\\:*?"<>|', "／＼：＊？＂＜＞｜")
-    name = re.sub(r"[\x00-\x1f]", " ", title).translate(replacements).strip().rstrip(". ")
-    if not name or name in {".", ".."}:
-        raise InputError("来源标题不能用作文件名。")
+    name = re.sub(r"[\x00-\x1f]", " ", value).translate(replacements).strip().rstrip(". ")
+    if not name or name in {".", ".."} or "/" in name or "\\" in name:
+        raise InputError(f"{label}不能用作安全路径片段。")
     if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", name.split(".", 1)[0], re.IGNORECASE):
         name = "_" + name
+    return name
+
+
+def _filename(title: str, *, suffix_tag: str | None = None) -> str:
+    # 保留原题，仅对跨平台文件系统禁止的字符作最小替换。
+    name = _safe_segment(title, label="来源标题")
+    if suffix_tag:
+        tag = _safe_segment(suffix_tag, label="消歧标识")
+        name = f"{name}（{tag}）"
     if len(name.encode("utf-8")) > 252:
         raise InputError("来源标题超过文件名长度上限，需要明确可用的文件名。")
     return name + ".md"
 
 
-def _with_properties(text: str, title: str, bundle) -> str:
-    properties = {}
-    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.DOTALL)
+def split_note_parts(text: str) -> tuple[dict, str | None, str]:
+    """拆分受管阅读稿为 (frontmatter_dict, managed_summary_block, pure_reading_body)。"""
+    properties: dict = {}
+    rest = text
+    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", rest, re.DOTALL)
     if match:
         try:
-            properties = yaml.safe_load(match[1]) or {}
+            loaded = yaml.safe_load(match[1]) or {}
         except yaml.YAMLError as exc:
             raise InputError("文稿的笔记属性不是有效 YAML。") from exc
-        if not isinstance(properties, dict):
+        if not isinstance(loaded, dict):
             raise InputError("文稿的笔记属性必须是键值对象。")
-        text = text[match.end() :].lstrip("\r\n")
-    properties.update(title=title, url=bundle.source.canonical_url, platform=bundle.source.platform)
+        properties = dict(loaded)
+        rest = rest[match.end() :].lstrip("\r\n")
+    summary_match = SUMMARY_BLOCK_RE.search(rest)
+    summary_block = summary_match.group(0).strip() + "\n" if summary_match else None
+    pure_body = SUMMARY_BLOCK_RE.sub("", rest).strip() + "\n" if rest.strip() else ""
+    pure_body = re.sub(r"\n{3,}", "\n\n", pure_body)
+    return properties, summary_block, pure_body
+
+
+def compute_body_sha256(text: str) -> str:
+    _, _, pure_body = split_note_parts(text)
+    return hashlib.sha256(pure_body.encode("utf-8")).hexdigest()
+
+
+def compute_summary_sha256(text: str) -> str | None:
+    _, summary_block, _ = split_note_parts(text)
+    if not summary_block:
+        return None
+    return hashlib.sha256(summary_block.encode("utf-8")).hexdigest()
+
+
+def compose_note(
+    properties: dict,
+    pure_body: str,
+    summary_block: str | None = None,
+) -> str:
+    frontmatter = "---\n" + yaml.safe_dump(properties, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n"
+    body = pure_body.strip()
+    if summary_block:
+        summary_clean = summary_block.strip()
+        lines = body.splitlines()
+        if lines and lines[0].startswith("# "):
+            h1 = lines[0]
+            remainder = "\n".join(lines[1:]).lstrip("\r\n")
+            if remainder:
+                body = f"{h1}\n\n{summary_clean}\n\n{remainder}"
+            else:
+                body = f"{h1}\n\n{summary_clean}"
+        else:
+            body = f"{summary_clean}\n\n{body}"
+    return frontmatter + body + "\n"
+
+
+def _with_properties(
+    text: str,
+    title: str,
+    bundle,
+    *,
+    existing_properties: dict | None = None,
+    existing_summary_block: str | None = None,
+) -> str:
+    properties, inline_summary, pure_body = split_note_parts(text)
+    merged = dict(existing_properties or {})
+    merged.update(properties)
+    merged.update(
+        title=title,
+        url=bundle.source.canonical_url,
+        platform=bundle.source.platform,
+        source_id=bundle.source.cache_identity,
+    )
     if bundle.metadata.get("creator"):
-        properties["author"] = bundle.metadata["creator"]
-    return "---\n" + yaml.safe_dump(properties, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + text
+        merged["author"] = bundle.metadata["creator"]
+    summary_to_keep = inline_summary if inline_summary is not None else existing_summary_block
+    return compose_note(merged, pure_body, summary_to_keep)
 
 
-def _source(folder: Path):
+def _source_descriptors(folder: Path):
     bundle = load_bundle(folder)
     if verify_artifacts(folder, bundle):
         raise InputError("来源包文件缺失或发生变化，未提取或接收文稿。")
@@ -83,17 +163,26 @@ def _source(folder: Path):
         format = "soota-segments-document"
     elif known.path == "transcript.md":
         format = "soota-transcript-markdown"
-    descriptor = {
+    clean_meta = {k: v for k, v in bundle.metadata.items() if k != "task"}
+    stable_descriptor = {
         "source": bundle.source.model_dump(mode="json"),
-        "metadata": bundle.metadata,
-        "path": str(path),
+        "metadata": clean_meta,
+        "path": known.path,
         "sha256": known.sha256,
         "format": format,
         "attributes": known.attributes,
     }
-    # 任务状态可变，不属于正文；文稿请求绑定来源身份、元数据和实际来源字节。
-    descriptor["metadata"] = {k: v for k, v in bundle.metadata.items() if k != "task"}
-    fingerprint = hashlib.sha256(json.dumps(descriptor, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    legacy_descriptor = {
+        **stable_descriptor,
+        "path": str(path),
+    }
+    fingerprint = hashlib.sha256(json.dumps(stable_descriptor, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    legacy_fp = hashlib.sha256(json.dumps(legacy_descriptor, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    return bundle, path, format, fingerprint, legacy_fp
+
+
+def _source(folder: Path):
+    bundle, path, format, fingerprint, _ = _source_descriptors(folder)
     return bundle, path, format, fingerprint
 
 
@@ -105,13 +194,16 @@ def _extract(bundle, path: Path, format: str) -> dict:
         raise SourceError("该来源需要专用文档或音视频提取器；未将二进制文件冒充正文。") from exc
     title = bundle.metadata.get("title") or bundle.source.id
     if format in {"md", "markdown", "txt", "text"}:
-        return {"kind": "article", "title": title, "text": text, "scope": "unknown"}
+        scope = bundle.content.scope if bundle.content and bundle.content.scope != "unknown" else "full"
+        return {"kind": "article", "title": title, "text": text, "scope": scope}
     if format in {"html", "wechat-html"}:
-        if bundle.source.platform == "wechat_mp":
+        if bundle.source.platform == "wechat_mp" or format == "wechat-html":
             from soota.content.wechat import parse_article
 
             article = parse_article(text, bundle.source.canonical_url)
-            return {"kind": "article", "title": article.title or title, "text": article.body, "scope": "unknown"}
+            raw_meta = article.raw if isinstance(article.raw, dict) else {}
+            scope = raw_meta.get("content_scope", "full")
+            return {"kind": "article", "title": article.title or title, "text": article.body, "scope": scope}
         from bs4 import BeautifulSoup
         from markdownify import markdownify
 
@@ -159,22 +251,209 @@ def _extract(bundle, path: Path, format: str) -> dict:
     return {
         "kind": "transcript",
         "title": title,
-        "scope": "unknown",
+        "scope": "full",
         "segments": [s.model_dump(mode="json") for s in segments],
     }
 
 
-def prepare_context(settings, input: str, *, output: Path | None = None, provider: str = "auto", max_cost=0):
+def _normalize_creator_key(name: str) -> str:
+    return re.sub(r"\s+", "", name).lower()
+
+
+def resolve_creator_name(root: Path, bundle) -> str | None:
+    """按已核验/已登记的关注名单与追踪索引决定博主目录名；未命中则返回 None（归入单篇收藏）。"""
+    from lorelab import workspace
+
+    paths = workspace.layout(root)
+    registry_path = paths["tracking_registry"]
+    if not registry_path.is_file():
+        return None
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    creators = registry.get("creators", [])
+    if not isinstance(creators, list):
+        return None
+    by_id = {c["id"]: c["name"] for c in creators if isinstance(c, dict) and "id" in c and "name" in c}
+    cache_id = bundle.source.cache_identity
+
+    # 1. 先查 tracking 状态索引中已归属的条目
+    state_index = paths["tracking_state"] / "index.json"
+    if state_index.is_file():
+        try:
+            state_data = json.loads(state_index.read_text(encoding="utf-8"))
+            item_row = state_data.get("items", {}).get(cache_id)
+            if isinstance(item_row, dict) and item_row.get("creator_id") in by_id:
+                return _safe_segment(by_id[item_row["creator_id"]], label="博主目录名")
+        except (OSError, ValueError):
+            pass
+
+    # 2. 查公众号 __biz 关联
+    prov = bundle.metadata.get("provenance", {})
+    wechat_meta = prov.get("wechat", {}) if isinstance(prov, dict) else {}
+    biz = wechat_meta.get("__biz") or bundle.metadata.get("wechat_biz") or bundle.metadata.get("__biz")
+    if biz:
+        for creator in creators:
+            for acc in creator.get("accounts", []):
+                if acc.get("wechat_biz") == biz:
+                    return _safe_segment(creator["name"], label="博主目录名")
+
+    # 3. 查来源上的作者/频道名与同平台已登记博主
+    creator_raw = bundle.metadata.get("creator") or bundle.metadata.get("author") or ""
+    if isinstance(creator_raw, str) and creator_raw.strip():
+        norm = _normalize_creator_key(creator_raw)
+        for creator in creators:
+            cname = creator.get("name", "")
+            if not cname:
+                continue
+            if _normalize_creator_key(cname) == norm or (
+                len(_normalize_creator_key(cname)) >= 2 and _normalize_creator_key(cname) in norm
+            ):
+                accounts = creator.get("accounts", [])
+                if not accounts or any(a.get("source", {}).get("platform") == bundle.source.platform for a in accounts):
+                    return _safe_segment(cname, label="博主目录名")
+    return None
+
+
+def resolve_materials_dir(root: Path, bundle) -> Path:
+    from lorelab import workspace
+
+    materials = workspace.layout(root)["materials"]
+    creator_dir = resolve_creator_name(root, bundle)
+    target = materials / (creator_dir or "单篇收藏")
+    if not target.resolve().is_relative_to(materials.resolve()):
+        raise InputError("资料输出目录越界。")
+    return target
+
+
+def resolve_source_folder(input_value: str, root: Path | None = None) -> Path | None:
+    """支持直接传入包目录、manifest.json、context-receipt.json、阅读稿 .md 或来源键如 youtube/L3-4Kc4qpcQ。"""
+    candidate = Path(input_value).expanduser()
+    if candidate.is_file() and candidate.name == "manifest.json":
+        return candidate.parent.resolve()
+    if candidate.is_dir() and (candidate / "manifest.json").is_file():
+        return candidate.resolve()
+    if candidate.is_file() and candidate.name == "context-receipt.json":
+        folder, _, _, _ = verified_context(candidate)
+        return folder.resolve()
+    if candidate.is_file() and candidate.suffix.lower() == ".md":
+        try:
+            folder, _, _, _ = verified_context(candidate)
+            return folder.resolve()
+        except InputError:
+            pass
+    if root is not None:
+        key = input_value.strip().strip("/")
+        if ":" in key and "/" not in key:
+            parts = key.split(":")
+            if len(parts) == 3:
+                key = f"{parts[0]}/{parts[2]}"
+        if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", key):
+            plat, ident = key.split("/", 1)
+            for base in (
+                root / ".lorelab/content",
+                root / ".lorelab/state/content/source-files",
+                root / ".lorelab/state/content",
+            ):
+                probe = (base / plat / ident).resolve()
+                if probe.is_relative_to(root.resolve()) and (probe / "manifest.json").is_file():
+                    return probe
+    return None
+
+
+def _resolve_output_filepath(output_dir: Path, title: str, bundle) -> Path:
+    base = output_dir / _filename(title)
+    if not base.exists():
+        return base
+    try:
+        props, _, _ = split_note_parts(base.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, InputError):
+        return base
+    existing_sid = props.get("source_id")
+    existing_url = props.get("url")
+    # 仅当目标文件明确登记了另一来源的身份或不同 URL 时，才当作同名异源作品消歧；未登记文件留给 write_context 报人工冲突。
+    if (existing_sid and existing_sid != bundle.source.cache_identity) or (
+        existing_url and bundle.source.canonical_url and existing_url != bundle.source.canonical_url
+    ):
+        tag = f"{bundle.source.platform}-{bundle.source.id}"
+        return output_dir / _filename(title, suffix_tag=tag)
+    return base
+
+
+def _relpath_if_inside(path: Path, root: Path | None) -> str | None:
+    if root is None:
+        return None
+    try:
+        return str(path.resolve().relative_to(root.resolve()))
+    except ValueError:
+        return None
+
+
+def _find_receipt_for_note(note_path: Path, root: Path | None) -> Path | None:
+    note_resolved = note_path.expanduser().resolve()
+    props = {}
+    if note_resolved.is_file():
+        try:
+            props, _, _ = split_note_parts(note_resolved.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, InputError):
+            props = {}
+    source_id = props.get("source_id")
+    if root is not None and isinstance(source_id, str) and source_id.count(":") == 2:
+        plat, _, ident = source_id.split(":", 2)
+        for base in (
+            root / ".lorelab/content",
+            root / ".lorelab/state/content/source-files",
+            root / ".lorelab/state/content",
+        ):
+            cand = base / plat / ident / "context-receipt.json"
+            if cand.is_file():
+                return cand
+    if root is not None:
+        for base in (root / ".lorelab/content", root / ".lorelab/state/contexts", root / ".lorelab/state/content"):
+            if not base.is_dir():
+                continue
+            for rpath in base.rglob("context-receipt.json"):
+                try:
+                    data = json.loads(rpath.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                rel = data.get("context_relpath")
+                ctx = (root / rel).resolve() if isinstance(rel, str) else Path(data.get("context", "")).resolve()
+                if ctx == note_resolved or (source_id and data.get("source_id") == source_id):
+                    return rpath
+    return None
+
+
+def prepare_context(
+    settings,
+    input: str,
+    *,
+    output: Path | None = None,
+    provider: str = "auto",
+    max_cost=0,
+    policy: str = "auto",
+):
+    from soota.config import StorageConfig
     from soota.tasks.entry import ingest
 
     from lorelab import workspace
 
-    candidate = Path(input).expanduser()
-    folder = candidate.parent if candidate.name == "manifest.json" else candidate
+    root = workspace.resolve_workspace()
+    folder = resolve_source_folder(input, root)
     acquisition = None
-    if not (folder.is_dir() and (folder / "manifest.json").is_file()):
+    if folder is None:
+        ingest_settings = settings
+        if root is not None:
+            source_root = workspace.layout(root)["source"]
+            ingest_settings = settings.model_copy(
+                update={
+                    "output_dir": source_root,
+                    "storage": StorageConfig(control_dir=None, jobs_dir=settings.jobs_dir),
+                }
+            )
         acquisition = ingest(
-            settings,
+            ingest_settings,
             input,
             want="source",
             provider=provider,
@@ -186,35 +465,52 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
         )
         if not acquisition.ok:
             return acquisition
-        folder = Path(acquisition.data["manifest"]).parent
-    bundle, path, format, fingerprint = _source(folder)
+        folder = Path(acquisition.data["manifest"]).parent.resolve()
+        if (
+            root is not None
+            and folder.parent.name == "source-files"
+            and folder.parent.parent == workspace.layout(root)["source"].resolve()
+        ):
+            target_folder = workspace.layout(root)["source"].resolve() / folder.relative_to(folder.parent)
+            if not target_folder.exists():
+                target_folder.parent.mkdir(parents=True, exist_ok=True)
+                folder.rename(target_folder)
+                folder = target_folder
+    bundle, path, format, fingerprint, _ = _source_descriptors(folder)
     if output is None:
-        if not isinstance(bundle, BundleV3):
+        if root is not None:
+            output = resolve_materials_dir(root, bundle)
+        elif isinstance(bundle, BundleV3):
+            output = bundle.raw_root
+        else:
             raise InputError("请用 --output 指定资料文稿目录；不猜测或覆盖来源文件目录。")
-        output = bundle.raw_root
     output = output.expanduser().absolute()
     if output.resolve() != output or output.is_relative_to(folder.resolve()) or folder.resolve().is_relative_to(output):
         raise InputError("资料文稿目录必须与来源控制包分离，且不能经过符号链接。")
-    root = workspace.resolve_workspace()
     state_root = workspace.layout(root)["state"] if root else settings.data_dir
     identity = hashlib.sha256(
         json.dumps([str(folder.resolve()), str(output)], ensure_ascii=False).encode()
     ).hexdigest()[:24]
     state = state_root / "contexts" / identity
     extraction = _extract(bundle, path, format)
+    if extraction.get("scope") == "preview":
+        raise SourceError("来源仅取得分享简介或预览卡片（scope=preview），未创建完整阅读稿请求；请补齐全文原件。")
     if not (extraction.get("text", "").strip() or extraction.get("segments")):
         raise SourceError("来源提取结果为空；未创建可交付文稿。")
+    target_file = _resolve_output_filepath(output, extraction["title"], bundle)
     request = {
         "schema_version": 2,
+        "source_id": bundle.source.cache_identity,
         "source_bundle": str(folder.resolve()),
         "source_fingerprint": fingerprint,
         "source_file": str(path),
         "source_format": format,
         "source_url": bundle.source.canonical_url,
         "source_sha256": file_sha256(path),
+        "scope": extraction.get("scope", "unknown"),
         "extraction": str(state / "extraction.json"),
         "title": extraction["title"],
-        "output": str(output / _filename(extraction["title"])),
+        "output": str(target_file),
         "submission_schema": ContextSubmission.model_json_schema(),
         "instructions": (
             "实读完整来源并核对可用范围。已有文章保留原文结构；视频/音频文稿补标点、断句、合段，"
@@ -225,17 +521,34 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
             "不确定或缺失内容在相应内容附近明确说明。完成审阅后才提交 reviewed_complete=true。"
         ),
     }
+    use_reading_policy = policy == "reading" or (
+        policy == "auto"
+        and root is not None
+        and (workspace.layout(root)["prompts"] / "资料/阅读稿.md").is_file()
+    )
     if extraction["kind"] == "transcript":
-        request["transcript_policy"] = POLICY
-        request["formatting_source"] = str(state / "formatting-source.txt")
-        request["instructions"] = TRANSCRIPT_INSTRUCTIONS
+        if use_reading_policy:
+            request["transcript_policy"] = READING_POLICY
+            request["instructions"] = READING_INSTRUCTIONS
+        else:
+            request["transcript_policy"] = POLICY
+            request["formatting_source"] = str(state / "formatting-source.txt")
+            request["instructions"] = TRANSCRIPT_INSTRUCTIONS
     state.mkdir(parents=True, exist_ok=True)
     with _bundle_lock(state):
         request_path = state / "context-request.json"
         previous = json.loads(request_path.read_text()) if request_path.is_file() else None
-        receipt = state / "context-receipt.json"
+        receipt_candidates = [folder / "context-receipt.json", state / "context-receipt.json"]
+        receipt = next((r for r in receipt_candidates if r.is_file()), state / "context-receipt.json")
         if previous and previous != request and receipt.exists():
-            prompt_fields = {"instructions", "transcript_policy", "formatting_source"}
+            prompt_fields = {
+                "instructions",
+                "transcript_policy",
+                "formatting_source",
+                "submission_schema",
+                "source_id",
+                "scope",
+            }
             same_request = isinstance(previous, dict) and {
                 k: v for k, v in previous.items() if k not in prompt_fields
             } == {k: v for k, v in request.items() if k not in prompt_fields}
@@ -246,7 +559,7 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
             if existing != Path(request["output"]):
                 raise InputError("旧文稿与当前请求不一致，未更新整理规则。")
         atomic_write(state / "extraction.json", json.dumps(extraction, ensure_ascii=False, indent=2) + "\n")
-        if extraction["kind"] == "transcript":
+        if extraction["kind"] == "transcript" and not use_reading_policy:
             atomic_write(state / "formatting-source.txt", transcript_reference(extraction["segments"]))
         atomic_write(request_path, json.dumps(request, ensure_ascii=False, indent=2) + "\n")
     return CommandResult(
@@ -256,9 +569,11 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
         exit_code=2,
         message="来源文件已采集并提取，等待 Agent 审阅、整理来源文稿。",
         data={
+            "source_id": bundle.source.cache_identity,
             "source_bundle": str(folder),
             "source_file": str(path),
             "source_format": format,
+            "scope": extraction.get("scope", "unknown"),
             "context_request": str(request_path),
             "extraction": request["extraction"],
             "context": request["output"],
@@ -276,8 +591,11 @@ def prepare_context(settings, input: str, *, output: Path | None = None, provide
 
 
 def write_context(request_path: Path, submission_path: Path, *, replace_reviewed: bool = False) -> CommandResult:
+    from lorelab import workspace
+
     request_path = request_path.expanduser().absolute()
     state = request_path.parent
+    root = workspace.resolve_workspace()
     with _bundle_lock(state):
         try:
             request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -293,17 +611,24 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
             )
         ):
             raise InputError("文稿请求缺少有效的来源身份或输出路径。")
-        bundle, source_path, format, fingerprint = _source(Path(request["source_bundle"]))
-        if fingerprint != request["source_fingerprint"] or fingerprint != submission.source_fingerprint:
+        folder = Path(request["source_bundle"]).resolve()
+        bundle, source_path, format, fingerprint, legacy_fp = _source_descriptors(folder)
+        valid_fps = {fingerprint, legacy_fp}
+        if request["source_fingerprint"] not in valid_fps or submission.source_fingerprint not in valid_fps:
             raise InputError("来源文件或元数据已变化，未接收旧文稿。")
         if not submission.reviewed_complete:
             raise InputError("尚未确认完成全文审阅，未交付文稿。")
-        text = submission.context_markdown.strip() + "\n"
+        raw_markdown = submission.reading_markdown or submission.context_markdown
+        if not isinstance(raw_markdown, str) or not raw_markdown.strip():
+            raise InputError("文稿提交内容不能为空。")
+        text = raw_markdown.strip() + "\n"
         audit = None
         extraction = _extract(bundle, source_path, format) if request["schema_version"] == 2 else None
+        if extraction and extraction.get("scope") == "preview":
+            raise InputError("来源仅为分享简介或预览卡片（scope=preview），不能作为完整阅读稿交付。")
         transcript = extraction is not None and extraction["kind"] == "transcript"
-        visible = text.splitlines()
-        for token in MarkdownIt().parse(text):
+        visible = strip_managed_summary(text).splitlines()
+        for token in MarkdownIt().parse(strip_managed_summary(text)):
             if token.type in {"fence", "code_block"} and token.map:
                 start, end = token.map
                 visible[start:end] = [""] * (end - start)
@@ -319,30 +644,61 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
         if request["schema_version"] == 1 and bundle.source.canonical_url not in text:
             raise InputError("文稿缺少可追溯的来源链接。")
         target = Path(request["output"])
-        expected = "context.md"
+        expected_names = {"context.md"}
+        existing_props: dict = {}
+        existing_summary_block: str | None = None
+        if target.is_file():
+            try:
+                existing_props, existing_summary_block, _ = split_note_parts(target.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, InputError):
+                pass
         if request["schema_version"] == 2:
             title = request.get("title")
             if not isinstance(title, str) or not title.strip():
                 raise InputError("文稿请求缺少来源标题。")
-            expected = _filename(title)
+            expected_names = {
+                _filename(title),
+                _filename(title, suffix_tag=f"{bundle.source.platform}-{bundle.source.id}"),
+            }
             heading = re.search(r"(?m)^# (.+)$", reading_text)
             if heading is None or heading[1] != title:
                 raise InputError("文稿正文标题必须与来源标题一致。")
             if transcript:
-                audit = check_transcript(extraction["segments"], text)
-            text = _with_properties(text, title, bundle)
-        if not target.is_absolute() or target.resolve() != target or target.name != expected:
+                effective_policy = (
+                    submission.transcript_policy
+                    or (READING_POLICY if submission.reading_markdown else None)
+                    or request.get("transcript_policy")
+                    or POLICY
+                )
+                if effective_policy == READING_POLICY:
+                    audit = check_transcript_reading(extraction["segments"], text)
+                else:
+                    audit = check_transcript(extraction["segments"], text)
+            text = _with_properties(
+                text,
+                title,
+                bundle,
+                existing_properties=existing_props if replace_reviewed else None,
+                existing_summary_block=existing_summary_block if replace_reviewed else None,
+            )
+        if not target.is_absolute() or target.resolve() != target or target.name not in expected_names:
             raise InputError("文稿输出路径无效。")
-        folder = Path(request["source_bundle"]).resolve()
         if target.is_relative_to(folder) or folder.is_relative_to(target.parent):
             raise InputError("资料文稿与来源控制包不能重叠。")
         content = text.encode("utf-8")
         replace = target.exists() and (not target.is_file() or target.read_bytes() != content)
+        receipt_in_bundle = root is not None and folder.is_relative_to(root.resolve())
+        primary_receipt = (folder / "context-receipt.json") if receipt_in_bundle else (state / "context-receipt.json")
+        existing_receipt = (
+            primary_receipt
+            if primary_receipt.is_file()
+            else (state / "context-receipt.json" if (state / "context-receipt.json").is_file() else primary_receipt)
+        )
         if replace:
             if not replace_reviewed:
                 raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
-            _, _, existing, receipt = verified_context(state / "context-receipt.json")
-            if existing != target or receipt["source_fingerprint"] != fingerprint:
+            _, _, existing, receipt = verified_context(existing_receipt)
+            if existing != target or receipt["source_fingerprint"] not in valid_fps:
                 raise InputError("旧文稿与当前请求不一致，未替换。")
         target.parent.mkdir(parents=True, exist_ok=True)
         if replace:
@@ -352,42 +708,132 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
                 stream.write(content)
         receipt = {
             "schema_version": 1,
+            "source_id": bundle.source.cache_identity,
             "source_bundle": str(folder),
             "source_file": str(source_path),
             "source_fingerprint": fingerprint,
             "context": str(target),
             "context_sha256": file_sha256(target),
+            "body_sha256": compute_body_sha256(text),
+            "summary_sha256": compute_summary_sha256(text),
             "reviewed_complete": True,
         }
+        bundle_rel = _relpath_if_inside(folder, root)
+        file_rel = _relpath_if_inside(source_path, root)
+        ctx_rel = _relpath_if_inside(target, root)
+        if bundle_rel:
+            receipt["source_bundle_relpath"] = bundle_rel
+        if file_rel:
+            receipt["source_file_relpath"] = file_rel
+        if ctx_rel:
+            receipt["context_relpath"] = ctx_rel
         if audit is not None:
             receipt["transcript_fidelity"] = audit
-        atomic_write(state / "context-receipt.json", json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+        atomic_write(primary_receipt, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+        if primary_receipt != state / "context-receipt.json" and (state / "context-receipt.json").is_file():
+            atomic_write(state / "context-receipt.json", json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+    # 检查是否有挂起待保存的总结（waiting_context 工作流自动接续）
+    if root is not None:
+        from .summary import apply_pending_summary_if_any
+
+        apply_pending_summary_if_any(root, folder, target, primary_receipt, fingerprint)
     return CommandResult(
         ok=True,
         status="success",
         code="ok",
         exit_code=0,
         message="来源文稿已保存到资料目录；采集源文件保持不变。",
-        data={"context": str(target), "receipt": str(state / "context-receipt.json"), "source_bundle": str(folder)},
+        data={"context": str(target), "receipt": str(primary_receipt), "source_bundle": str(folder)},
     )
 
 
+def _locate_moved_note(root: Path, receipt: dict) -> Path | None:
+    from lorelab import workspace
+
+    materials = workspace.layout(root)["materials"]
+    if not materials.is_dir():
+        return None
+    expected_sid = receipt.get("source_id")
+    expected_body_sha = receipt.get("body_sha256")
+    expected_file_sha = receipt.get("context_sha256")
+    by_source_id: list[Path] = []
+    by_hash: list[Path] = []
+    for md in materials.rglob("*.md"):
+        if md.is_symlink():
+            continue
+        try:
+            raw = md.read_text(encoding="utf-8")
+            props, _, _ = split_note_parts(raw)
+        except (OSError, UnicodeError, InputError):
+            continue
+        if expected_sid and props.get("source_id") == expected_sid:
+            by_source_id.append(md.resolve())
+        elif expected_body_sha and compute_body_sha256(raw) == expected_body_sha:
+            by_hash.append(md.resolve())
+        elif expected_file_sha and file_sha256(md) == expected_file_sha:
+            by_hash.append(md.resolve())
+    candidates = by_source_id if by_source_id else by_hash
+    unique = list(dict.fromkeys(candidates))
+    if len(unique) > 1:
+        raise InputError("发现多份匹配同一来源标识的阅读稿候选，存在冲突，未自动修复。")
+    return unique[0] if len(unique) == 1 else None
+
+
 def verified_context(receipt_path: Path):
-    """供知识流程读取已审阅文稿；原来源、回执与文稿字节一并冻结。"""
+    """供知识与总结流程读取已审阅文稿；支持回执文件、来源包目录或阅读稿路径，分开校验原文与总结区。"""
+    from lorelab import workspace
+
+    root = workspace.resolve_workspace()
+    target_input = Path(receipt_path).expanduser()
+    if target_input.is_dir():
+        if (target_input / "context-receipt.json").is_file():
+            receipt_path = target_input / "context-receipt.json"
+        else:
+            raise InputError("来源包缺少 context-receipt.json 审阅回执。")
+    elif target_input.is_file() and target_input.suffix.lower() == ".md":
+        found = _find_receipt_for_note(target_input, root)
+        if found is None:
+            raise InputError("找不到该阅读稿对应的审阅回执。")
+        receipt_path = found
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        folder = Path(receipt["source_bundle"])
-        bundle, _, _, fingerprint = _source(folder)
-        context = Path(receipt["context"])
+        bundle_rel = receipt.get("source_bundle_relpath")
+        folder = (
+            (root / bundle_rel).resolve()
+            if root is not None and isinstance(bundle_rel, str) and (root / bundle_rel).is_dir()
+            else Path(receipt["source_bundle"])
+        )
+        bundle, _, _, fingerprint, legacy_fp = _source_descriptors(folder)
+        ctx_rel = receipt.get("context_relpath")
+        context = (
+            (root / ctx_rel)
+            if root is not None and isinstance(ctx_rel, str) and (root / ctx_rel).is_file()
+            else Path(receipt["context"])
+        )
+        if not context.is_file() and root is not None:
+            moved = _locate_moved_note(root, receipt)
+            if moved is not None:
+                context = moved
+                receipt["context"] = str(moved)
+                rel = _relpath_if_inside(moved, root)
+                if rel:
+                    receipt["context_relpath"] = rel
+                atomic_write(receipt_path, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
         if (
-            receipt.get("schema_version") != 1
+            receipt.get("schema_version") not in {1, 2}
             or receipt.get("reviewed_complete") is not True
-            or fingerprint != receipt["source_fingerprint"]
+            or receipt.get("source_fingerprint") not in {fingerprint, legacy_fp}
             or not context.is_absolute()
+            or context.is_symlink()
             or context.resolve() != context
-            or file_sha256(context) != receipt["context_sha256"]
+            or not context.is_file()
         ):
             raise InputError("资料文稿、来源或审阅回执已变化。")
+        current_file_sha = file_sha256(context)
+        if current_file_sha != receipt.get("context_sha256"):
+            expected_body_sha = receipt.get("body_sha256")
+            if not expected_body_sha or compute_body_sha256(context.read_text(encoding="utf-8")) != expected_body_sha:
+                raise InputError("资料文稿、来源或审阅回执已变化。")
         return folder, bundle, context, receipt
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise InputError("资料文稿回执无效或文件不可读。") from exc

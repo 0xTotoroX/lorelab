@@ -121,13 +121,17 @@ def layout(root: Path, *, version: int | None = None, config_layout: str | None 
     if version == 1:
         paths = {name: root / name for name in ("profile", "materials", "knowledge", "state", "reports")}
         paths.update(config=root / "profile", manifest=root / "workspace.json",
-                     config_file=root / "profile/delivery.json", tracking_registry=root / "profile/tracking.json")
+                     config_file=root / "profile/delivery.json", tracking_registry=root / "profile/tracking.json",
+                     source=root / "materials", prompts=root / "profile/prompts",
+                     summary_index=root / "profile/summary-index.md")
     else:
         paths = {
             "profile": root / "配置/知识/个人要求", "materials": root / "资料", "knowledge": root / "知识",
             "state": root / ".lorelab/state", "reports": root / ".lorelab/项目记录", "config": root / "配置",
             "manifest": root / ".lorelab/workspace.json", "config_file": root / "配置/知识/交付设置.json",
             "tracking_registry": root / "配置/资料/关注名单.json",
+            "source": root / ".lorelab/content", "prompts": root / "配置/提示词",
+            "summary_index": root / "配置/总结索引.md",
         }
     paths["preferences"] = paths["config"] / "资料/采集偏好.toml" if version == 2 else paths["config"] / "capture.toml"
     paths["agent_rules"] = paths["profile"] / "AGENTS.md"

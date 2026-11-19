@@ -34,18 +34,29 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, help="分析、笔
 
 @app.command("prepare-context")
 def prepare_context_command(
-    input: Annotated[str, typer.Argument(help="来源链接、本地文件或已有来源包")],
+    input: Annotated[str, typer.Argument(help="来源链接、本地文件、来源键或已有来源包")],
     output: Annotated[
-        Path | None, typer.Option("--output", help="资料文稿目录；分离工作区默认使用资料中的来源目录")
+        Path | None, typer.Option("--output", help="资料文稿目录；工作区默认按追踪博主或单篇收藏定位")
     ] = None,
     provider: Annotated[str, typer.Option("--provider")] = "auto",
     max_cost: Annotated[float, typer.Option("--max-cost", help="来源采集累计 USD 上限，默认免费")] = 0,
+    policy: Annotated[
+        str, typer.Option("--policy", help="口语策略：auto（工作区默认 reading）、reading 或 verbatim")
+    ] = "auto",
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """采集一种来源文件，在 LoreLab 提取后等待 Agent 整理可读文稿。"""
     from lorelab.content.context import prepare_context
 
-    run_settings(json_output, prepare_context, input, output=output, provider=provider, max_cost=max_cost)
+    run_settings(
+        json_output,
+        prepare_context,
+        input,
+        output=output,
+        provider=provider,
+        max_cost=max_cost,
+        policy=policy,
+    )
 
 
 @app.command("write-context")
@@ -61,6 +72,105 @@ def write_context_command(
     from lorelab.content.context import write_context
 
     run(json_output, write_context, request, submission, replace_reviewed=replace_reviewed)
+
+
+@app.command("prepare-summary")
+def prepare_summary_command(
+    input: Annotated[str, typer.Argument(help="来源链接、本地文件、来源键或已有来源包")],
+    template: Annotated[str, typer.Option("--template", help="总结模板：default 或 gemini")] = "default",
+    locate: Annotated[bool, typer.Option("--locate", help="显式开启单点 [HH:MM:SS] 或段落位置定位")] = False,
+    save: Annotated[bool, typer.Option("--save", help="标记本次总结拟折叠保存到对应阅读稿")] = False,
+    provider: Annotated[str, typer.Option("--provider")] = "auto",
+    max_cost: Annotated[float, typer.Option("--max-cost", help="来源采集累计 USD 上限，默认免费")] = 0,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """从 manifest.json 定位并提取单篇来源，绑定工作区总结模板等待 Agent 提交总结。"""
+    from lorelab.content.summary import prepare_summary
+
+    run_settings(
+        json_output,
+        prepare_summary,
+        input,
+        template=template,
+        locate=locate,
+        save=save,
+        provider=provider,
+        max_cost=max_cost,
+    )
+
+
+@app.command("write-summary")
+def write_summary_command(
+    request: Annotated[Path, typer.Argument(help="prepare-summary 返回的 summary-request.json")],
+    submission: Annotated[Path, typer.Option("--submission", help="Agent 实读全文后提交的单篇总结 JSON")],
+    save: Annotated[
+        bool | None, typer.Option("--save/--chat", help="显式折叠写入对应阅读稿并更新总表；默认在聊天交付不写盘")
+    ] = None,
+    force_replace_summary: Annotated[
+        bool,
+        typer.Option("--force-replace-summary", help="更新人工编辑过的总结区时，将旧人工块转为历史备份块保留"),
+    ] = False,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """校验单篇总结结构；默认聊天交付，显式 --save 时折叠写入阅读稿并同步两张分类汇总表。"""
+    from lorelab.content.summary import write_summary
+
+    run(
+        json_output,
+        write_summary,
+        request,
+        submission,
+        save=save,
+        force_replace_summary=force_replace_summary,
+    )
+
+
+@app.command("rebuild-summary-index")
+def rebuild_summary_index_command(
+    workspace_path: Annotated[Path | None, typer.Option("--workspace", help="指定工作区目录")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """扫描资料目录下已保存受管总结区的阅读稿，重建 配置/总结索引.md 两张分类汇总表。"""
+    from lorelab.content.summary import rebuild_summary_index
+
+    def perform():
+        data = rebuild_summary_index(workspace_path)
+        return CommandResult(
+            ok=True,
+            status="success",
+            code="ok",
+            exit_code=0,
+            message="总结索引已同步更新。",
+            data=data,
+        )
+
+    run(json_output, perform)
+
+
+@app.command("migrate-workspace")
+def migrate_workspace_command(
+    workspace_path: Annotated[Path | None, typer.Option("--workspace", help="指定工作区目录")] = None,
+    sample: Annotated[list[str] | None, typer.Option("--sample", help="仅预演或迁移指定来源键，可重复")] = None,
+    execute: Annotated[bool, typer.Option("--execute", help="实际执行幂等迁移并生成回退账本；默认仅只读预演")] = False,
+    limit: Annotated[int | None, typer.Option("--limit", help="单批处理上限")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """盘点并迁移历史来源包与已交付阅读稿至 .lorelab/content 及作者/单篇收藏目录。"""
+    from lorelab.content.migrate import migrate_workspace
+
+    run(json_output, migrate_workspace, workspace_path, sample=sample, execute=execute, limit=limit)
+
+
+@app.command("rollback-migration")
+def rollback_migration_command(
+    workspace_path: Annotated[Path | None, typer.Option("--workspace", help="指定工作区目录")] = None,
+    ledger: Annotated[Path | None, typer.Option("--ledger", help="指定迁移账本 JSON")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """按迁移账本回退新增的迁移文件，保留原文件不动。"""
+    from lorelab.content.migrate import rollback_migration
+
+    run(json_output, rollback_migration, workspace_path, ledger_file=ledger)
 
 
 def _emit_check(result: CommandResult, json_output: bool = True) -> None:

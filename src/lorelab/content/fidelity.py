@@ -1,6 +1,6 @@
-"""[INPUT]: 原始字幕片段与仅作繁简/标点/分段整理的候选文稿。
-[OUTPUT]: 字符、原有符号、数字和英文词串的顺序保全核验及内部回执。
-[POS]: 资料字幕文稿的保真边界；不纠错、不去重、不推断或生成知识。
+"""[INPUT]: 原始字幕片段与候选资料文稿（支持严格原话策略及口语阅读稿双向核对辅助粗筛）。
+[OUTPUT]: 字符/符号/数值/词串的保真核验记录及辅助粗筛回执。
+[POS]: 资料字幕文稿的保真边界；技术粗筛仅作辅助，语义保真由 Agent 双向核对负责。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
 
@@ -14,6 +14,11 @@ from opencc import OpenCC
 from soota.errors import InputError
 
 POLICY = "transcript-format-only-v1"
+READING_POLICY = "transcript-reading-v1"
+SUMMARY_BLOCK_RE = re.compile(
+    r"(?m)^[ \t]*<!--\s*lorelab:summary:start\b.*?-->[ \t]*\r?\n.*?^[ \t]*<!--\s*lorelab:summary:end\s*-->[ \t]*(?:\r?\n|$)",
+    re.DOTALL,
+)
 ADDED_PUNCTUATION = frozenset("，。！？；：、…“”‘’（）《》【】〔〕〈〉「」『』—,.!?;:'\"()[]")
 INSTRUCTIONS = (
     "视频/音频的资料文稿只允许繁体转简体、补标点、断句和合段。严格按原字幕顺序，"
@@ -25,6 +30,17 @@ INSTRUCTIONS = (
     "不确定或疑似错误也保留原话，不在文稿中添加编者说明。"
     "正文仅使用原标题和自然段，来源信息留在笔记属性。完成逐句回读后才提交 reviewed_complete=true。"
 )
+READING_INSTRUCTIONS = (
+    "按工作区《阅读稿》规则将口语字幕整理为连贯自然段：允许繁体转简体、补标点、顺句、合段、"
+    "去掉无意义的纯口头停顿、合并纯同义重复。必须完整保留全部实质信息、限定条件与例外、"
+    "判断强弱与估算语气、具体事实与例子、归属、数字与单位原值；维持原本口吻，不代作者纠错或加外部评论。"
+    "剥离字幕结构中的时间戳与片段编号（台词中说出的时间或编号仍保留）。"
+    "成稿后对照原件完成『来源→阅读稿、阅读稿→来源』双向核对，确认无遗漏无新增后提交 reviewed_complete=true。"
+)
+
+
+def strip_managed_summary(markdown: str) -> str:
+    return SUMMARY_BLOCK_RE.sub("", markdown)
 
 
 @lru_cache(maxsize=1)
@@ -43,6 +59,7 @@ def transcript_reference(segments: list[dict]) -> str:
 
 def _body(markdown: str) -> str:
     text = re.sub(r"\A---\r?\n.*?\r?\n---(?:\r?\n|$)", "", markdown, count=1, flags=re.DOTALL).lstrip()
+    text = strip_managed_summary(text).lstrip()
     lines = text.splitlines()
     if not lines or not re.fullmatch(r"# .+", lines[0]):
         raise InputError("保真文稿只能在原标题后保留原字幕正文。")
@@ -87,5 +104,46 @@ def check_transcript(segments: list[dict], markdown: str) -> dict:
         "source_text_sha256": hashlib.sha256(source.encode()).hexdigest(),
         "ascii_tokens_match": True,
         "numeric_tokens_match": True,
+        "conversion": "opencc:1.4.2:tw2s",
+    }
+
+
+def check_transcript_reading(segments: list[dict], markdown: str) -> dict:
+    """口语阅读稿辅助技术粗筛：允许顺句、去纯口头停顿与合并纯同义重复；语义保真由 Agent 双向核对负责。"""
+    source_text = "\n".join(segment["text"] for segment in segments)
+    body = _body(markdown)
+    source = re.sub(r"\s+", "", transcript_reference(segments))
+    candidate = re.sub(r"\s+", "", body)
+    if not source:
+        raise InputError("原字幕为空，不能核验资料文稿。")
+    if not candidate:
+        raise InputError("字幕保真核验失败：阅读稿正文为空。")
+    framing = re.compile(
+        r"\[(?:seg|para)-[A-Za-z0-9_-]+\]|<a\b[^>]*\bid=[\"\'](?:seg|para)-"
+        r"|(?m:^#{1,6}\s+(?:seg|para)-)|\d{2}:\d{2}:\d{2}[,.]\d{3}\s*(?:-->|-)"
+    )
+    for match in framing.finditer(body):
+        if match.group(0) not in source_text:
+            raise InputError("字幕保真核验失败：资料文稿不能包含定位编号或字幕时间轴。")
+    numbers = r"\d+(?:\.\d+)*|\.\d+"
+    source_numbers = list(dict.fromkeys(re.findall(numbers, source_text)))
+    body_numbers = list(dict.fromkeys(re.findall(numbers, body)))
+    missing_numbers = [n for n in source_numbers if n not in body_numbers]
+    added_numbers = [n for n in body_numbers if n not in source_numbers]
+    if added_numbers:
+        raise InputError(f"字幕保真核验失败：口语阅读稿出现了原字幕未包含的新增数值 {added_numbers}。")
+    if missing_numbers:
+        raise InputError(f"字幕保真核验失败：口语阅读稿遗漏了原字幕中的数值 {missing_numbers}。")
+    if len(source) >= 10 and len(candidate) < int(len(source) * 0.45):
+        raise InputError("字幕保真核验失败：文稿未完整保留原字幕。")
+    return {
+        "policy": READING_POLICY,
+        "verification_role": "auxiliary_mechanical_screening_only",
+        "semantic_fidelity_requires": "agent_bidirectional_review",
+        "source_segments": len(segments),
+        "source_characters": len(source),
+        "reading_characters": len(candidate),
+        "source_text_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "numeric_set_match": True,
         "conversion": "opencc:1.4.2:tw2s",
     }

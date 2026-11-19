@@ -1,0 +1,429 @@
+"""测试新版单来源阅读稿、按需单篇总结、同篇折叠区独立校验、两张汇总表、微信预览拦截及工作区迁移。"""
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from soota.artifacts.bundle import file_sha256, write_artifact, write_bundle
+from soota.errors import InputError, SourceError
+from soota.models import MediaItem, SourceRef
+
+from lorelab import workspace
+from lorelab.content.context import prepare_context, verified_context, write_context
+from lorelab.content.migrate import migrate_workspace, rollback_migration
+from lorelab.content.summary import prepare_summary, rebuild_summary_index, write_summary
+from lorelab.knowledge import bundles
+from lorelab.knowledge.workflow_state import unseal
+from lorelab.tracking import store as tracking_store
+
+
+@pytest.fixture
+def active_ws(tmp_path, monkeypatch):
+    for name in (
+        "LORELAB_WORKSPACE",
+        "LORELAB_STATE_DIR",
+        "SOOTA_KNOWLEDGE_STATE_DIR",
+        "LOREHUB_STATE_DIR",
+        "SOOTA_DATA_DIR",
+        "XDG_STATE_HOME",
+        "SOOTA_KNOWLEDGE_CONFIG_FILE",
+        "SOOTA_CONFIG_DIR",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LORELAB_CONFIG_FILE", str(tmp_path / "global.json"))
+    monkeypatch.setenv("SOOTA_CONFIG_DIR", str(tmp_path / "soota-config"))
+    root = tmp_path / "LoreLab"
+    workspace.initialize(root, activate=True)
+    prompts = root / "配置/提示词"
+    (prompts / "资料/总结").mkdir(parents=True, exist_ok=True)
+    (prompts / "选用.md").write_text("# 提示词选用\n", encoding="utf-8")
+    (prompts / "资料/来源取文.md").write_text("# 来源取文\n", encoding="utf-8")
+    (prompts / "资料/阅读稿.md").write_text("# 单来源阅读稿\n允许顺句与去纯口头停顿。\n", encoding="utf-8")
+    (prompts / "资料/总结/总结.md").write_text("# 单篇内容总结\n默认模板。\n", encoding="utf-8")
+    (prompts / "资料/总结/总结（Gemini原版）.md").write_text("# Gemini 侧栏总结\n原版模板。\n", encoding="utf-8")
+    tstore = tracking_store.TrackingStore(root)
+    tracking_store.add(tstore, "王局拍案", ["https://www.youtube.com/@wangzhian"])
+    tracking_store.add(tstore, "电丸科技 ak", ["https://www.youtube.com/@AkilaZhang"])
+    return root
+
+
+def _make_video_bundle(base_dir: Path, platform: str, vid: str, title: str, creator: str, segments: list[str]) -> Path:
+    folder = base_dir / platform / vid
+    item = MediaItem(
+        source=SourceRef(
+            platform=platform,
+            kind="video",
+            id=vid,
+            url=f"https://example.com/{platform}/{vid}",
+            canonical_url=f"https://example.com/{platform}/{vid}",
+        ),
+        title=title,
+        creator=creator,
+    )
+    bundle = write_bundle(folder, item)
+    bundle.metadata_from_item(item)
+    bundle.metadata["source_file"] = "source.srt"
+    srt_lines = []
+    for i, seg in enumerate(segments, 1):
+        srt_lines.append(f"{i}\n00:00:{i:02d},000 --> 00:00:{i+1:02d},000\n{seg}\n")
+    write_artifact(
+        folder,
+        bundle,
+        path="source.srt",
+        kind="source",
+        format="srt",
+        content="\n".join(srt_lines),
+        provider="local",
+        attributes={"source_format": "srt"},
+    )
+    return folder
+
+
+def test_workspace_oral_reading_routing_and_disambiguation(active_ws, settings, tmp_path):
+    folder = _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "youtube",
+        "Vid001",
+        "京东外卖逆袭分析",
+        "王局拍案",
+        ["呃这个京东外卖，京东外卖今天宣布给100名骑手交五险一金", "美团怎么接招呢，我们看3个关键数据"],
+    )
+    prep = prepare_context(settings, "youtube/Vid001")
+    assert prep.code == "waiting_context"
+    # 已追踪博主自动路由到 资料/王局拍案/<原标题>.md
+    assert Path(prep.data["context"]) == active_ws / "资料/王局拍案/京东外卖逆袭分析.md"
+    req = json.loads(Path(prep.data["context_request"]).read_text(encoding="utf-8"))
+    assert req["transcript_policy"] == "transcript-reading-v1"
+    assert "formatting_source" not in req
+
+    # 允许顺句、去口头语“呃这个”及合并重复“京东外卖”，但若篡改或新增数字 999 则被辅助粗筛拦截
+    bad_sub = tmp_path / "bad-reading.json"
+    bad_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "context_markdown": "# 京东外卖逆袭分析\n\n京东外卖今天宣布给999名骑手交五险一金。美团怎么接招呢，我们看3个关键数据。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(InputError, match="新增数值"):
+        write_context(Path(prep.data["context_request"]), bad_sub)
+
+    good_sub = tmp_path / "good-reading.json"
+    good_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "context_markdown": "---\n主题: 商业竞争\ntags: [外卖, 社保]\n---\n\n# 京东外卖逆袭分析\n\n京东外卖今天宣布给100名骑手交五险一金。美团怎么接招呢？我们看3个关键数据。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    done = write_context(Path(prep.data["context_request"]), good_sub)
+    assert done.ok
+    note_path = Path(done.data["context"])
+    assert note_path.is_file()
+    # 回执归位到 .lorelab/content/youtube/Vid001/context-receipt.json
+    assert Path(done.data["receipt"]) == folder / "context-receipt.json"
+    rcpt = json.loads(Path(done.data["receipt"]).read_text(encoding="utf-8"))
+    assert rcpt["context_relpath"] == "资料/王局拍案/京东外卖逆袭分析.md"
+    assert rcpt["source_id"] == "youtube:video:Vid001"
+    assert rcpt["transcript_fidelity"]["verification_role"] == "auxiliary_mechanical_screening_only"
+
+    # 同名异源作品：正文标题保持完整原标题，文件名自动消歧
+    _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "youtube",
+        "Vid002",
+        "京东外卖逆袭分析",
+        "王局拍案",
+        ["这是另一期完全不同的节目，讨论2025年的新变化和5个案例"],
+    )
+    prep2 = prepare_context(settings, "youtube/Vid002")
+    assert Path(prep2.data["context"]).name == "京东外卖逆袭分析（youtube-Vid002）.md"
+
+    # 非追踪作者默认进 资料/单篇收藏/
+    _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "bilibili",
+        "BV999",
+        "独立路人甲的科普",
+        "路人甲博主",
+        ["今天讲讲1个非常冷门的物理现象，实验持续了10分钟"],
+    )
+    prep3 = prepare_context(settings, "bilibili/BV999")
+    assert Path(prep3.data["context"]) == active_ws / "资料/单篇收藏/独立路人甲的科普.md"
+
+
+def test_wechat_preview_share_card_is_rejected_from_bookshelf(active_ws, settings):
+    folder = active_ws / ".lorelab/content/wechat_mp/Preview01"
+    url = "https://mp.weixin.qq.com/s?__biz=TXpFeGFtcGxl&mid=10001&idx=1&sn=exampleSignature"
+    item = MediaItem(
+        source=SourceRef(platform="wechat_mp", kind="article", id="Preview01", url=url, canonical_url=url),
+        title="仅分享卡片页",
+    )
+    bundle = write_bundle(folder, item)
+    bundle.metadata["source_file"] = "source.html"
+    share_html = """
+    <html><head>
+      <meta property="og:title" content="仅分享卡片页" />
+      <meta property="og:description" content="这是一段分享简介摘要，没有正文。" />
+    </head><body>
+      <div class="share_content_page">分享卡片</div>
+      <script>var biz = "TXpFeGFtcGxl"; var mid = "10001"; var idx = "1"; var sn = "exampleSignature";</script>
+    </body></html>
+    """
+    write_artifact(
+        folder,
+        bundle,
+        path="source.html",
+        kind="source",
+        format="wechat-html",
+        content=share_html,
+        provider="http",
+        attributes={"source_format": "wechat-html"},
+    )
+    with pytest.raises(SourceError, match="scope=preview"):
+        prepare_context(settings, "wechat_mp/Preview01")
+    with pytest.raises(SourceError, match="scope=preview"):
+        prepare_summary(settings, "wechat_mp/Preview01")
+
+
+def test_summary_chat_save_split_verification_knowledge_and_index(active_ws, settings, tmp_path):
+    folder = _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "youtube",
+        "VidSum01",
+        "微星Afterburner教程",
+        "电丸科技 ak",
+        ["第一步打开微星Afterburner设置监控项，勾选帧率120和温度65度", "第二步开启RTSS屏幕显示完成监控"],
+    )
+
+    # 1. 先测试尚未建立阅读稿时请求 --save：返回 waiting_context 并暂存总结
+    prep_sum = prepare_summary(settings, "youtube/VidSum01", save=True)
+    assert prep_sum.code == "waiting_summary"
+    sum_req = Path(prep_sum.data["summary_request"])
+
+    valid_summary = """# 微星Afterburner教程
+
+本篇演示如何使用微星 Afterburner 与 RTSS 在游戏中开启硬件状态实时监控。
+
+## 1. 勾选监控指标
+
+在监控页面勾选帧率（120）与核心温度（65度）。
+
+## 2. 启用屏幕叠加显示
+
+配合 RTSS 开启在屏幕显示（OSD），进入画面看到读数即为完成。
+
+## 金句
+
+- 监控不是为了跑分焦虑，而是为了在掉帧瞬间定位瓶颈。
+
+## 可复用知识
+
+| 类别 | 适用情境 | 做法或判断依据 |
+| --- | --- | --- |
+| 排查方法 | 游戏偶发掉帧需要定位瓶颈 | 在 Afterburner 同时开启帧时间曲线与 GPU 温度叠加对比 |
+
+## 专有名词
+
+| 类别 | 名词与释义 |
+| --- | --- |
+| 工具 | **RTSS**：把采集到的硬件读数叠加到游戏画面的组件。 |
+"""
+    sum_sub_path = tmp_path / "sum-sub.json"
+    sum_sub_path.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_sum.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "summary_markdown": valid_summary,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    # 聊天模式（--chat / save=False）不写盘、不建索引
+    chat_res = write_summary(sum_req, sum_sub_path, save=False)
+    assert chat_res.ok and chat_res.data["delivery"] == "chat"
+    assert not (active_ws / "配置/总结索引.md").exists()
+
+    # 要求保存（save=True）但尚无阅读稿：返回 waiting_context 待写状态
+    wait_ctx = write_summary(sum_req, sum_sub_path, save=True)
+    assert wait_ctx.code == "waiting_context"
+    assert Path(wait_ctx.data["pending_summary"]).is_file()
+
+    # 紧接着完成阅读稿交付：write_context 自动把挂起的总结折叠写进阅读稿，并更新总结索引
+    ctx_req = Path(wait_ctx.data["context_request"])
+    ctx_sub = tmp_path / "ctx-sub.json"
+    ctx_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_sum.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "context_markdown": "# 微星Afterburner教程\n\n第一步打开微星Afterburner设置监控项，勾选帧率120和温度65度。第二步开启RTSS屏幕显示完成监控。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    ctx_done = write_context(ctx_req, ctx_sub)
+    assert ctx_done.ok
+    note_path = Path(ctx_done.data["context"])
+    note_text = note_path.read_text(encoding="utf-8")
+    assert "<!-- lorelab:summary:start" in note_text
+    assert "> [!summary]- 单篇总结" in note_text
+    assert "**RTSS**：把采集到的硬件读数叠加到游戏画面的组件。" in note_text
+    index_file = active_ws / "配置/总结索引.md"
+    assert index_file.is_file()
+    index_text = index_file.read_text(encoding="utf-8")
+    assert "## 可复用知识汇总" in index_text and "## 专有名词汇总" in index_text
+    assert "**RTSS**：把采集到的硬件读数叠加到游戏画面的组件。" in index_text
+    assert "微星Afterburner教程]]" in index_text
+
+    # 2. 验证 Gemini 原版模板及时间戳规则
+    prep_gem = prepare_summary(settings, "youtube/VidSum01", template="gemini", locate=True)
+    gem_sub = tmp_path / "gem-sub.json"
+    gem_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_gem.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "summary_markdown": (
+                    "#1. 核心洞察\n1. 关键结论：Afterburner 配合 RTSS 可实现帧率监控 [00:00:01]。\n\n"
+                    "#2. 结构化提纲\n- 监控项配置\n- OSD 显示\n\n"
+                    "#3. 详细摘要\n打开设置勾选帧率 120 和温度 65 度 [00:00:01]，再开启 RTSS [00:00:02]。\n\n"
+                    "#4. 术语词典\n- RTSS：叠加显示组件。\n"
+                ),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    gem_res = write_summary(Path(prep_gem.data["summary_request"]), gem_sub, save=False)
+    assert gem_res.ok and gem_res.data["template"] == "gemini"
+
+    # 3. 验证人工修改冲突保护与 --force-replace-summary 保留人工旧块
+    tampered = note_text.replace("把采集到的硬件读数叠加到游戏画面的组件", "用户手工补充的RTSS说明")
+    note_path.write_text(tampered, encoding="utf-8")
+    # 即使总结区被人工修改，阅读正文未变，因此 verified_context 和 knowledge 仍能通过 body_sha256 正常读取！
+    _, _, verified_note, _ = verified_context(folder / "context-receipt.json")
+    assert verified_note == note_path
+
+    # 知识层从带折叠总结区的阅读稿取材时，只冻结纯净阅读正文，不包含折叠总结区
+    k_job, k_state = tmp_path / "k-job", {}
+    bundles.collect(k_job, k_state, [note_path])
+    k_row = unseal(k_job, k_state, "sources.json")[0]
+    frozen_source_text = Path(k_row["source_path"]).read_text(encoding="utf-8")
+    assert "第一步打开微星Afterburner设置监控项" in frozen_source_text
+    assert "lorelab:summary:start" not in frozen_source_text
+    assert "用户手工补充的RTSS说明" not in frozen_source_text
+
+    # 未传 --force-replace-summary 时拒绝覆盖手改总结区
+    with pytest.raises(InputError, match="人工修改"):
+        write_summary(sum_req, sum_sub_path, save=True)
+
+    # 显式传 --force-replace-summary 时，更新受管总结区，同时把人工修改过的旧块转为备份块保留在笔记中
+    forced = write_summary(sum_req, sum_sub_path, save=True, force_replace_summary=True)
+    assert forced.ok
+    after_forced = note_path.read_text(encoding="utf-8")
+    assert "> [!note]- 历史人工修订总结备份" in after_forced
+    assert "用户手工补充的RTSS说明" in after_forced
+
+
+def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
+    # 构造与 OoZepwIzKXY 一致的旧 source-files 包、资料/youtube/<id>/<标题>.md 阅读稿及含 verbatim 的旧回执
+    old_bundle_dir = active_ws / ".lorelab/state/content/source-files/youtube/OoZepwIzKXY"
+    old_raw_dir = active_ws / "资料/youtube/OoZepwIzKXY"
+    old_raw_dir.mkdir(parents=True, exist_ok=True)
+    title = "【太阳能板是怎么发电的】继苹果后 电丸科技是全球第二家采用清洁能源的公司"
+    item = MediaItem(
+        source=SourceRef(
+            platform="youtube",
+            kind="video",
+            id="OoZepwIzKXY",
+            url="https://www.youtube.com/watch?v=OoZepwIzKXY",
+            canonical_url="https://www.youtube.com/watch?v=OoZepwIzKXY",
+        ),
+        title=title,
+        creator="电丸科技AK",
+    )
+    bundle = write_bundle(old_bundle_dir, item, raw_root=old_raw_dir)
+    bundle.metadata_from_item(item)
+    bundle.metadata["source_file"] = "source.json"
+    write_artifact(
+        old_bundle_dir,
+        bundle,
+        path="source.json",
+        kind="source",
+        format="opencli-youtube",
+        content=json.dumps({"segments": [{"start": 0, "end": 2, "text": "大家好我是AK，今天看13瓦太阳能板"}]}),
+        provider="opencli",
+        attributes={"source_format": "opencli-youtube"},
+    )
+    old_note = old_raw_dir / f"{title}.md"
+    old_note.write_text(f"---\ntitle: {title}\n---\n\n# {title}\n\n大家好我是AK，今天看13瓦太阳能板。\n", encoding="utf-8")
+    old_ctx_state = active_ws / ".lorelab/state/contexts/3b0cfc9d9e0528fe25e89096"
+    old_ctx_state.mkdir(parents=True, exist_ok=True)
+    old_verbatim = old_ctx_state / "verbatim.md"
+    old_verbatim.write_text(f"# {title}\n\n大家好我是AK，今天看13瓦太阳能板。\n", encoding="utf-8")
+    old_receipt = old_ctx_state / "context-receipt.json"
+    old_receipt.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source_bundle": str(old_bundle_dir),
+                "source_file": str(old_bundle_dir / "source.json"),
+                "source_fingerprint": "legacy_fp",
+                "context": str(old_note),
+                "context_sha256": file_sha256(old_note),
+                "reviewed_complete": True,
+                "verbatim": str(old_verbatim),
+                "verbatim_sha256": file_sha256(old_verbatim),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. 先跑预演（execute=False）
+    dry = migrate_workspace(active_ws, sample=["youtube/OoZepwIzKXY"], execute=False)
+    assert dry.ok and dry.data["counts"]["upgradable_with_context"] == 1
+    assert not (active_ws / ".lorelab/content/youtube/OoZepwIzKXY").exists()
+
+    # 2. 执行迁移（execute=True）
+    exec_res = migrate_workspace(active_ws, sample=["youtube/OoZepwIzKXY"], execute=True)
+    assert exec_res.ok and exec_res.data["counts"]["actions_executed"] == 1
+    new_bundle_dir = active_ws / ".lorelab/content/youtube/OoZepwIzKXY"
+    new_note = active_ws / "资料/电丸科技 ak" / f"{title}.md"
+    assert (new_bundle_dir / "manifest.json").is_file()
+    assert (new_bundle_dir / "source.json").is_file()
+    assert (new_bundle_dir / "context-receipt.json").is_file()
+    assert new_note.is_file()
+
+    # 删除旧 verbatim.md 后，新版回执与 verified_context 依然完全可用（已解除对 verbatim.md 的运行依赖）
+    old_verbatim.unlink()
+    v_folder, _, v_note, v_rcpt = verified_context(new_bundle_dir / "context-receipt.json")
+    assert v_folder == new_bundle_dir and v_note == new_note
+    assert "verbatim" not in v_rcpt
+
+    # 3. 人工移动阅读稿后按 source_id 自动定位并修复回执
+    moved_note = active_ws / "资料/单篇收藏" / f"{title}.md"
+    moved_note.parent.mkdir(parents=True, exist_ok=True)
+    new_note.rename(moved_note)
+    _, _, repaired_note, _ = verified_context(new_bundle_dir / "context-receipt.json")
+    assert repaired_note == moved_note
+    repaired_note.rename(new_note)
+
+    # 4. 逆向回退恢复
+    rb = rollback_migration(active_ws)
+    assert rb.ok and rb.data["removed_count"] >= 3
+    assert old_note.is_file()

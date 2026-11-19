@@ -161,6 +161,15 @@ def collect_source(settings, spec, seed, *, operation=None) -> SourceFile:
         raise SourceError("来源包没有可复用的来源文件。")
     if seed.kind == "file":
         path = Path(seed.value)
+        media_suffixes = {
+            ".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v", ".ts",
+            ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac", ".opus", ".wma", ".mka",
+        }
+        if path.suffix.lower() in media_suffixes:
+            raise InputError(
+                "本地音视频文件请明确选择 audio/video，"
+                "source 仅采集文本、HTML 或字幕原件。"
+            )
         if path.stat().st_size > spec.max_bytes:
             raise SourceError("来源文件超过大小上限。")
         data = path.read_bytes()
