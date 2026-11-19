@@ -213,6 +213,8 @@ def _inventory_wechat_clips(
     clip_conflicts: list[dict] = []
     if not clips_dir.is_dir():
         return to_register, already_synced, clip_conflicts
+    if sample_keys and not any(k.startswith("wechat_clip/") for k in sample_keys):
+        return to_register, already_synced, clip_conflicts
 
     seen_ids: dict[str, str] = {}
     for md in sorted(clips_dir.rglob("*.md")):
