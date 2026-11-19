@@ -270,6 +270,36 @@ def test_v3_subtitle_exports_and_resume_use_raw_paths(split, tmp_path, monkeypat
     assert resume(split, result.data["job_id"]).ok
 
 
+def test_v3_archived_platform_directory_keeps_old_job_resumable(split, tmp_path, monkeypatch):
+    split.output_dir = tmp_path / "资料"
+    internal = tmp_path / ".lorelab"
+    internal.mkdir()
+    (internal / "workspace.json").write_text("{}")
+    source = tmp_path / "captions.srt"
+    source.write_text("1\n00:00:00,000 --> 00:00:01,000\nOriginal sentence.\n")
+    result = ingest(split, str(source), want="transcript", provider="local", subtitle_formats="srt")
+    assert result.ok, result.model_dump()
+    control, old_raw = Path(result.data["output"]), Path(result.data["raw"])
+    manifest = control / "manifest.json"
+    before = manifest.read_bytes()
+    archive = internal / "archives/legacy-platforms" / old_raw.relative_to(split.output_dir)
+    archive.parent.mkdir(parents=True)
+    old_raw.rename(archive)
+    marker = archive / ".legacy-raw-root"
+    marker.write_text(f"{tmp_path / 'other'}\n")
+    assert "missing:captions.srt" in verify_artifacts(control, load_bundle(control))
+    marker.write_text(f"{old_raw}\n")
+    assert verify_artifacts(control, load_bundle(control)) == []
+    assert manifest.read_bytes() == before
+
+    monkeypatch.setattr("soota.tasks.runner.collect_text", lambda *a, **k: pytest.fail("reacquired subtitles"))
+    reopened = resume(split, result.data["job_id"])
+    assert reopened.ok, reopened.model_dump()
+    assert reopened.data["raw"] == str(archive)
+    assert not old_raw.exists()
+    assert json.loads(manifest.read_bytes())["raw_root"] == str(old_raw)
+
+
 def test_overlapping_storage_roots_fail_before_task_writes(split, tmp_path):
     split.storage.control_dir = split.output_dir / ".control"
     with pytest.raises(InputError):

@@ -22,6 +22,7 @@ from soota.artifacts.bundle import (
     artifact_path,
     file_sha256,
     load_bundle,
+    resolve_raw_root,
     safe_path,
     save_bundle,
     verify_artifacts,
@@ -246,7 +247,11 @@ def _run_item_locked(
     work.mkdir(parents=True, exist_ok=True)
     source = source_for(seed)
     item = safe_item(MediaItem(source=source))
-    raw_root = _folder(spec, seed, raw=True) if spec.control_dir is not None and seed.kind != "bundle" else None
+    raw_root = (
+        resolve_raw_root(_folder(spec, seed, raw=True).resolve())
+        if spec.control_dir is not None and seed.kind != "bundle"
+        else None
+    )
     bundle = (
         load_bundle(folder) if (folder / "manifest.json").is_file() else write_bundle(folder, item, raw_root=raw_root)
     )
