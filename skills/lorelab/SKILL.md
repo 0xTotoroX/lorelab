@@ -25,7 +25,8 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | 核对同一博主的跨平台账号、用少量视频比较字幕采集费用 | [账号核验与成本小样](../../docs/tracking.md#跨平台账号核验)，`tracking verify-accounts/identity-status/compare/comparison-status/comparison-resume`；先找候选主页、明确可信起点，再保存证据；同名不算核实，计费预留不算账单，失败不算免费可用 |
 | 获取正文、下载媒体、字幕或转写 | [Soota Skill](../../modules/soota/skills/soota/SKILL.md)，受管入口 `lorelab tool soota -- ORIGINAL_ARGS` |
 | 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按其 Skill 展示方案并询问是否沿用，实际内容包再接续 LoreLab |
-| 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content ingest/resume/render/export` |
+| 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content prepare-context/write-context/ingest/resume/render/export` |
+| `/总结`（单篇或批量逐篇总结、同篇折叠保存与总表同步） | [单篇内容总结](references/prompts.md#单篇内容总结提示词)，正式命令 `lorelab content prepare-summary/write-summary/rebuild-summary-index`；默认 `--chat` 聊天交付不写盘，显式 `--save` 折叠写入阅读稿并同步 `配置/总结索引.md` |
 | 提取有用内容、整理收藏或精炼已有文章（包括“瘦身”） | [内容提取主提示词](references/prompts.md#内容提取主提示词)；以知识和可复用原件的实际交付验收，不以缩短篇幅或删除数量验收 |
 | 提取或改写前后核对 Prompt、代码、参数与链接 | `lorelab content check`；见[原件检查](../../docs/content.md)。只作机械核对，不能代替全文审阅 |
 | 知识分类、查重与既有笔记合并 | [分类与交付](references/content.md#分类查重与交付)，由 Agent 审阅并按授权实施，CLI 不自动合并 |
@@ -44,7 +45,7 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 
 ## 内容与交付
 
-普通采集默认停在来源文件。需要保存来源文稿时，使用 `content prepare-context` 取得内部提取结果和审阅请求，Agent 实读全文后提交 `content write-context`，将自然成段的来源文稿写到资料，文件名及正文标题与来源原标题一致，不固定叫 context.md；来源 URL、作者、平台写入笔记属性，在 Obsidian 由 Bases 展示，正文不追加来源或处理说明；已有文章保留原结构；视频/音频按[资料字幕保真整理提示词](references/prompts.md#资料字幕保真整理提示词)，只作繁体转简体、补标点、断句和合段，严格按序保留全部原话，不删减、去重、换词、弱化、纠错或加解释判断；重复、口头语、广告、人名、数字、英文及疑似错误也保留。通过 write-context 的字符、符号及数字/英文核验后回读；新增标点含义仍须 Agent 审阅。字幕结构中的编号、时间轴与证据映射留在内部文件，台词中的同名内容不删。总结或分析可直接读取来源，不强加保存文章步骤。普通聊天总结直接回答，不要求采集、创建任务或入库。需要保存单来源语义产物时使用 `lorelab content`；Soota 默认使用 `source`，保留一种实际可用格式即可，不要求固定 SRT/JSON/MD；显式旧目标和冻结任务继续兼容。明确要求知识整理时才选定目的地、阅读目标目录的 `AGENTS.md` 与相关既有笔记。个人分类、prompt 和路径由目标目录或用户配置提供，不放进共享 Skill。
+普通采集默认停在来源文件（v2 工作区存放在 `.lorelab/content/<平台>/<来源ID>/`）。需要保存来源文稿时，使用 `content prepare-context` 取得内部提取结果和审阅请求，Agent 实读全文后提交 `content write-context`，将自然成段的来源文稿写到资料（已追踪博主归入 `资料/<博主名>/<原标题>.md`，非追踪归入 `资料/单篇收藏/<原标题>.md`），文件名及正文标题与来源原标题一致（同名异源或超长标题仅对文件名消歧），不固定叫 context.md；来源 URL、作者、平台、`source_id` 写入笔记属性，在 Obsidian 由 Bases 展示，正文不追加来源或处理说明；已有文章保留原结构；视频/音频在工作区《阅读稿》规则（`transcript-reading-v1`）下允许繁体转简体、补标点、顺句、合段、去纯口头停顿与合并纯同义重复，完整保留全部实质信息、条件、例外、语气强弱、例子、归属、数字与单位并完成双向核对（技术粗筛仅作辅助，旧版 `transcript-format-only-v1` 逐字策略保留兼容）。字幕结构中的编号、时间轴与证据映射留在内部文件，台词中的同名内容不删。用户输入 `/总结` 或明确要求单篇总结时，走 `content prepare-summary` 与 `content write-summary`（工作区 `配置/提示词/` 覆盖优先，无工作区时使用随包内置的完整《单篇内容总结》或点名 `--template gemini` 的《Gemini 侧栏原版》）；默认 `--chat` 在聊天交付不写盘、不建永久索引，显式 `--save` 时将总结作为受管折叠块写入对应阅读稿标题下方（若阅读稿尚未建立则返回 `waiting_context` 接续先完成阅读稿），与阅读正文分别核验 `body_sha256` / `summary_sha256` 并同步更新 `配置/总结索引.md` 的「可复用知识汇总」与「专有名词汇总」两张分类表。需要保存旧式单来源语义产物时使用 `lorelab content ingest/resume/render`；Soota 默认使用 `source`，保留一种实际可用格式即可，不要求固定 SRT/JSON/MD；显式旧目标和冻结任务继续兼容。明确要求知识整理时才选定目的地、阅读目标目录的 `AGENTS.md` 与相关既有笔记。个人分类、prompt 和路径由目标目录或用户配置提供，不放进共享 Skill。
 
 用 `lorelab knowledge prepare --ids-file FILE` 接入明确选定的 Cubox ID，或用互斥的 `--bundles-file FILE` 接入 Soota v2 内容包。以返回的真实 JOB、来源、指纹和审阅模板为准。Agent 必须实读并判断来源完整性；程序校验不能证明语义覆盖。
 
