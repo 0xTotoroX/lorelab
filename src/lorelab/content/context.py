@@ -218,6 +218,10 @@ def _extract(bundle, path: Path, format: str) -> dict:
         from markdownify import markdownify
 
         page = BeautifulSoup(text, "html.parser")
+        article_body = page.find("article") or page.find("main")
+        heading = article_body.find("h1") if article_body else None
+        article_title = heading.get_text(" ", strip=True) if heading else ""
+        document_title = page.title.get_text(strip=True) if page.title else ""
         for element in page.select("script, style, nav, footer, header"):
             element.decompose()
         body = page.find("article") or page.find("main") or page.body
@@ -225,7 +229,7 @@ def _extract(bundle, path: Path, format: str) -> dict:
             raise SourceError("HTML 没有可提取的正文；不能把页面元数据当作完整文章。")
         return {
             "kind": "article",
-            "title": page.title.get_text(strip=True) if page.title else title,
+            "title": article_title or document_title or title,
             "text": markdownify(str(body), heading_style="ATX").strip(),
             "scope": "unknown",
         }
