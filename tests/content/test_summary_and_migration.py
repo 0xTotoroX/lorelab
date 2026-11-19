@@ -588,7 +588,7 @@ def test_normal_ingest_into_workspace_content_and_mid_batch_crash_safety(active_
 
 
 def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(active_ws, settings, tmp_path):
-    from lorelab.content.context import _source_descriptors, resolve_source_folder
+    from lorelab.content.context import _source_descriptors, resolve_materials_dir, resolve_source_folder
 
     # 模拟批量导入的公众号年/月归档阅读稿与 migration-record.json（reviewed_complete=false，不伪造正式回执）
     ident = "abcdef0123456789abcd-2247483657-1"
@@ -619,7 +619,9 @@ def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(acti
     )
     _, _, _, fp, _ = _source_descriptors(folder)
 
-    ym_note = active_ws / "资料/SIBCS/2026/05" / f"{title}.md"
+    assert resolve_materials_dir(active_ws, bundle) == active_ws / "资料/微信公众号/单篇收藏"
+
+    ym_note = active_ws / "资料/微信公众号/SIBCS/2026/05" / f"{title}.md"
     ym_note.parent.mkdir(parents=True, exist_ok=True)
     ym_note_text = (
         f"---\ntitle: {title}\nauthor: SIBCS\nplatform: wechat_mp\nurl: {url}\n"
@@ -634,7 +636,7 @@ def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(acti
                 "source_id": f"wechat_mp:article:{ident}",
                 "source_bundle_relpath": f".lorelab/content/wechat_mp/{ident}",
                 "source_fingerprint": fp,
-                "note_relpath": f"资料/SIBCS/2026/05/{title}.md",
+                "note_relpath": f"资料/微信公众号/SIBCS/2026/05/{title}.md",
                 "note_sha256": file_sha256(ym_note),
                 "reviewed_complete": False,
             },
@@ -676,7 +678,7 @@ def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(acti
     wait_ctx = write_summary(Path(prep_sum.data["summary_request"]), sum_sub, save=True)
     assert wait_ctx.code == "waiting_context"
     assert Path(wait_ctx.data["context"]) == ym_note
-    assert not (active_ws / "资料/SIBCS" / f"{title}.md").exists()
+    assert not (active_ws / "资料/微信公众号/SIBCS" / f"{title}.md").exists()
 
     # 3. 若导入稿在审阅前被用户人工修改，write_context 必须拒绝覆盖保护人工内容
     saved_imported = ym_note.read_bytes()
@@ -701,7 +703,7 @@ def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(acti
     done = write_context(Path(wait_ctx.data["context_request"]), ctx_sub)
     assert done.ok
     assert Path(done.data["context"]) == ym_note
-    assert not (active_ws / "资料/SIBCS" / f"{title}.md").exists()
+    assert not (active_ws / "资料/微信公众号/SIBCS" / f"{title}.md").exists()
     assert (folder / "context-receipt.json").is_file()
     final_text = ym_note.read_text(encoding="utf-8")
     assert "cubox_id: '7501949999'" in final_text or 'cubox_id: "7501949999"' in final_text
