@@ -348,6 +348,62 @@ def resolve_materials_dir(root: Path, bundle) -> Path:
     return target
 
 
+def _resolve_imported_record(folder: Path, root: Path | None) -> tuple[Path, dict] | None:
+    """受约束地解析批量导入的 migration-record.json（仅定位同源正文，不视作 reviewed_complete=true）。"""
+    if root is None:
+        return None
+    rec_path = folder / "migration-record.json"
+    if not rec_path.is_file() or rec_path.is_symlink():
+        return None
+    from lorelab import workspace
+
+    try:
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+        if not isinstance(rec, dict) or rec.get("schema_version") != 1:
+            return None
+        bundle, _, _, fp, legacy_fp = _source_descriptors(folder)
+        if rec.get("source_id") != bundle.source.cache_identity:
+            return None
+        if rec.get("source_fingerprint") not in {fp, legacy_fp}:
+            return None
+        note_rel = rec.get("note_relpath")
+        if not isinstance(note_rel, str) or not note_rel:
+            return None
+        note_path = (root / note_rel).resolve()
+        materials = workspace.layout(root)["materials"].resolve()
+        if note_path.is_symlink() or not note_path.is_file() or not note_path.is_relative_to(materials):
+            return None
+        return note_path, rec
+    except Exception:
+        return None
+
+
+def _resolve_source_from_imported_note(note_path: Path, root: Path | None) -> Path | None:
+    """从已导入的资料 Markdown（如 资料/<作者>/<年>/<月>/<标题>.md）按 source_id 定位原件来源包。"""
+    if root is None or not note_path.is_file() or note_path.is_symlink():
+        return None
+    try:
+        props, _, _ = split_note_parts(note_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, InputError):
+        return None
+    source_id = props.get("source_id")
+    if not isinstance(source_id, str) or source_id.count(":") != 2:
+        return None
+    plat, _, ident = source_id.split(":", 2)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", plat) or not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
+        return None
+    folder = (root / ".lorelab/content" / plat / ident).resolve()
+    if not folder.is_relative_to(root.resolve()) or not (folder / "manifest.json").is_file():
+        return None
+    resolved = _resolve_imported_record(folder, root)
+    if resolved is None:
+        return None
+    rec_note, _ = resolved
+    if rec_note.resolve() != note_path.expanduser().resolve():
+        return None
+    return folder
+
+
 def resolve_source_folder(input_value: str, root: Path | None = None) -> Path | None:
     """支持直接传入包目录、manifest.json、context-receipt.json、阅读稿 .md 或来源键如 youtube/L3-4Kc4qpcQ。"""
     candidate = Path(input_value).expanduser()
@@ -363,7 +419,9 @@ def resolve_source_folder(input_value: str, root: Path | None = None) -> Path | 
             folder, _, _, _ = verified_context(candidate)
             return folder.resolve()
         except InputError:
-            pass
+            imported_folder = _resolve_source_from_imported_note(candidate, root)
+            if imported_folder is not None:
+                return imported_folder
     if root is not None:
         key = input_value.strip().strip("/")
         if ":" in key and "/" not in key:
@@ -488,8 +546,12 @@ def prepare_context(
             return acquisition
         folder = Path(acquisition.data["manifest"]).parent.resolve()
     bundle, path, format, fingerprint, _ = _source_descriptors(folder)
+    imported_pair = _resolve_imported_record(folder, root)
+    imported_note = imported_pair[0] if imported_pair is not None else None
     if output is None:
-        if root is not None:
+        if imported_note is not None:
+            output = imported_note.parent
+        elif root is not None:
             output = resolve_materials_dir(root, bundle)
         elif isinstance(bundle, BundleV3):
             output = bundle.raw_root
@@ -508,7 +570,10 @@ def prepare_context(
         raise SourceError("来源仅取得分享简介或预览卡片（scope=preview），未创建完整阅读稿请求；请补齐全文原件。")
     if not (extraction.get("text", "").strip() or extraction.get("segments")):
         raise SourceError("来源提取结果为空；未创建可交付文稿。")
-    target_file = _resolve_output_filepath(output, extraction["title"], bundle)
+    if imported_note is not None and imported_note.parent.resolve() == output.resolve():
+        target_file = imported_note
+    else:
+        target_file = _resolve_output_filepath(output, extraction["title"], bundle)
     request = {
         "schema_version": 2,
         "source_id": bundle.source.cache_identity,
@@ -663,6 +728,13 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
                 existing_props, existing_summary_block, _ = split_note_parts(target.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, InputError):
                 pass
+        imported_pair = _resolve_imported_record(folder, root)
+        imported_matches_unmodified = (
+            imported_pair is not None
+            and imported_pair[0].resolve() == target.resolve()
+            and target.is_file()
+            and file_sha256(target) == imported_pair[1].get("note_sha256")
+        )
         if request["schema_version"] == 2:
             title = request.get("title")
             if not isinstance(title, str) or not title.strip():
@@ -685,12 +757,13 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
                     audit = check_transcript_reading(extraction["segments"], text)
                 else:
                     audit = check_transcript(extraction["segments"], text)
+            preserve_existing = replace_reviewed or imported_matches_unmodified
             text = _with_properties(
                 text,
                 title,
                 bundle,
-                existing_properties=existing_props if replace_reviewed else None,
-                existing_summary_block=existing_summary_block if replace_reviewed else None,
+                existing_properties=existing_props if preserve_existing else None,
+                existing_summary_block=existing_summary_block if preserve_existing else None,
             )
         if not target.is_absolute() or target.resolve() != target or target.name not in expected_names:
             raise InputError("文稿输出路径无效。")
@@ -706,11 +779,15 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
             else (state / "context-receipt.json" if (state / "context-receipt.json").is_file() else primary_receipt)
         )
         if replace:
-            if not replace_reviewed:
-                raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
-            _, _, existing, receipt = verified_context(existing_receipt)
-            if existing != target or receipt["source_fingerprint"] not in valid_fps:
-                raise InputError("旧文稿与当前请求不一致，未替换。")
+            if imported_matches_unmodified and not existing_receipt.is_file():
+                # 首次对未人工改动的批量导入正文完成显式审阅，允许原位升格并签发正式回执。
+                pass
+            else:
+                if not replace_reviewed:
+                    raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
+                _, _, existing, receipt = verified_context(existing_receipt)
+                if existing != target or receipt["source_fingerprint"] not in valid_fps:
+                    raise InputError("旧文稿与当前请求不一致，未替换。")
         target.parent.mkdir(parents=True, exist_ok=True)
         if replace:
             atomic_write(target, text)

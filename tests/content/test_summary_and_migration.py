@@ -585,3 +585,132 @@ def test_normal_ingest_into_workspace_content_and_mid_batch_crash_safety(active_
     assert dry_long.ok and dry_long.data["counts"]["source_only_register"] == 1
     prep_long = prepare_context(settings, "youtube/LongTitle01")
     assert len(Path(prep_long.data["context"]).name.encode("utf-8")) <= 252
+
+
+def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(active_ws, settings, tmp_path):
+    from lorelab.content.context import _source_descriptors, resolve_source_folder
+
+    # 模拟批量导入的公众号年/月归档阅读稿与 migration-record.json（reviewed_complete=false，不伪造正式回执）
+    ident = "abcdef0123456789abcd-2247483657-1"
+    url = "https://mp.weixin.qq.com/s/TestImportedNote1"
+    folder = active_ws / ".lorelab/content/wechat_mp" / ident
+    title = "乳腺癌内分泌治疗新进展"
+    raw_source = (
+        f'---\ntitle: "{title}"\naccount: "SIBCS"\nfakeid: "MzA5MTMwOTQyMg=="\n'
+        f'source: "{url}"\narticle_key: "2247483657-1"\n---\n\n# {title}\n\n第一段真实正文内容。\n'
+    )
+    item = MediaItem(
+        source=SourceRef(platform="wechat_mp", kind="article", id=ident, url=url, canonical_url=url),
+        title=title,
+        creator="SIBCS",
+    )
+    bundle = write_bundle(folder, item)
+    bundle.metadata_from_item(item)
+    bundle.metadata["source_file"] = "source.md"
+    write_artifact(
+        folder,
+        bundle,
+        path="source.md",
+        kind="source",
+        format="md",
+        content=raw_source,
+        provider="local",
+        attributes={"source_format": "md", "source_type": "wechat_resources_markdown"},
+    )
+    _, _, _, fp, _ = _source_descriptors(folder)
+
+    ym_note = active_ws / "资料/SIBCS/2026/05" / f"{title}.md"
+    ym_note.parent.mkdir(parents=True, exist_ok=True)
+    ym_note_text = (
+        f"---\ntitle: {title}\nauthor: SIBCS\nplatform: wechat_mp\nurl: {url}\n"
+        f"source_id: wechat_mp:article:{ident}\ndate: '2026-05-12'\ncubox_id: '7501949999'\n---\n\n"
+        f"# {title}\n\n第一段真实正文内容。\n"
+    )
+    ym_note.write_text(ym_note_text, encoding="utf-8")
+    (folder / "migration-record.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source_id": f"wechat_mp:article:{ident}",
+                "source_bundle_relpath": f".lorelab/content/wechat_mp/{ident}",
+                "source_fingerprint": fp,
+                "note_relpath": f"资料/SIBCS/2026/05/{title}.md",
+                "note_sha256": file_sha256(ym_note),
+                "reviewed_complete": False,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # 1. 从年/月 Markdown 路径可回查原件包，但未显式审阅前 verified_context 仍拒绝视为正式回执
+    assert resolve_source_folder(str(ym_note), active_ws) == folder.resolve()
+    with pytest.raises(InputError, match="找不到该阅读稿对应的审阅回执"):
+        verified_context(ym_note, root=active_ws)
+
+    # 2. 从导入路径直接 prepare-summary --save，锁定年月路径而非作者根，且诚实标记 context_ready=False
+    prep_sum = prepare_summary(settings, str(ym_note), save=True)
+    assert prep_sum.code == "waiting_summary"
+    assert Path(prep_sum.data["context_note"]) == ym_note
+    assert prep_sum.data["context_ready"] is False
+
+    sum_sub = tmp_path / "wechat-sum.json"
+    sum_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": fp,
+                "reviewed_complete": True,
+                "summary_markdown": (
+                    f"# {title}\n\n本篇概述乳腺癌内分泌治疗的最新临床研究进展。\n\n"
+                    "## 主要结论\n\n第一段真实正文内容的核心发现。\n\n"
+                    "## 专有名词\n\n| 类别 | 名词与释义 |\n| --- | --- |\n"
+                    "| 医学概念 | **SIBCS**：上海国际乳腺癌论坛。 |\n"
+                ),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    wait_ctx = write_summary(Path(prep_sum.data["summary_request"]), sum_sub, save=True)
+    assert wait_ctx.code == "waiting_context"
+    assert Path(wait_ctx.data["context"]) == ym_note
+    assert not (active_ws / "资料/SIBCS" / f"{title}.md").exists()
+
+    # 3. 若导入稿在审阅前被用户人工修改，write_context 必须拒绝覆盖保护人工内容
+    saved_imported = ym_note.read_bytes()
+    ym_note.write_text(ym_note_text + "\n人工批注内容。\n", encoding="utf-8")
+    ctx_sub = tmp_path / "wechat-ctx.json"
+    ctx_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": fp,
+                "reviewed_complete": True,
+                "context_markdown": f"# {title}\n\n第一段真实正文内容。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(InputError, match="未覆盖人工内容"):
+        write_context(Path(wait_ctx.data["context_request"]), ctx_sub)
+    ym_note.write_bytes(saved_imported)
+
+    # 4. 显式审阅通过后原位升格、签发真正 context-receipt.json、原位折叠总结，且不在作者根造副本
+    done = write_context(Path(wait_ctx.data["context_request"]), ctx_sub)
+    assert done.ok
+    assert Path(done.data["context"]) == ym_note
+    assert not (active_ws / "资料/SIBCS" / f"{title}.md").exists()
+    assert (folder / "context-receipt.json").is_file()
+    final_text = ym_note.read_text(encoding="utf-8")
+    assert "cubox_id: '7501949999'" in final_text or 'cubox_id: "7501949999"' in final_text
+    assert "<!-- lorelab:summary:start" in final_text
+    assert "**SIBCS**：上海国际乳腺癌论坛。" in final_text
+    # 第二次 rebuild_summary_index 命中 scan-cache 且结果完全一致
+    idx1 = rebuild_summary_index(active_ws)
+    assert idx1["glossary_count"] == 1
+    assert (active_ws / ".lorelab/state/summaries/scan-cache.json").is_file()
+    idx2 = rebuild_summary_index(active_ws)
+    assert idx2["glossary_count"] == 1
+
