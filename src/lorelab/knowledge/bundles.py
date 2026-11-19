@@ -29,8 +29,12 @@ def inputs(path: Path) -> list[Path]:
         if candidate.name == "manifest.json":
             candidate = candidate.parent
         require(
-            candidate.is_dir() or candidate.is_file() and candidate.name == "context-receipt.json",
-            "来源包必须是现有目录、manifest.json 或 context-receipt.json。",
+            candidate.is_dir()
+            or (
+                candidate.is_file()
+                and (candidate.name == "context-receipt.json" or candidate.suffix.lower() == ".md")
+            ),
+            "来源包必须是现有目录、manifest.json、context-receipt.json 或已审阅阅读稿 .md。",
         )
         if candidate not in result:
             result.append(candidate)
@@ -44,11 +48,19 @@ def identities(paths: list[Path]) -> list[str]:
 def collect(job: Path, state: dict, paths: list[Path]):
     sources, mapping, by_path = [], [], {}
     for identity, folder in zip(identities(paths), paths, strict=True):
-        receipt_path = folder if folder.is_file() and folder.name == "context-receipt.json" else None
+        receipt_path = None
+        if folder.is_file() and (folder.name == "context-receipt.json" or folder.suffix.lower() == ".md"):
+            receipt_path = folder
+        elif folder.is_dir() and (folder / "context-receipt.json").is_file():
+            receipt_path = folder / "context-receipt.json"
         if receipt_path is not None:
-            from lorelab.content.context import verified_context
+            from lorelab import workspace
+            from lorelab.content.context import _find_receipt_for_note, verified_context
 
             folder, _, _, _ = verified_context(receipt_path)
+            if receipt_path.suffix.lower() == ".md":
+                found_rcpt = _find_receipt_for_note(receipt_path, workspace.resolve_workspace())
+                receipt_path = found_rcpt or (folder / "context-receipt.json")
         manifest_path = inside(folder, "manifest.json")
         raw_manifest = manifest_path.read_bytes()
         require(read_json(manifest_path).get("schema_version") in {2, 3}, "知识输入只接受 Soota v2/v3 内容包。")
@@ -57,7 +69,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
         artifacts = {a.path: a for a in bundle.artifacts}
         if receipt_path is not None:
             _, _, context, receipt = verified_context(receipt_path)
-            context_fingerprint = receipt["context_sha256"]
+            context_fingerprint = digest(context.read_bytes())
         else:
             require(
                 "context.md" in artifacts
@@ -83,9 +95,16 @@ def collect(job: Path, state: dict, paths: list[Path]):
                 "来源包缺少已验证的正文/字幕产物。",
             )
             require(artifact_path(folder, bundle, name).read_bytes().strip(), "来源正文不能为空。")
-        # context 保留正文和字幕；同时存在时不能只挑正文而漏掉视频内容。
-        raw = context.read_bytes()
-        require(digest(raw) == context_fingerprint, "来源 context 在读取时已改变。")
+        # context 保留正文和字幕；若阅读笔记内含有受管总结折叠块，知识取材仅提取纯净阅读正文。
+        raw_file = context.read_bytes()
+        require(digest(raw_file) == context_fingerprint, "来源 context 在读取时已改变。")
+        raw_text = raw_file.decode("utf-8", errors="ignore")
+        if receipt_path is not None and "<!-- lorelab:summary:start" in raw_text:
+            from lorelab.content.fidelity import strip_managed_summary
+
+            raw = strip_managed_summary(raw_text).encode("utf-8")
+        else:
+            raw = raw_file
         source_path = job / "sources" / digest(raw) / "source.txt"
         immutable(source_path, raw)
         files = {str(artifact_path(folder, bundle, a.path)): a.sha256 for a in bundle.artifacts}
@@ -96,7 +115,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
         check_file(manifest_path, files[str(manifest_path)])
         snapshot = job / "supplements" / identity
         immutable(snapshot / "manifest.json", raw_manifest)
-        immutable(snapshot / "context.md", context.read_bytes())
+        immutable(snapshot / "context.md", raw)
         url = bundle.source.canonical_url or bundle.source.url
         is_protected = protected({"url": url, "domain": ""}, [])
         sources.append(

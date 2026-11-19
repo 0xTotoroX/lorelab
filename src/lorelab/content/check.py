@@ -140,7 +140,10 @@ def _inline_artifacts(md: MarkdownIt, token: Token, lines: list[str]) -> list[Ar
 
 
 def inspect_markdown(source: str) -> Inspection:
-    """列出每次出现的原件；代码内部不再递归解释标题或链接。"""
+    """列出每次出现的原件；代码内部不再递归解释标题或链接，受管总结折叠区不混入原文检查。"""
+    from .fidelity import strip_managed_summary
+
+    source = strip_managed_summary(source)
     md = MarkdownIt("commonmark")
     md.inline.ruler.at("backticks", _backticks_with_range)
     env = {}

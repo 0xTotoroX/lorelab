@@ -8,9 +8,13 @@
 soota ingest "https://example.org/source" --want source --max-cost 0 --json
 lorelab content prepare-context /path/to/source-bundle/manifest.json --output /path/to/materials/source --json
 lorelab content write-context /path/to/context-request.json --submission /path/to/context-submission.json --json
+lorelab content prepare-summary youtube/Example001 --template default --json
+lorelab content write-summary /path/to/summary-request.json --submission /path/to/summary-submission.json --chat --json
 ```
 
-`prepare-context` 也可直接接受链接或本地文件：先调用 Soota 获取来源，再由 LoreLab 发起格式提取，返回 `waiting_context`（退出码 2）、内部 extraction 和审阅请求。Agent 必须实读完整提取结果及必要原件：已有文章保持原文结构；视频/音频只允许繁体转简体、补标点、断句和合段，严格按原字幕顺序保留全部原话。不得删减、去重、概括、换词、弱化、纠错，或新增解释、判断及小标题。重复、口头语、寒暄、玩笑、广告、人名、数字、单位、英文、原有符号和疑似字幕错误均保留，不展开缩写或补写单位。只剥离字幕格式中的时间轴与编号，台词中原有的同名内容仍保留。来源缺失情况写入任务记录，不在文稿中补写编者说明或猜测。当前该入口支持已接入的文本、HTML 和字幕格式；二进制文档及无字幕音视频明确要求专用提取器，不自动调用语音识别或下载模型。
+`prepare-context` 也可直接接受链接、本地文件或工作区来源键（`<平台>/<来源ID>`）：先定位或调用 Soota 获取来源（在 v2 工作区写入 `.lorelab/content/<平台>/<来源ID>/`），再由 LoreLab 发起格式提取，返回 `waiting_context`（退出码 2）、内部 extraction 和审阅请求；仅拿到分享卡片或简介（`scope=preview`）时拒绝进入全文资料目录。工作区未指定 `--output` 时，已追踪博主默认输出到 `资料/<博主名>/<原标题>.md`，非追踪来源输出到 `资料/单篇收藏/<原标题>.md`。Agent 必须实读完整提取结果及必要原件：已有文章保持原文结构；口语视频/音频在工作区《阅读稿》规则（`transcript-reading-v1`）下允许繁体转简体、补标点、顺句、合段、去纯口头停顿和合并同义重复，完整保留全部实质信息、条件、例外、语气强弱、例子、归属、数字与单位并完成双向核对（技术粗筛仅作辅助，旧版 `transcript-format-only-v1` 严格逐字策略保留供兼容与显式调用）。只剥离字幕格式中的时间轴与编号，台词中原有的同名内容仍保留。来源缺失情况写入任务记录，不在文稿中补写编者说明或猜测。当前该入口支持已接入的文本、HTML 和字幕格式；二进制文档及无字幕音视频明确要求专用提取器，不自动调用语音识别或下载模型。
+
+单篇总结通过 `prepare-summary` 与 `write-summary` 按需触发：默认聊天交付不写盘、不建永久索引；显式 `--save` 时折叠写入同一来源阅读稿标题下方（`<!-- lorelab:summary:start ... -->` … `<!-- lorelab:summary:end -->`），与阅读正文分开计算 `body_sha256` 与 `summary_sha256`，保护人工修改并同步更新 `配置/总结索引.md` 中的「可复用知识汇总」与「专有名词汇总」两张分类表。若保存总结时阅读稿尚未建立，返回 `waiting_context` 待写请求供 Agent 接续完成完整阅读稿后自动折叠写入。点名 `--template gemini` 时保留 Gemini 原版四节结构并按《选用》通用定位规则控制时间戳。
 
 提交包含 `source_fingerprint`、`reviewed_complete: true`、`context_markdown`。新请求使用 schema v2，交付文件为 `<来源原标题>.md`，正文 H1 与原标题一致，仅对文件系统非法字符作最小替换；旧 schema v1 请求保留原路径和校验，不自动迁移。`write-context` 核对来源未变、正文标题及格式后，将 `title/url/author/platform` 写入 YAML 笔记属性，保留提交中的 tags、aliases 等未知属性。来源信息可由 Obsidian Bases 展示，正文不另加来源节、处理过程或重复说明。资料文稿与内部证据、`context-receipt.json` 分开保存。
 
