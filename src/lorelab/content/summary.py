@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from .context import (
     _filename,
     _find_receipt_for_note,
     _relpath_if_inside,
+    _resolve_imported_record,
     _resolve_output_filepath,
     _source_descriptors,
     compose_note,
@@ -473,8 +475,12 @@ def prepare_summary(
         except InputError:
             context_note = None
     if context_note is None and root is not None:
-        out_dir = resolve_materials_dir(root, bundle)
-        context_note = _resolve_output_filepath(out_dir, extraction["title"], bundle)
+        imported_pair = _resolve_imported_record(folder, root)
+        if imported_pair is not None:
+            context_note = imported_pair[0]
+        else:
+            out_dir = resolve_materials_dir(root, bundle)
+            context_note = _resolve_output_filepath(out_dir, extraction["title"], bundle)
 
     state_root = workspace.layout(root)["state"] if root else settings.data_dir
     identity = hashlib.sha256(
@@ -850,51 +856,98 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
     reusable_entries: list[dict] = []
     glossary_entries: list[dict] = []
 
+    cache_path = paths["state"] / "summaries/scan-cache.json"
+    scan_cache: dict[str, list] = {}
+    if cache_path.is_file():
+        try:
+            loaded_cache = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_cache, dict):
+                scan_cache = loaded_cache
+        except (OSError, ValueError):
+            scan_cache = {}
+    new_cache: dict[str, list] = {}
+    summary_candidates: list[Path] = []
+    marker_bytes = b"<!-- lorelab:summary:start"
+
     if materials.is_dir():
-        for md in sorted(materials.rglob("*.md")):
-            if md.is_symlink():
-                continue
-            try:
-                raw = md.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            if "<!-- lorelab:summary:start" not in raw:
-                continue
-            props, _, _ = split_note_parts(raw)
-            meta, inner = extract_managed_summary(raw)
-            if not inner or (meta and meta.get("template") == "gemini"):
-                continue
-            note_title = props.get("title") or md.stem
-            try:
-                parsed = validate_summary_markdown(
-                    f"# {note_title}\n\n{inner}",
-                    title=note_title,
-                    template="default",
-                    locate=True,
-                )
-            except InputError:
-                continue
-            rel_base = link_base if md.resolve().is_relative_to(link_base) else root
-            rel_no_ext = str(md.resolve().relative_to(rel_base)).removesuffix(".md")
-            backlink = f"[[{rel_no_ext}\\|{note_title}]]"
-            for row in parsed["reusable_knowledge"]:
-                reusable_entries.append(
-                    {
-                        "category": row["category"],
-                        "source": backlink,
-                        "scenario": row["scenario"],
-                        "practice": row["practice"],
-                    }
-                )
-            for row in parsed["glossary_terms"]:
-                glossary_entries.append(
-                    {
-                        "category": row["category"],
-                        "term": row["term"],
-                        "cell": row["cell"],
-                        "source": backlink,
-                    }
-                )
+        for dirpath, dirnames, filenames in os.walk(materials, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            for fname in sorted(filenames):
+                if not fname.endswith(".md"):
+                    continue
+                md = Path(dirpath) / fname
+                if md.is_symlink():
+                    continue
+                try:
+                    st = md.stat()
+                except OSError:
+                    continue
+                rel = str(md.relative_to(materials))
+                cached = scan_cache.get(rel)
+                if (
+                    isinstance(cached, list)
+                    and len(cached) == 3
+                    and cached[0] == st.st_mtime_ns
+                    and cached[1] == st.st_size
+                ):
+                    has_summary = bool(cached[2])
+                    new_cache[rel] = cached
+                else:
+                    try:
+                        raw_bytes = md.read_bytes()
+                    except OSError:
+                        continue
+                    has_summary = marker_bytes in raw_bytes
+                    new_cache[rel] = [st.st_mtime_ns, st.st_size, has_summary]
+                if has_summary:
+                    summary_candidates.append(md)
+
+    if new_cache != scan_cache:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(cache_path, json.dumps(new_cache, ensure_ascii=False) + "\n")
+
+    for md in summary_candidates:
+        try:
+            raw = md.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if "<!-- lorelab:summary:start" not in raw:
+            continue
+        props, _, _ = split_note_parts(raw)
+        meta, inner = extract_managed_summary(raw)
+        if not inner or (meta and meta.get("template") == "gemini"):
+            continue
+        note_title = props.get("title") or md.stem
+        try:
+            parsed = validate_summary_markdown(
+                f"# {note_title}\n\n{inner}",
+                title=note_title,
+                template="default",
+                locate=True,
+            )
+        except InputError:
+            continue
+        rel_base = link_base if md.resolve().is_relative_to(link_base) else root
+        rel_no_ext = str(md.resolve().relative_to(rel_base)).removesuffix(".md")
+        backlink = f"[[{rel_no_ext}\\|{note_title}]]"
+        for row in parsed["reusable_knowledge"]:
+            reusable_entries.append(
+                {
+                    "category": row["category"],
+                    "source": backlink,
+                    "scenario": row["scenario"],
+                    "practice": row["practice"],
+                }
+            )
+        for row in parsed["glossary_terms"]:
+            glossary_entries.append(
+                {
+                    "category": row["category"],
+                    "term": row["term"],
+                    "cell": row["cell"],
+                    "source": backlink,
+                }
+            )
 
     reusable_entries.sort(key=lambda r: (r["category"], r["source"], r["scenario"]))
     glossary_entries.sort(key=lambda r: (r["category"], r["term"], r["source"]))
