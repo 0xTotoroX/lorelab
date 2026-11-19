@@ -309,17 +309,24 @@ def resolve_creator_name(root: Path, bundle) -> str | None:
                 if acc.get("wechat_biz") == biz:
                     return _safe_segment(creator["name"], label="博主目录名")
 
-    # 3. 查来源上的作者/频道名与同平台已登记博主
-    creator_raw = bundle.metadata.get("creator") or bundle.metadata.get("author") or ""
-    if isinstance(creator_raw, str) and creator_raw.strip():
-        norm = _normalize_creator_key(creator_raw)
+    # 3. 查来源上的作者/频道名与同平台已登记博主（及标题中明确标注的栏目名）
+    creator_raw = (
+        bundle.metadata.get("creator")
+        or bundle.metadata.get("author")
+        or (bundle.content.title if bundle.content else "")
+        or ""
+    )
+    title_raw = str(bundle.metadata.get("title") or "")
+    for candidate_text in (creator_raw, title_raw):
+        if not isinstance(candidate_text, str) or not candidate_text.strip():
+            continue
+        norm = _normalize_creator_key(candidate_text)
         for creator in creators:
             cname = creator.get("name", "")
             if not cname:
                 continue
-            if _normalize_creator_key(cname) == norm or (
-                len(_normalize_creator_key(cname)) >= 2 and _normalize_creator_key(cname) in norm
-            ):
+            cnorm = _normalize_creator_key(cname)
+            if cnorm == norm or (len(cnorm) >= 3 and cnorm in norm):
                 accounts = creator.get("accounts", [])
                 if not accounts or any(a.get("source", {}).get("platform") == bundle.source.platform for a in accounts):
                     return _safe_segment(cname, label="博主目录名")
