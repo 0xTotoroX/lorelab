@@ -379,16 +379,6 @@ def prepare_summary(
         if not acquisition.ok:
             return acquisition
         folder = Path(acquisition.data["manifest"]).parent.resolve()
-        if (
-            root is not None
-            and folder.parent.name == "source-files"
-            and folder.parent.parent == workspace.layout(root)["source"].resolve()
-        ):
-            target_folder = workspace.layout(root)["source"].resolve() / folder.relative_to(folder.parent)
-            if not target_folder.exists():
-                target_folder.parent.mkdir(parents=True, exist_ok=True)
-                folder.rename(target_folder)
-                folder = target_folder
 
     bundle, source_path, format, fingerprint, legacy_fp = _source_descriptors(folder)
     extraction = _extract(bundle, source_path, format)

@@ -466,16 +466,6 @@ def prepare_context(
         if not acquisition.ok:
             return acquisition
         folder = Path(acquisition.data["manifest"]).parent.resolve()
-        if (
-            root is not None
-            and folder.parent.name == "source-files"
-            and folder.parent.parent == workspace.layout(root)["source"].resolve()
-        ):
-            target_folder = workspace.layout(root)["source"].resolve() / folder.relative_to(folder.parent)
-            if not target_folder.exists():
-                target_folder.parent.mkdir(parents=True, exist_ok=True)
-                folder.rename(target_folder)
-                folder = target_folder
     bundle, path, format, fingerprint, _ = _source_descriptors(folder)
     if output is None:
         if root is not None:
@@ -777,11 +767,15 @@ def _locate_moved_note(root: Path, receipt: dict) -> Path | None:
     return unique[0] if len(unique) == 1 else None
 
 
-def verified_context(receipt_path: Path):
+def verified_context(receipt_path: Path, *, root: Path | None = None):
     """供知识与总结流程读取已审阅文稿；支持回执文件、来源包目录或阅读稿路径，分开校验原文与总结区。"""
     from lorelab import workspace
 
-    root = workspace.resolve_workspace()
+    if root is None:
+        try:
+            root = workspace.resolve_workspace()
+        except Exception:
+            root = None
     target_input = Path(receipt_path).expanduser()
     if target_input.is_dir():
         if (target_input / "context-receipt.json").is_file():

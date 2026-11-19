@@ -64,16 +64,19 @@ from soota.tasks.state import (
 )
 
 
+def _is_lorelab_content_root(base: Path) -> bool:
+    return base.name == "content" and base.parent.name == ".lorelab" and (base.parent / "workspace.json").is_file()
+
+
 def _folder(spec: TaskSpec, seed: InputSpec, *, raw: bool = False) -> Path:
     if seed.kind == "bundle":
         return Path(seed.value)
     source = source_for(seed)
     platform = re.sub(r"[^A-Za-z0-9._-]", "_", source.platform)
     ident = re.sub(r"[^A-Za-z0-9_-]", "_", source.id)
-    prefix = "source-files/" if "source" in spec.wants and not raw else ""
-    if spec.control_dir is None:
-        return safe_path(spec.output, f"{prefix}{platform}/{ident}")
-    return safe_path(spec.output if raw else spec.control_dir, f"{prefix}{platform}/{ident}")
+    base = (spec.output if raw else spec.control_dir) if spec.control_dir is not None else spec.output
+    prefix = "source-files/" if "source" in spec.wants and not raw and not _is_lorelab_content_root(base) else ""
+    return safe_path(base, f"{prefix}{platform}/{ident}")
 
 
 def _error(exc: SootaError | OSError) -> dict[str, Any]:
