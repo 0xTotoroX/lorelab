@@ -29,6 +29,7 @@ lorelab/
 ├── tests/                      # 合成材料、服务替身和行为回归
 ├── packaging/                  # 源码安装、组件同步与纯 Skill 插件
 ├── web/                        # 配置及运行观测界面
+├── extension/                  # LoreLab 浏览器侧边栏扩展
 └── components.lock.json        # 组件版本和源码指纹
 ```
 

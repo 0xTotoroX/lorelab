@@ -1,0 +1,173 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --surface: #f8fafc;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #475569;
+  --btn-bg: #ffffff;
+  --btn-hover: #f1f5f9;
+  --primary: #6d28d9;
+  --primary-hover: #5b21b6;
+  --primary-text: #ffffff;
+  --info-bg: #f5f3ff;
+  --info-text: #5b21b6;
+  --success-bg: #f0fdf4;
+  --success-text: #166534;
+  --error-bg: #fef2f2;
+  --error-text: #991b1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --surface: #111827;
+    --border: #1e293b;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --btn-bg: #1e293b;
+    --btn-hover: #334155;
+    --primary: #8b5cf6;
+    --primary-hover: #7c3aed;
+    --primary-text: #ffffff;
+    --info-bg: #2e1065;
+    --info-text: #ddd6fe;
+    --success-bg: #052e16;
+    --success-text: #bbf7d0;
+    --error-bg: #450a0a;
+    --error-text: #fecaca;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI",
+    sans-serif;
+  font-size: 13px;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.toolbar {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--btn-bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--btn-hover);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border);
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.status-bar[hidden] {
+  display: none;
+}
+
+.status-bar[data-kind="success"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.status-bar[data-kind="error"] {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.status-text {
+  flex: 1;
+  word-break: break-word;
+}
+
+.status-close-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.status-close-btn:hover {
+  opacity: 1;
+}
+
+.frame-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.gemini-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LoreLab 侧边栏</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="toolbar-actions">
+        <button id="summarize-btn" class="btn btn-primary" type="button">
+          总结当前视频
+        </button>
+        <button id="new-chat-btn" class="btn" type="button">新对话</button>
+      </div>
+    </header>
+
+    <div id="status-bar" class="status-bar" role="status" aria-live="polite" hidden>
+      <span id="status-text" class="status-text"></span>
+      <button
+        id="status-close-btn"
+        class="status-close-btn"
+        type="button"
+        aria-label="关闭提示"
+      >
+        ×
+      </button>
+    </div>
+
+    <main class="frame-wrap">
+      <iframe
+        id="gemini-frame"
+        class="gemini-frame"
+        src="https://gemini.google.com/app"
+        title="Google Gemini"
+        allow="clipboard-read; clipboard-write; microphone"
+      ></iframe>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
