@@ -1,7 +1,7 @@
 """Task entry and offline capability discovery.
 
 [INPUT]: CLI options, settings, input parsing and provider selection.
-[OUTPUT]: ingest/capabilities; validated persistent task settings or legacy ingest.
+[OUTPUT]: ingest/capabilities; validated and frozen task storage roots or legacy ingest.
 [POS]: tasks entry; runner executes explicit goals and bounded batches.
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -246,6 +246,19 @@ def prepare_task(
     ):
         resolved_output = (resolved_control.parents[1] / "content").resolve()
         resolved_control = None
+    elif output is None and settings.storage.media_dir is not None and any(
+        o.kind in {"video", "audio"} for o in parsed_outputs
+    ):
+        media_root = settings.storage.media_dir.expanduser().resolve()
+        if resolved_control is not None and media_root != resolved_output:
+            if media_root.is_relative_to(resolved_control) or resolved_control.is_relative_to(media_root):
+                raise InputError("原件根和控制根必须独立。")
+            # 相同来源的字幕和媒体任务可能使用不同原件根，各自冻结控制包位置。
+            media_control = resolved_control / "media-files"
+            if media_control.is_symlink():
+                raise InputError("媒体控制目录不能是符号链接。")
+            resolved_control = media_control
+        resolved_output = media_root
     try:
         spec = TaskSpec(
             inputs=inputs,

@@ -9,7 +9,7 @@
 - `__init__.py`：包入口。
 - `models.py`：输入／目标、冻结 output/control_dir 存储根、持久化并发设置与执行作用域、Weir 任务 credits 上限、条目／任务状态；任务级进度和导出互斥锁不序列化。
 - `inputs.py`：清单、链接、本地文件与旧包解析，来源标识和文件指纹。
-- `entry.py`：`ingest` 入口及 `prepare_task` 原始计划验证；旧语义参数在写入前转交 LoreLab。
+- `entry.py`：`ingest` 入口及 `prepare_task` 原始计划验证；未指定 `--output` 的音视频任务可使用 `media_dir`，分离原件根时将其控制包冻结到 `control_dir/media-files`；旧语义参数在写入前转交 LoreLab。
 - `policy.py`：已选方案的路由快照、当前停用合并与采集缓存指纹，执行/恢复共用；不修改全局费用权限。
 - `dependencies.py`：规划与执行共用的媒体/正文依赖和必需先于可选的阶段划分，图片所需正文不漏报。
 - `enumeration.py`：有序展开集合；首个请求前绑定目录子任务，复用原游标、预算和回执。

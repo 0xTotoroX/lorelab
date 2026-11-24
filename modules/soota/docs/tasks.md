@@ -12,6 +12,8 @@ Windows 的任务文件、缓存和恢复输入按 UTF-8 读写，任务锁与�
 
 `[soota].output_dir` / `SOOTA_OUTPUT_DIR` / `--output` 指定原件根；显式设置 `[storage].control_dir`（或 `SOOTA_CONTROL_DIR`）后，新请求使用 v3 控制包。两个根下按平台与来源 ID 保存条目：原件根只有正文、时间轴字幕、所选字幕导出、图片、媒体和原始数据；控制根保存 manifest、context、结构化正文/字幕、后续分析和机器回执。根不能重叠。已有 v1/v2 包与冻结任务不自动迁移。
 
+可选的 `[storage].media_dir` 为含 `video` 或 `audio` 目标的新任务指定整包原件根，`SOOTA_MEDIA_DIR` 可以覆盖配置，显式 `--output` 优先。仅采集字幕或 `source` 的任务沿用原路径。默认路由切换到不同的媒体原件根时，媒体原件根必须与已配置的控制根分离，媒体任务使用 `control_dir/media-files/` 作为控制根。同时请求的原始字幕等产物也随该任务保存。已有任务按原冻结路径恢复。
+
 v3 manifest 的 `raw_root` 是条目的显式绝对原件根，`artifacts[].storage` 为 `raw` 或 `control`，`path` 始终是对应根内的相对路径；每项仍登记大小和 SHA-256。使用 `artifact_path(folder, bundle, name)` 读取产物，不能直接把所有相对路径拼到 manifest 目录。加载、验证、媒体复用、字幕导出与 LoreLab 接续共用该接口。原件或控制根中的越界、符号链接逃逸及已修改文件会阻止复用或覆盖。
 
 `[storage].jobs_dir` / `SOOTA_JOBS_DIR` 可将新任务记录与请求目录放到显式的私有状态根；请求目录为 `<jobs_dir>/<job_id>/`。该字段默认 `None`，沿用原 `data_dir/jobs` 与 `data_dir/tasks`。全局账本、费用策略、凭据和缓存仍在原位置，不随 jobs 配置迁移。恢复从 job 记录的 `spec_path` 读取冻结请求及预算，不用新偏好重建任务；支持原 job JSON、任务目录或 `request.json` 的绝对路径，传 ID 时可回查原 `data_dir/jobs`。

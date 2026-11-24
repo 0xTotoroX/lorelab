@@ -148,6 +148,7 @@ class PaymentConfig(BaseModel):
 class StorageConfig(BaseModel):
     control_dir: Path | None = None
     jobs_dir: Path | None = None
+    media_dir: Path | None = None
 
 
 class SootaSettings(BaseModel):
@@ -250,7 +251,12 @@ def _preferences(
                 if not isinstance(values, dict):
                     raise ValueError("偏好配置节必须是表")
                 overlay[section] = {key: value for key, value in values.items() if key in keys}
-        for section, key in (("soota", "output_dir"), ("storage", "control_dir"), ("storage", "jobs_dir")):
+        for section, key in (
+            ("soota", "output_dir"),
+            ("storage", "control_dir"),
+            ("storage", "jobs_dir"),
+            ("storage", "media_dir"),
+        ):
             if key in overlay.get(section, {}):
                 value = Path(overlay[section][key]).expanduser()
                 overlay[section][key] = str((path.parent / value if not value.is_absolute() else value).resolve())
@@ -375,7 +381,11 @@ def load_settings(
         raise InputError("来源、local 或 opencli-mcp 配置无效，未执行任何请求。") from exc
     output = _env_path("SOOTA_OUTPUT_DIR")
     storage_data = dict(data.get("storage") or {})
-    for key, variable in (("control_dir", "SOOTA_CONTROL_DIR"), ("jobs_dir", "SOOTA_JOBS_DIR")):
+    for key, variable in (
+        ("control_dir", "SOOTA_CONTROL_DIR"),
+        ("jobs_dir", "SOOTA_JOBS_DIR"),
+        ("media_dir", "SOOTA_MEDIA_DIR"),
+    ):
         value = _env_path(variable) or storage_data.get(key)
         if value is not None:
             value = Path(value).expanduser()
