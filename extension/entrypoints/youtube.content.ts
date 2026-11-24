@@ -76,13 +76,46 @@ function ensureInjectedStyles(): void {
     }
 
     [${WATCH_BTN_ATTR}="1"] {
+      appearance: none;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
       gap: 6px;
-      margin-left: 8px;
+      height: 36px;
+      margin-right: 8px;
       padding: 0 14px;
+      border: none;
+      border-radius: 9999px;
+      background: rgba(0, 0, 0, 0.05);
+      color: #0f0f0f;
+      font-family: Roboto, Arial, sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1;
       white-space: nowrap;
       cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    [${WATCH_BTN_ATTR}="1"][data-size="l"] {
+      height: 40px;
+      padding: 0 16px;
+    }
+
+    [${WATCH_BTN_ATTR}="1"]:hover {
+      background: rgba(109, 40, 217, 0.12);
+      color: #5b21b6;
+    }
+
+    html[dark] [${WATCH_BTN_ATTR}="1"] {
+      background: rgba(255, 255, 255, 0.1);
+      color: #f1f1f1;
+    }
+
+    html[dark] [${WATCH_BTN_ATTR}="1"]:hover {
+      background: rgba(139, 92, 246, 0.24);
+      color: #ddd6fe;
     }
   `;
   (document.head ?? document.documentElement).appendChild(style);
@@ -118,8 +151,6 @@ function createWatchButton(): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.setAttribute(WATCH_BTN_ATTR, '1');
-  btn.className =
-    'yt-spec-button-shape-next yt-spec-button-shape-next--tonal yt-spec-button-shape-next--mono yt-spec-button-shape-next--size-m';
   btn.title = '在 LoreLab 侧边栏使用 Gemini 总结此视频';
 
   btn.appendChild(createLoreLabMarkIcon(15));
@@ -169,7 +200,14 @@ function injectWatchPageButton(): void {
     stale.remove();
   }
 
-  container.appendChild(createWatchButton());
+  const sampleBtn = container.querySelector('button');
+  const isLarge = (sampleBtn?.getBoundingClientRect().height ?? 0) >= 38;
+  const watchBtn = createWatchButton();
+  if (isLarge) {
+    watchBtn.setAttribute('data-size', 'l');
+  }
+
+  container.prepend(watchBtn);
 }
 
 function extractCardVideoInfo(
