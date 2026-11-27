@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部模块依赖
- * [OUTPUT]: 导出 Gemini 域名常量、任务数据结构与跨上下文消息联合类型
+ * [OUTPUT]: 导出 Gemini 域名常量、模式键名、任务数据结构与跨上下文消息联合类型
  * [POS]: extension/shared 的核心契约层，被 background、sidepanel 与内容脚本共用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -9,22 +9,31 @@ export const GEMINI_ORIGIN = 'https://gemini.google.com';
 export const GEMINI_APP_URL = 'https://gemini.google.com/app';
 export const PENDING_JOB_STORAGE_KEY = 'pendingSummarizeJob';
 export const PENDING_JOB_MAX_AGE_MS = 60_000;
+export const YOUTUBE_MODE_STORAGE_KEY = 'lorelabYoutubeSummaryMode';
 
 export const HOST_MESSAGE_SOURCE = 'gemini-sidepanel-host';
 export const FRAME_MESSAGE_SOURCE = 'gemini-sidepanel-frame';
+
+export type YouTubeSummaryMode = 'gemini' | 'lorelab-local';
+export type SummaryTargetKind = 'youtube' | 'webpage';
 
 export interface SummarizeJob {
   id: string;
   url: string;
   title?: string;
   prompt: string;
+  targetKind: SummaryTargetKind;
+  mode: YouTubeSummaryMode;
   createdAt: number;
 }
 
 export interface ActiveTabResult {
   url: string | null;
-  normalizedUrl: string | null;
+  normalizedYouTubeUrl: string | null;
+  isYouTube: boolean;
+  isSummarizableWebpage: boolean;
   title?: string;
+  pageText?: string;
 }
 
 export type RuntimeMessage =
@@ -32,13 +41,14 @@ export type RuntimeMessage =
       type: 'YOUTUBE_SUMMARIZE_REQUEST';
       url: string;
       title?: string;
+      mode?: YouTubeSummaryMode;
     }
   | {
       type: 'PENDING_JOB_AVAILABLE';
       job: SummarizeJob;
     }
   | {
-      type: 'GET_ACTIVE_YOUTUBE_TAB';
+      type: 'GET_ACTIVE_TAB';
     };
 
 export type HostToFrameMessage =

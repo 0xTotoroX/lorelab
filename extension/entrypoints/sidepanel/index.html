@@ -8,13 +8,43 @@
   </head>
   <body>
     <header class="toolbar">
+      <div class="brand">
+        <span class="brand-badge">
+          <img src="/icon/soot-mark.png" width="20" height="20" alt="LoreLab" />
+        </span>
+        <span class="brand-name">LoreLab</span>
+      </div>
       <div class="toolbar-actions">
         <button id="summarize-btn" class="btn btn-primary" type="button">
-          总结当前视频
+          总结当前页
         </button>
         <button id="new-chat-btn" class="btn" type="button">新对话</button>
       </div>
     </header>
+
+    <div class="mode-bar" role="group" aria-label="YouTube 总结模式">
+      <span class="mode-label">YouTube 模式</span>
+      <div class="mode-segmented">
+        <button
+          id="mode-gemini"
+          class="mode-btn"
+          type="button"
+          data-mode="gemini"
+          aria-pressed="true"
+        >
+          Gemini 原版
+        </button>
+        <button
+          id="mode-local"
+          class="mode-btn"
+          type="button"
+          data-mode="lorelab-local"
+          aria-pressed="false"
+        >
+          LoreLab 本地
+        </button>
+      </div>
+    </div>
 
     <div id="status-bar" class="status-bar" role="status" aria-live="polite" hidden>
       <span id="status-text" class="status-text"></span>
@@ -26,6 +56,28 @@
       >
         ×
       </button>
+    </div>
+
+    <div id="local-handoff-bar" class="handoff-bar" role="region" aria-label="LoreLab 本地指令" hidden>
+      <div class="handoff-row">
+        <span id="local-handoff-text" class="handoff-text">
+          已复制 LoreLab 本地总结指令（《单篇内容总结》），请粘贴到终端或 Agent 运行
+        </span>
+        <button
+          id="local-close-btn"
+          class="status-close-btn"
+          type="button"
+          aria-label="关闭本地指令提示"
+        >
+          ×
+        </button>
+      </div>
+      <div class="handoff-actions">
+        <button id="local-recopy-btn" class="btn btn-sm" type="button">再次复制</button>
+        <button id="local-fallback-gemini-btn" class="btn btn-sm" type="button">
+          改用 Gemini
+        </button>
+      </div>
     </div>
 
     <main class="frame-wrap">

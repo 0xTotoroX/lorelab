@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/youtube 的 URL 校验与规范化，以及 shared/types 的 RuntimeMessage 契约
- * [OUTPUT]: 在 YouTube 播放页操作栏与视频卡片注入 LoreLab 错榫图标的一键总结按钮（纯 DOM 创建，禁用 innerHTML）
+ * [OUTPUT]: 在 YouTube 播放页操作栏与视频卡片注入 LoreLab 纯黑白小煤球图标的一键总结按钮（纯 DOM 创建，禁用 innerHTML）
  * [POS]: extension/entrypoints 的 YouTube 页面入口，将总结请求发往 background 后台
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,9 +12,7 @@ const STYLE_ATTR = 'data-lorelab-extension-style';
 const WATCH_BTN_ATTR = 'data-lorelab-watch-btn';
 const CARD_BTN_ATTR = 'data-lorelab-card-btn';
 const CARD_HOST_CLASS = 'lorelab-yt-card-host';
-
-const LORELAB_MARK_PATH =
-  'M32 32H80V176H224V200L200 224H32Z M112 32H160V96H224V120L200 144H112Z';
+const SOOT_WRAP_CLASS = 'lorelab-soot-wrap';
 
 const CARD_CONTAINER_SELECTOR = [
   'ytd-rich-item-renderer',
@@ -45,6 +43,24 @@ function ensureInjectedStyles(): void {
       position: relative !important;
     }
 
+    .${SOOT_WRAP_CLASS} {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      flex-shrink: 0;
+    }
+
+    [${CARD_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS},
+    html[dark] [${WATCH_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS} {
+      background: #f4f4f5;
+      padding: 1px;
+    }
+
+    .${SOOT_WRAP_CLASS} img {
+      display: block;
+    }
+
     [${CARD_BTN_ATTR}="1"] {
       position: absolute;
       top: 8px;
@@ -57,8 +73,8 @@ function ensureInjectedStyles(): void {
       padding: 0 9px;
       border-radius: 9999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(24, 24, 32, 0.84);
-      color: #ffffff;
+      background: rgba(20, 20, 22, 0.88);
+      color: #f4f4f5;
       font-size: 12px;
       font-weight: 500;
       line-height: 1;
@@ -68,7 +84,7 @@ function ensureInjectedStyles(): void {
     }
 
     [${CARD_BTN_ATTR}="1"]:hover {
-      background: rgba(109, 40, 217, 0.94);
+      background: #09090b;
     }
 
     [${CARD_BTN_ATTR}="1"]:active {
@@ -104,8 +120,7 @@ function ensureInjectedStyles(): void {
     }
 
     [${WATCH_BTN_ATTR}="1"]:hover {
-      background: rgba(109, 40, 217, 0.12);
-      color: #5b21b6;
+      background: rgba(0, 0, 0, 0.1);
     }
 
     html[dark] [${WATCH_BTN_ATTR}="1"] {
@@ -114,27 +129,24 @@ function ensureInjectedStyles(): void {
     }
 
     html[dark] [${WATCH_BTN_ATTR}="1"]:hover {
-      background: rgba(139, 92, 246, 0.24);
-      color: #ddd6fe;
+      background: rgba(255, 255, 255, 0.18);
     }
   `;
   (document.head ?? document.documentElement).appendChild(style);
 }
 
-function createLoreLabMarkIcon(size: number): SVGSVGElement {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('viewBox', '0 0 256 256');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('aria-hidden', 'true');
-  svg.style.flexShrink = '0';
+function createSootMarkIcon(size: number): HTMLSpanElement {
+  const wrap = document.createElement('span');
+  wrap.className = SOOT_WRAP_CLASS;
 
-  const path = document.createElementNS(svgNS, 'path');
-  path.setAttribute('d', LORELAB_MARK_PATH);
-  path.setAttribute('fill', 'currentColor');
-  svg.appendChild(path);
-  return svg;
+  const img = document.createElement('img');
+  img.src = chrome.runtime.getURL('icon/soot-mark.png');
+  img.width = size;
+  img.height = size;
+  img.alt = '';
+  img.setAttribute('aria-hidden', 'true');
+  wrap.appendChild(img);
+  return wrap;
 }
 
 function sendSummarizeRequest(url: string, title?: string): void {
@@ -151,11 +163,11 @@ function createWatchButton(): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.setAttribute(WATCH_BTN_ATTR, '1');
-  btn.title = '在 LoreLab 侧边栏使用 Gemini 总结此视频';
+  btn.title = '使用 LoreLab 总结此视频';
 
-  btn.appendChild(createLoreLabMarkIcon(15));
+  btn.appendChild(createSootMarkIcon(17));
   const label = document.createElement('span');
-  label.textContent = 'Gemini 总结';
+  label.textContent = 'LoreLab 总结';
   btn.appendChild(label);
 
   btn.addEventListener('click', (event) => {
@@ -270,11 +282,11 @@ function createCardButton(card: Element): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.setAttribute(CARD_BTN_ATTR, '1');
-  btn.title = '在 LoreLab 侧边栏使用 Gemini 总结此视频';
+  btn.title = '使用 LoreLab 总结此视频';
 
-  btn.appendChild(createLoreLabMarkIcon(12));
+  btn.appendChild(createSootMarkIcon(14));
   const label = document.createElement('span');
-  label.textContent = 'Gemini 总结';
+  label.textContent = 'LoreLab 总结';
   btn.appendChild(label);
 
   btn.addEventListener('click', (event) => {
