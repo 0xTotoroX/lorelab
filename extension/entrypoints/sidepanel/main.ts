@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/prompt 的提示词与指令构建器、shared/types 的任务/模式/消息契约
- * [OUTPUT]: 驱动侧边栏纯黑白极简工具条、YouTube 双模式切换、本地指令交接、Gemini iframe 握手发送
+ * [OUTPUT]: 驱动侧边栏上下文自适应单行操作条（YouTube 内联双模式切换 / 网页总结）、本地指令交接与 Gemini iframe 握手发送
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -34,6 +34,7 @@ const SEND_TIMEOUT_MS = 14_000;
 const summarizeBtn = document.getElementById(
   'summarize-btn',
 ) as HTMLButtonElement;
+const modeSwitcher = document.getElementById('mode-switcher') as HTMLDivElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const modeGeminiBtn = document.getElementById(
   'mode-gemini',
@@ -118,28 +119,46 @@ function applyModeState(mode: YouTubeSummaryMode): void {
   modeLocalBtn.setAttribute('aria-pressed', String(mode === 'lorelab-local'));
 }
 
-async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
-  applyModeState(mode);
-  await chrome.storage.local
-    .set({ [YOUTUBE_MODE_STORAGE_KEY]: mode })
-    .catch(() => {});
-  void refreshSummarizeButtonLabel();
+function updateToolbarForContext(
+  isYouTube: boolean,
+  mode: YouTubeSummaryMode = currentMode,
+): void {
+  modeSwitcher.hidden = !isYouTube;
+  if (isYouTube) {
+    summarizeBtn.textContent =
+      mode === 'lorelab-local' ? '复制本地指令' : '总结视频';
+    return;
+  }
+  summarizeBtn.textContent = '总结当前页';
 }
 
-async function refreshSummarizeButtonLabel(): Promise<void> {
+async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
+  applyModeState(mode);
+  if (!modeSwitcher.hidden) {
+    updateToolbarForContext(true, mode);
+  }
+  await chrome?.storage?.local
+    ?.set({ [YOUTUBE_MODE_STORAGE_KEY]: mode })
+    .catch(() => {});
+  if (typeof chrome?.runtime?.sendMessage === 'function') {
+    void refreshActiveTabContext();
+  }
+}
+
+async function refreshActiveTabContext(): Promise<void> {
+  if (typeof chrome?.runtime?.sendMessage !== 'function') {
+    return;
+  }
   try {
     const res = (await chrome.runtime.sendMessage({
       type: 'GET_ACTIVE_TAB',
     } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
 
-    if (res?.isYouTube) {
-      summarizeBtn.textContent =
-        currentMode === 'lorelab-local' ? '复制本地指令' : '总结视频';
-      return;
+    if (res) {
+      updateToolbarForContext(Boolean(res.isYouTube));
     }
-    summarizeBtn.textContent = '总结当前页';
   } catch {
-    summarizeBtn.textContent = '总结当前页';
+    // 忽略瞬时后台唤醒失败，避免误隐藏已展开的 YouTube 模式切换栏
   }
 }
 
@@ -301,9 +320,15 @@ function enqueueJob(job: SummarizeJob): void {
     return;
   }
 
+  if (job.targetKind === 'youtube') {
+    updateToolbarForContext(true, job.mode);
+  }
+
   handledJobIds.add(job.id);
   jobQueue.push(job);
-  void chrome.storage.session.remove(PENDING_JOB_STORAGE_KEY).catch(() => {});
+  void chrome?.storage?.session
+    ?.remove(PENDING_JOB_STORAGE_KEY)
+    .catch(() => {});
   void drainQueue();
 }
 
@@ -439,13 +464,13 @@ newChatBtn.addEventListener('click', () => {
   });
 });
 
-chrome.runtime.onMessage.addListener((message: RuntimeMessage) => {
+chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {
   if (message?.type === 'PENDING_JOB_AVAILABLE' && message.job) {
     enqueueJob(message.job);
   }
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+chrome?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName === 'session') {
     const entry = changes[PENDING_JOB_STORAGE_KEY];
     if (entry?.newValue) {
@@ -460,38 +485,46 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       const nextMode: YouTubeSummaryMode =
         modeEntry.newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
       applyModeState(nextMode);
-      void refreshSummarizeButtonLabel();
+      void refreshActiveTabContext();
     }
   }
 });
 
-chrome.tabs?.onActivated?.addListener(() => {
-  void refreshSummarizeButtonLabel();
+chrome?.tabs?.onActivated?.addListener(() => {
+  void refreshActiveTabContext();
 });
 
-chrome.tabs?.onUpdated?.addListener((_tabId, changeInfo) => {
+chrome?.tabs?.onUpdated?.addListener((_tabId, changeInfo) => {
   if (changeInfo.url || changeInfo.status === 'complete') {
-    void refreshSummarizeButtonLabel();
+    void refreshActiveTabContext();
   }
 });
 
-void chrome.storage.local
-  .get(YOUTUBE_MODE_STORAGE_KEY)
-  .then((stored) => {
-    const saved = stored[YOUTUBE_MODE_STORAGE_KEY];
-    applyModeState(saved === 'lorelab-local' ? 'lorelab-local' : 'gemini');
-    void refreshSummarizeButtonLabel();
-  })
-  .catch(() => {
-    void refreshSummarizeButtonLabel();
-  });
+if (chrome?.storage?.local) {
+  void chrome.storage.local
+    .get(YOUTUBE_MODE_STORAGE_KEY)
+    .then((stored) => {
+      const saved = stored[YOUTUBE_MODE_STORAGE_KEY];
+      applyModeState(saved === 'lorelab-local' ? 'lorelab-local' : 'gemini');
+      void refreshActiveTabContext();
+    })
+    .catch(() => {
+      void refreshActiveTabContext();
+    });
+} else {
+  void refreshActiveTabContext();
+}
 
-void chrome.storage.session
-  .get(PENDING_JOB_STORAGE_KEY)
-  .then((stored) => {
-    const pending = stored[PENDING_JOB_STORAGE_KEY] as SummarizeJob | undefined;
-    if (pending) {
-      enqueueJob(pending);
-    }
-  })
-  .catch(() => {});
+if (chrome?.storage?.session) {
+  void chrome.storage.session
+    .get(PENDING_JOB_STORAGE_KEY)
+    .then((stored) => {
+      const pending = stored[PENDING_JOB_STORAGE_KEY] as
+        | SummarizeJob
+        | undefined;
+      if (pending) {
+        enqueueJob(pending);
+      }
+    })
+    .catch(() => {});
+}
