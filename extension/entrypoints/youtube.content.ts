@@ -51,10 +51,9 @@ function ensureInjectedStyles(): void {
       flex-shrink: 0;
     }
 
-    [${CARD_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS},
-    html[dark] [${WATCH_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS} {
-      background: #f4f4f5;
-      padding: 1px;
+    [${CARD_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS} img,
+    html[dark] [${WATCH_BTN_ATTR}="1"] .${SOOT_WRAP_CLASS} img {
+      filter: drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.38));
     }
 
     .${SOOT_WRAP_CLASS} img {

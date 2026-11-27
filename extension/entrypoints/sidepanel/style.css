@@ -33,13 +33,17 @@
     --primary: #f4f4f5;
     --primary-hover: #e4e4e7;
     --primary-text: #141416;
-    --badge-bg: #f4f4f5;
+    --badge-bg: transparent;
     --info-bg: #27272a;
     --info-text: #e4e4e7;
     --success-bg: #27272a;
     --success-text: #f4f4f5;
     --error-bg: #450a0a;
     --error-text: #fecaca;
+  }
+
+  .brand-badge img {
+    filter: drop-shadow(0 0 0.9px rgba(255, 255, 255, 0.35));
   }
 }
 

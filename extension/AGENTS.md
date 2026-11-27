@@ -17,8 +17,8 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展源码，纯�
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
 - `entrypoints/youtube.content.ts`: YouTube 播放页与信息流卡片的 `LoreLab 总结` 纯黑白小煤球按钮注入器（纯 DOM API 创建，禁用 `innerHTML`）
 - `public/rules.json`: MV3 `declarativeNetRequest` 静态规则，仅对 `sub_frame` 移除 `gemini.google.com` 防嵌入响应头
-- `public/icon/{16,32,48,128}.png`: 放大眼 G3 小煤球浅灰圆角方徽章多尺寸 PNG 图标
-- `public/icon/soot-mark.png`: 放大眼 G3 小煤球透明底 `128×128` 标识（用于侧边栏顶栏与 YouTube 按钮）
+- `public/icon/{16,32,48,128}.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球多尺寸 PNG 图标（无白底框）
+- `public/icon/soot-mark.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球 `128×128` 标识（用于侧边栏顶栏与 YouTube 按钮）
 - `tests/{youtube,prompt,geminiDom}.test.ts`: URL 解析、提示词/本地指令/网页总结与 Gemini DOM 适配的 Vitest 单元测试
 - `package.json` / `package-lock.json`: 扩展子包 npm 依赖与版本锁
 - `wxt.config.ts` / `tsconfig.json` / `vitest.config.ts`: WXT Manifest V3 配置、严格 TypeScript 配置与 happy-dom 测试配置
