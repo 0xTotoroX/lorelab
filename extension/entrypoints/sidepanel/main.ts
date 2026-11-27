@@ -1,11 +1,15 @@
 /**
- * [INPUT]: 依赖 shared/prompt 的 buildYouTubeSummaryPrompt、shared/types 的任务与跨框架消息契约
- * [OUTPUT]: 驱动侧边栏顶部工具条、状态提示与 Gemini iframe 握手发送及剪贴板兜底
+ * [INPUT]: 依赖 shared/prompt 的提示词与指令构建器、shared/types 的任务/模式/消息契约
+ * [OUTPUT]: 驱动侧边栏纯黑白极简工具条、YouTube 双模式切换、本地指令交接、Gemini iframe 握手发送
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-import { buildYouTubeSummaryPrompt } from '../../shared/prompt';
+import {
+  buildWebpageSummaryPrompt,
+  buildYouTubeLocalCommand,
+  buildYouTubeSummaryPrompt,
+} from '../../shared/prompt';
 import {
   FRAME_MESSAGE_SOURCE,
   GEMINI_APP_URL,
@@ -13,11 +17,13 @@ import {
   HOST_MESSAGE_SOURCE,
   PENDING_JOB_MAX_AGE_MS,
   PENDING_JOB_STORAGE_KEY,
+  YOUTUBE_MODE_STORAGE_KEY,
   type ActiveTabResult,
   type FrameToHostMessage,
   type HostToFrameMessage,
   type RuntimeMessage,
   type SummarizeJob,
+  type YouTubeSummaryMode,
 } from '../../shared/types';
 
 type StatusKind = 'info' | 'success' | 'error';
@@ -29,17 +35,38 @@ const summarizeBtn = document.getElementById(
   'summarize-btn',
 ) as HTMLButtonElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
+const modeGeminiBtn = document.getElementById(
+  'mode-gemini',
+) as HTMLButtonElement;
+const modeLocalBtn = document.getElementById('mode-local') as HTMLButtonElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const statusText = document.getElementById('status-text') as HTMLSpanElement;
 const statusCloseBtn = document.getElementById(
   'status-close-btn',
+) as HTMLButtonElement;
+const handoffBar = document.getElementById(
+  'local-handoff-bar',
+) as HTMLDivElement;
+const handoffText = document.getElementById(
+  'local-handoff-text',
+) as HTMLSpanElement;
+const handoffRecopyBtn = document.getElementById(
+  'local-recopy-btn',
+) as HTMLButtonElement;
+const handoffFallbackBtn = document.getElementById(
+  'local-fallback-gemini-btn',
+) as HTMLButtonElement;
+const handoffCloseBtn = document.getElementById(
+  'local-close-btn',
 ) as HTMLButtonElement;
 const geminiFrame = document.getElementById(
   'gemini-frame',
 ) as HTMLIFrameElement;
 
 let frameReady = false;
+let currentMode: YouTubeSummaryMode = 'gemini';
 let statusHideTimer: ReturnType<typeof setTimeout> | null = null;
+let lastLocalJob: SummarizeJob | null = null;
 const handledJobIds = new Set<string>();
 const jobQueue: SummarizeJob[] = [];
 let drainingQueue = false;
@@ -73,6 +100,46 @@ function showStatus(
   statusBar.hidden = false;
   if (autoHideMs !== undefined) {
     statusHideTimer = setTimeout(hideStatus, autoHideMs);
+  }
+}
+
+function hideHandoffBar(): void {
+  handoffBar.hidden = true;
+}
+
+function showHandoffBar(message: string): void {
+  handoffText.textContent = message;
+  handoffBar.hidden = false;
+}
+
+function applyModeState(mode: YouTubeSummaryMode): void {
+  currentMode = mode;
+  modeGeminiBtn.setAttribute('aria-pressed', String(mode === 'gemini'));
+  modeLocalBtn.setAttribute('aria-pressed', String(mode === 'lorelab-local'));
+}
+
+async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
+  applyModeState(mode);
+  await chrome.storage.local
+    .set({ [YOUTUBE_MODE_STORAGE_KEY]: mode })
+    .catch(() => {});
+  void refreshSummarizeButtonLabel();
+}
+
+async function refreshSummarizeButtonLabel(): Promise<void> {
+  try {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'GET_ACTIVE_TAB',
+    } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
+
+    if (res?.isYouTube) {
+      summarizeBtn.textContent =
+        currentMode === 'lorelab-local' ? '复制本地指令' : '总结视频';
+      return;
+    }
+    summarizeBtn.textContent = '总结当前页';
+  } catch {
+    summarizeBtn.textContent = '总结当前页';
   }
 }
 
@@ -166,6 +233,23 @@ async function copyFallback(prompt: string): Promise<boolean> {
 }
 
 async function processJob(job: SummarizeJob): Promise<void> {
+  if (job.targetKind === 'youtube' && job.mode === 'lorelab-local') {
+    hideStatus();
+    lastLocalJob = job;
+    const copied = await copyFallback(job.prompt);
+    if (copied) {
+      showHandoffBar(
+        '已复制 LoreLab 本地总结指令（《单篇内容总结》），请粘贴到终端或 Agent 运行',
+      );
+    } else {
+      showHandoffBar(
+        '未能自动写入剪贴板，请点击“再次复制”获取 LoreLab 本地总结指令',
+      );
+    }
+    return;
+  }
+
+  hideHandoffBar();
   showStatus('正在发送至 Gemini…', 'info');
 
   const ready = await waitForFrameReady();
@@ -256,28 +340,87 @@ geminiFrame.addEventListener('load', () => {
 });
 
 statusCloseBtn.addEventListener('click', hideStatus);
+handoffCloseBtn.addEventListener('click', hideHandoffBar);
+
+modeGeminiBtn.addEventListener('click', () => {
+  void setYouTubeMode('gemini');
+});
+
+modeLocalBtn.addEventListener('click', () => {
+  void setYouTubeMode('lorelab-local');
+});
+
+handoffRecopyBtn.addEventListener('click', async () => {
+  if (!lastLocalJob) {
+    return;
+  }
+  const ok = await copyFallback(lastLocalJob.prompt);
+  if (ok) {
+    handoffRecopyBtn.textContent = '已复制';
+    setTimeout(() => {
+      handoffRecopyBtn.textContent = '再次复制';
+    }, 1500);
+  }
+});
+
+handoffFallbackBtn.addEventListener('click', () => {
+  if (!lastLocalJob) {
+    return;
+  }
+  hideHandoffBar();
+  enqueueJob({
+    id: crypto.randomUUID(),
+    url: lastLocalJob.url,
+    title: lastLocalJob.title,
+    prompt: buildYouTubeSummaryPrompt(lastLocalJob.url, lastLocalJob.title),
+    targetKind: 'youtube',
+    mode: 'gemini',
+    createdAt: Date.now(),
+  });
+});
 
 summarizeBtn.addEventListener('click', async () => {
   summarizeBtn.disabled = true;
   try {
     const res = (await chrome.runtime.sendMessage({
-      type: 'GET_ACTIVE_YOUTUBE_TAB',
+      type: 'GET_ACTIVE_TAB',
     } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
 
-    if (!res?.normalizedUrl) {
-      showStatus('当前标签页不是 YouTube 视频页', 'info', 3000);
+    if (res?.isYouTube && res.normalizedYouTubeUrl) {
+      const cleanTitle =
+        res.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
+      const prompt =
+        currentMode === 'lorelab-local'
+          ? buildYouTubeLocalCommand(res.normalizedYouTubeUrl, cleanTitle)
+          : buildYouTubeSummaryPrompt(res.normalizedYouTubeUrl, cleanTitle);
+
+      enqueueJob({
+        id: crypto.randomUUID(),
+        url: res.normalizedYouTubeUrl,
+        title: cleanTitle,
+        prompt,
+        targetKind: 'youtube',
+        mode: currentMode,
+        createdAt: Date.now(),
+      });
       return;
     }
 
-    const cleanTitle = res.title?.replace(/\s*-\s*YouTube$/, '').trim();
-    const job: SummarizeJob = {
-      id: crypto.randomUUID(),
-      url: res.normalizedUrl,
-      title: cleanTitle || undefined,
-      prompt: buildYouTubeSummaryPrompt(res.normalizedUrl, cleanTitle),
-      createdAt: Date.now(),
-    };
-    enqueueJob(job);
+    if (res?.isSummarizableWebpage && res.url) {
+      const cleanTitle = res.title?.trim() || undefined;
+      enqueueJob({
+        id: crypto.randomUUID(),
+        url: res.url,
+        title: cleanTitle,
+        prompt: buildWebpageSummaryPrompt(res.url, cleanTitle, res.pageText),
+        targetKind: 'webpage',
+        mode: 'gemini',
+        createdAt: Date.now(),
+      });
+      return;
+    }
+
+    showStatus('当前页面不支持总结（需为网页或 YouTube 视频）', 'info', 3000);
   } catch {
     showStatus('无法读取当前标签页信息，请重试', 'error');
   } finally {
@@ -288,6 +431,7 @@ summarizeBtn.addEventListener('click', async () => {
 newChatBtn.addEventListener('click', () => {
   frameReady = false;
   hideStatus();
+  hideHandoffBar();
   // 先置空再恢复地址，确保即使当前停留在 /app 也强制开启全新会话
   geminiFrame.src = 'about:blank';
   queueMicrotask(() => {
@@ -302,14 +446,45 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage) => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== 'session') {
+  if (areaName === 'session') {
+    const entry = changes[PENDING_JOB_STORAGE_KEY];
+    if (entry?.newValue) {
+      enqueueJob(entry.newValue as SummarizeJob);
+    }
     return;
   }
-  const entry = changes[PENDING_JOB_STORAGE_KEY];
-  if (entry?.newValue) {
-    enqueueJob(entry.newValue as SummarizeJob);
+
+  if (areaName === 'local') {
+    const modeEntry = changes[YOUTUBE_MODE_STORAGE_KEY];
+    if (modeEntry?.newValue !== undefined) {
+      const nextMode: YouTubeSummaryMode =
+        modeEntry.newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
+      applyModeState(nextMode);
+      void refreshSummarizeButtonLabel();
+    }
   }
 });
+
+chrome.tabs?.onActivated?.addListener(() => {
+  void refreshSummarizeButtonLabel();
+});
+
+chrome.tabs?.onUpdated?.addListener((_tabId, changeInfo) => {
+  if (changeInfo.url || changeInfo.status === 'complete') {
+    void refreshSummarizeButtonLabel();
+  }
+});
+
+void chrome.storage.local
+  .get(YOUTUBE_MODE_STORAGE_KEY)
+  .then((stored) => {
+    const saved = stored[YOUTUBE_MODE_STORAGE_KEY];
+    applyModeState(saved === 'lorelab-local' ? 'lorelab-local' : 'gemini');
+    void refreshSummarizeButtonLabel();
+  })
+  .catch(() => {
+    void refreshSummarizeButtonLabel();
+  });
 
 void chrome.storage.session
   .get(PENDING_JOB_STORAGE_KEY)
