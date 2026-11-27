@@ -11,9 +11,9 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展源码，纯�
 - `shared/prompt.ts`: 对齐 LoreLab《总结（Gemini 原版）》与《单篇内容总结》的提示词、本地交接指令及普通网页总结构建器
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，配置 sidePanel 行为、读取持久模式、提取网页正文与调度任务及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/sidepanel/index.html`: 侧边栏宿主页面，包含纯黑白顶栏、YouTube 模式切换条、状态/本地指令提示与 Gemini iframe
-- `entrypoints/sidepanel/style.css`: 纯黑白中性极简主题的侧边栏样式表（自适应系统深浅色）
-- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理模式持久化、本地指令复制/回退交接、iframe 握手发送与剪贴板兜底
+- `entrypoints/sidepanel/index.html`: 侧边栏宿主页面，精简为单行上下文自适应操作条（默认总结当前页，YouTube 页面内联显隐 `Gemini / 本地` 切换）与状态/本地指令提示及 Gemini iframe
+- `entrypoints/sidepanel/style.css`: 纯黑白中性极简单行操作条样式表（自适应系统深浅色）
+- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理上下文操作条显隐、模式持久化、本地指令复制/回退交接与 iframe 握手发送
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
 - `entrypoints/youtube.content.ts`: YouTube 播放页与信息流卡片的 `LoreLab 总结` 纯黑白小煤球按钮注入器（纯 DOM API 创建，禁用 `innerHTML`）
 - `public/rules.json`: MV3 `declarativeNetRequest` 静态规则，仅对 `sub_frame` 移除 `gemini.google.com` 防嵌入响应头

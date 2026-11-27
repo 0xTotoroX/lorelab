@@ -8,43 +8,62 @@
   </head>
   <body>
     <header class="toolbar">
-      <div class="brand">
-        <span class="brand-badge">
-          <img src="/icon/soot-mark.png" width="20" height="20" alt="LoreLab" />
-        </span>
-        <span class="brand-name">LoreLab</span>
-      </div>
-      <div class="toolbar-actions">
-        <button id="summarize-btn" class="btn btn-primary" type="button">
-          总结当前页
+      <button id="summarize-btn" class="btn btn-primary" type="button">
+        总结当前页
+      </button>
+      <div class="toolbar-right">
+        <div
+          id="mode-switcher"
+          class="mode-segmented"
+          role="group"
+          aria-label="YouTube 总结模式"
+          hidden
+        >
+          <button
+            id="mode-gemini"
+            class="mode-btn"
+            type="button"
+            data-mode="gemini"
+            aria-pressed="true"
+            title="使用 LoreLab《总结（Gemini 原版）》发送给 Gemini"
+          >
+            Gemini
+          </button>
+          <button
+            id="mode-local"
+            class="mode-btn"
+            type="button"
+            data-mode="lorelab-local"
+            aria-pressed="false"
+            title="复制 LoreLab《单篇内容总结》本地采集指令"
+          >
+            本地
+          </button>
+        </div>
+        <button
+          id="new-chat-btn"
+          class="icon-btn"
+          type="button"
+          title="重置为新对话"
+          aria-label="重置为新对话"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
         </button>
-        <button id="new-chat-btn" class="btn" type="button">新对话</button>
       </div>
     </header>
-
-    <div class="mode-bar" role="group" aria-label="YouTube 总结模式">
-      <span class="mode-label">YouTube 模式</span>
-      <div class="mode-segmented">
-        <button
-          id="mode-gemini"
-          class="mode-btn"
-          type="button"
-          data-mode="gemini"
-          aria-pressed="true"
-        >
-          Gemini 原版
-        </button>
-        <button
-          id="mode-local"
-          class="mode-btn"
-          type="button"
-          data-mode="lorelab-local"
-          aria-pressed="false"
-        >
-          LoreLab 本地
-        </button>
-      </div>
-    </div>
 
     <div id="status-bar" class="status-bar" role="status" aria-live="polite" hidden>
       <span id="status-text" class="status-text"></span>
@@ -58,7 +77,13 @@
       </button>
     </div>
 
-    <div id="local-handoff-bar" class="handoff-bar" role="region" aria-label="LoreLab 本地指令" hidden>
+    <div
+      id="local-handoff-bar"
+      class="handoff-bar"
+      role="region"
+      aria-label="LoreLab 本地指令"
+      hidden
+    >
       <div class="handoff-row">
         <span id="local-handoff-text" class="handoff-text">
           已复制 LoreLab 本地总结指令（《单篇内容总结》），请粘贴到终端或 Agent 运行
@@ -73,7 +98,9 @@
         </button>
       </div>
       <div class="handoff-actions">
-        <button id="local-recopy-btn" class="btn btn-sm" type="button">再次复制</button>
+        <button id="local-recopy-btn" class="btn btn-sm" type="button">
+          再次复制
+        </button>
         <button id="local-fallback-gemini-btn" class="btn btn-sm" type="button">
           改用 Gemini
         </button>
