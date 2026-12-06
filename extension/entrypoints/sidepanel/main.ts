@@ -114,13 +114,16 @@ function applyModeState(mode: YouTubeSummaryMode): void {
 function refreshLocalSummary(): void {
   const video = activeTab?.video;
   const state = video?.url === localSummary?.url ? localSummary : undefined;
-  const showLocal = video?.platform === 'bilibili' ||
+  const home = Boolean(activeTab?.isBilibiliHome);
+  const showLocal = home || video?.platform === 'bilibili' ||
     (video?.platform === 'youtube' && currentMode === 'lorelab-local');
   localPane.hidden = !showLocal;
   geminiPane.hidden = showLocal;
   newChatBtn.hidden = showLocal;
   modeSwitcher.hidden = video?.platform !== 'youtube';
-  summarizeBtn.textContent = video ? '总结视频' : '总结当前页';
+  const part = video?.platform === 'bilibili' && video.url ? video.part : 1;
+  summarizeBtn.textContent = part > 1 ? `总结第 ${part} P` : video ? '总结视频' : '总结当前页';
+  summarizeBtn.hidden = home;
 
   const phase = state?.phase;
   const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';
@@ -131,14 +134,14 @@ function refreshLocalSummary(): void {
   }
 
   const messages = {
-    collecting: '正在采集视频字幕…',
+    collecting: part > 1 ? `正在采集第 ${part} P 字幕…` : '正在采集视频字幕…',
     summarizing: '字幕已取得，正在生成总结…',
     validating: '正在核对总结…',
     complete: '本地总结已完成',
   };
   const blocked = video?.url === null ? video.reason : undefined;
   localStatus.dataset.phase = blocked ? 'error' : phase ?? '';
-  localStatus.textContent = blocked ?? (state?.phase === 'error'
+  localStatus.textContent = home ? '打开一个视频，点煤球总结当前分 P。' : blocked ?? (state?.phase === 'error'
     ? state.message
     : state ? messages[state.phase] : '由 Soota 采集字幕，使用本机 Codex 生成总结。');
   localResult.hidden = state?.phase !== 'complete';

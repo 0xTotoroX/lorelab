@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -52,8 +53,21 @@ class SourceRef(BaseModel):
     canonical_url: str
 
     @property
+    def bilibili_part(self) -> int | None:
+        if self.platform == "bilibili" and self.kind == "video":
+            match = re.search(r"\?p=([1-9][0-9]{0,8})$", self.canonical_url)
+            if match and (part := int(match[1])) > 1:
+                return part
+        return None
+
+    @property
+    def storage_id(self) -> str:
+        part = self.bilibili_part
+        return f"{self.id}-p{part}" if part is not None else self.id
+
+    @property
     def cache_identity(self) -> str:
-        return f"{self.platform}:{self.kind}:{self.id}"
+        return f"{self.platform}:{self.kind}:{self.storage_id}"
 
 
 class CapabilitySet(BaseModel):

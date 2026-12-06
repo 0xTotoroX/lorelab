@@ -640,6 +640,12 @@ def ingest_free(
     audio_asset: AudioAsset | None = None,
 ) -> CommandResult:
     source = recognize(url)
+    if source.bilibili_part is not None:
+        if provider not in {"auto", "opencli"} or transcript == TranscriptMode.ASR or prefer_youtube:
+            raise InputError("B 站指定分 P 通过 OpenCLI 获取该 P 已有字幕。")
+        provider, fallback = "opencli", None
+        if transcript == TranscriptMode.AUTO:
+            transcript = TranscriptMode.CAPTIONS_ONLY
     records: list[RequestRecord] = []
     warnings: list[str] = []
     document = TranscriptDocument(status=TranscriptStatus.UNKNOWN)
@@ -882,7 +888,7 @@ def ingest_free(
     manifest.metadata["provenance"] = item.provenance
     output_root = (output or settings.output_dir).expanduser()
     CostLedger(settings.ledger_path).append(item.source.id, records)
-    previous_manifest = output_root / item.source.platform / item.source.id / "manifest.json"
+    previous_manifest = output_root / item.source.platform / item.source.storage_id / "manifest.json"
     if previous_manifest.is_file() and not force:
         previous = ContentBundleManifest.model_validate_json(previous_manifest.read_text(encoding="utf-8"))
         old_filter = previous.metadata.get("provenance", {}).get("promotion_filter")

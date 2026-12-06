@@ -299,6 +299,6 @@ uv run soota runtime rollback --json
 
 ## 字幕契约
 
-OpenCLI 使用 `bilibili subtitle BV_ID --lang ... -f json` 和 `youtube transcript VIDEO_ID --mode raw --lang ... -f json`。字幕片段映射为稳定 seg ID 和毫秒时间戳，缓存按实际浏览器上下文及请求语言分区；没有字幕的结果不持久化成可用字幕缓存。上游可能选用另一种语言，JSON 不包含真实轨道类型/语言，故 `source=unknown`、`language=null`，不冒充人工字幕或请求语言。Bilibili 当前使用默认分P。运行时兼容检查也包含这两个命令。
+OpenCLI 使用 `bilibili subtitle BV_ID --lang ... -f json` 和 `youtube transcript VIDEO_ID --mode raw --lang ... -f json`。字幕片段映射为稳定 seg ID 和毫秒时间戳，缓存按实际浏览器上下文及请求语言分区；没有字幕的结果不持久化成可用字幕缓存。上游可能选用另一种语言，JSON 不包含真实轨道类型/语言，故 `source=unknown`、`language=null`，不冒充人工字幕或请求语言。B 站 BV 链接含 `?p=N` 且 `N>1` 时，元数据与字幕均传 `--page N` 并核对分 P 和 CID。缓存及来源目录以 `<BV号>-p<N>` 隔离。其他字幕 Provider 只在默认分 P 上可用。
 
 自动测试覆盖适配器契约与故障分支；真实可用性还取决于浏览器版本、登录状态和网站响应。

@@ -178,7 +178,8 @@ def inspect_item(
 ) -> tuple[MediaItem, list[RequestRecord], list[str]]:
     provider = selected_provider(settings, provider)
     validate_policy(provider, fallback, max_cost)
-    if provider == "auto" and fallback is None and max_cost != 0 and provider_enabled(settings, "tikhub"):
+    if (source.bilibili_part is None and provider == "auto" and fallback is None
+            and max_cost != 0 and provider_enabled(settings, "tikhub")):
         fallback = "tikhub"
     warnings: list[str] = []
     records: list[RequestRecord] = []

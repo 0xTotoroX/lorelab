@@ -7,7 +7,7 @@
 
 import type { LocalSummaryStart } from '../shared/local-summary';
 import type { RuntimeMessage } from '../shared/types';
-import { identifyVideo } from '../shared/video';
+import { identifyVideo, isBilibiliHome } from '../shared/video';
 
 const BUTTON_LABEL = 'LoreLab 总结当前视频';
 
@@ -28,7 +28,7 @@ function createSummaryButton(): HTMLButtonElement {
     if (!event.isTrusted) return;
     event.preventDefault();
     event.stopPropagation();
-    button.title = BUTTON_LABEL;
+    button.title = button.getAttribute('aria-label') ?? BUTTON_LABEL;
     try {
       const result = (await chrome.runtime.sendMessage({
         type: 'VIDEO_SUMMARIZE_REQUEST',
@@ -43,9 +43,10 @@ function createSummaryButton(): HTMLButtonElement {
 
 function currentActionBar(): Element | null {
   const video = identifyVideo(location.href);
-  if (!video) return null;
+  if (!video) return isBilibiliHome(location.href) ? document.body : null;
   if (video.platform === 'bilibili') {
-    return document.querySelector('.video-toolbar-left-main') ?? document.querySelector('.video-toolbar-left');
+    return document.querySelector('.video-toolbar-left-main') ??
+      document.querySelector('.video-toolbar-left') ?? document.body;
   }
   if (location.pathname !== '/watch') return null;
   return document.querySelector('ytd-watch-metadata #top-level-buttons-computed') ??
@@ -53,7 +54,10 @@ function currentActionBar(): Element | null {
 }
 
 export default defineContentScript({
-  matches: ['https://www.youtube.com/*', 'https://www.bilibili.com/*', 'https://m.bilibili.com/*'],
+  matches: [
+    'https://www.youtube.com/*', 'https://bilibili.com/*',
+    'https://www.bilibili.com/*', 'https://m.bilibili.com/*',
+  ],
   runAt: 'document_idle',
   async main(ctx) {
     // 必须在点击之前登记侧栏，后台才能沿用按钮的用户手势打开它。
@@ -73,6 +77,12 @@ export default defineContentScript({
       }
       button[data-lorelab-video-summary]:focus-visible { outline: 2px solid currentColor; }
       button[data-lorelab-video-summary] img { display: block; object-fit: contain; }
+      button[data-lorelab-video-summary][data-position="floating"] {
+        position: fixed; inset-inline-start: 18px; inset-block-end: 24px;
+        z-index: 2147483000; width: 36px; height: 36px;
+        color: #202024; background: #fafafa; border: 1px solid #aaa;
+      }
+      button[data-lorelab-video-summary][data-position="floating"]:hover { background: #e9e9ed; }
       html[dark] button[data-lorelab-video-summary] img,
       [data-theme="dark"] button[data-lorelab-video-summary] img {
         filter: drop-shadow(0 0 1px rgba(255,255,255,.65));
@@ -81,17 +91,28 @@ export default defineContentScript({
     document.head.append(styles);
 
     let button: HTMLButtonElement | undefined;
+    let lastUrl = '';
     const syncButton = () => {
+      lastUrl = location.href;
       const actions = currentActionBar();
       if (!actions) {
         button?.remove();
         return;
       }
       button ??= createSummaryButton();
+      const label = isBilibiliHome(lastUrl) ? '打开 LoreLab 侧栏' : BUTTON_LABEL;
+      if (button.getAttribute('aria-label') !== label) {
+        button.title = label;
+        button.setAttribute('aria-label', label);
+      }
+      if (actions === document.body) button.dataset.position = 'floating';
+      else delete button.dataset.position;
       if (button.parentElement !== actions) actions.prepend(button);
     };
     const observer = new MutationObserver(() => {
-      if (!button?.isConnected || !identifyVideo(location.href)) syncButton();
+      if (lastUrl !== location.href || !button?.isConnected || button.parentElement === document.body) {
+        syncButton();
+      }
     });
     observer.observe(document.body, { childList: true, subtree: true });
     ctx.addEventListener(window, 'yt-navigate-finish', syncButton);

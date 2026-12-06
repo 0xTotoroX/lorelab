@@ -15,7 +15,7 @@ import tempfile
 FRAME = struct.Struct("=I")
 VIDEO_URLS = {
     "youtube": re.compile(r"https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})"),
-    "bilibili": re.compile(r"https://www\.bilibili\.com/video/(BV[A-Za-z0-9]{10}|av[0-9]{1,12})"),
+    "bilibili": re.compile(r"https://www\.bilibili\.com/video/(BV[A-Za-z0-9]{10}|av[0-9]{1,12})(?:\?p=([1-9][0-9]{0,8}))?"),
 }
 OUTPUT_SCHEMA = {
     "type": "object",
@@ -47,7 +47,9 @@ def read_request() -> tuple[str, str]:
     if isinstance(url, str) and set(request) == {"url"}:
         for platform, pattern in VIDEO_URLS.items():
             if match := pattern.fullmatch(url):
-                return url, f"{platform}:video:{match[1]}"
+                part = match[2] if platform == "bilibili" else None
+                suffix = f"-p{part}" if part and part != "1" else ""
+                return url, f"{platform}:video:{match[1]}{suffix}"
     raise SummaryError("本地总结需要单条 YouTube 或 B 站视频链接。")
 
 
@@ -121,8 +123,12 @@ def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path)
 
 def run_summary(lorelab: str, codex: str, url: str, source_id: str, cwd: Path) -> None:
     emit("collecting")
+    prepare_args = [lorelab, "content", "prepare-summary", url, "--max-cost", "0", "--json"]
+    if url.startswith("https://www.bilibili.com/") and "?p=" in url:
+        # Older CLIs reject this option before they can fall back to or write P1.
+        prepare_args += ["--provider", "opencli", "--source-id", source_id]
     prepared = lorelab_json(
-        [lorelab, "content", "prepare-summary", url, "--max-cost", "0", "--json"],
+        prepare_args,
         cwd=cwd, timeout=240, action="字幕采集",
     )
     if prepared.get("code") != "waiting_summary":

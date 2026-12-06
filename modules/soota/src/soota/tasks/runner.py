@@ -74,7 +74,7 @@ def _folder(spec: TaskSpec, seed: InputSpec, *, raw: bool = False) -> Path:
         return Path(seed.value)
     source = source_for(seed)
     platform = re.sub(r"[^A-Za-z0-9._-]", "_", source.platform)
-    ident = re.sub(r"[^A-Za-z0-9_-]", "_", source.id)
+    ident = re.sub(r"[^A-Za-z0-9_-]", "_", source.storage_id)
     base = (spec.output if raw else spec.control_dir) if spec.control_dir is not None else spec.output
     prefix = "source-files/" if "source" in spec.wants and not raw and not _is_lorelab_content_root(base) else ""
     return safe_path(base, f"{prefix}{platform}/{ident}")
@@ -243,9 +243,11 @@ def _run_item_locked(
     from soota.tasks.dependencies import acquisition_goals
 
     row.bundle, row.errors = str(folder), []
+    source = source_for(seed)
+    if source.bilibili_part is not None and set(spec.wants) - {"source", "transcript", "context", "markdown"}:
+        raise InputError("B 站指定分 P 当前支持已有字幕及其阅读格式。")
     work = task_folder(settings, job.id) / row.item_id
     work.mkdir(parents=True, exist_ok=True)
-    source = source_for(seed)
     item = safe_item(MediaItem(source=source))
     raw_root = (
         resolve_raw_root(_folder(spec, seed, raw=True).resolve())
@@ -661,6 +663,14 @@ def execute(
             if not job.expanded:
                 set_inputs(settings, job, expand_inputs(settings, spec, job))
             inputs = resolved_inputs(settings, job)
+            for row in job.items:
+                if not row.identity.startswith("bilibili:video:"):
+                    continue
+                seed = inputs[row.input_index]
+                source = source_for(seed)
+                if source.bilibili_part is not None and row.identity == f"bilibili:video:{source.id}":
+                    # 旧任务只采集默认 P1，即使输入链接含 p；继续沿用已冻结的来源。
+                    inputs[row.input_index] = seed.model_copy(update={"value": source.canonical_url.split("?", 1)[0]})
             from soota.tasks.dependencies import task_stages
 
             for index, stage in enumerate(task_stages(spec)):

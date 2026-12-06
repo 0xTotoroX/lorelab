@@ -36,7 +36,10 @@ export default defineConfig({
     web_accessible_resources: [
       {
         resources: ['icon/soot-mark.png'],
-        matches: ['https://www.youtube.com/*', 'https://www.bilibili.com/*', 'https://m.bilibili.com/*'],
+        matches: [
+          'https://www.youtube.com/*', 'https://bilibili.com/*',
+          'https://www.bilibili.com/*', 'https://m.bilibili.com/*',
+        ],
       },
     ],
     commands: {

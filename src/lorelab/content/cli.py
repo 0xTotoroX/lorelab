@@ -82,6 +82,7 @@ def prepare_summary_command(
     save: Annotated[bool, typer.Option("--save", help="标记本次总结拟折叠保存到对应阅读稿")] = False,
     provider: Annotated[str, typer.Option("--provider")] = "auto",
     max_cost: Annotated[float, typer.Option("--max-cost", help="来源采集累计 USD 上限，默认免费")] = 0,
+    source_id: Annotated[str | None, typer.Option("--source-id", help="要求采集结果与期望的来源身份一致")] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """从 manifest.json 定位并提取单篇来源，绑定工作区总结模板等待 Agent 提交总结。"""
@@ -96,6 +97,7 @@ def prepare_summary_command(
         save=save,
         provider=provider,
         max_cost=max_cost,
+        expected_source_id=source_id,
     )
 
 

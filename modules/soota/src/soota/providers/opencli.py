@@ -112,9 +112,14 @@ class OpenCLIProvider:
             )
             return item
         target = source.canonical_url if source.platform == "youtube" else source.id
-        rows = self._run(source.platform, "video", [target])
+        args = [target]
+        if source.bilibili_part is not None:
+            args += ["--page", str(source.bilibili_part)]
+        rows = self._run(source.platform, "video", args)
         item = normalize_video(source, rows)
         item.provenance = self.provenance()
+        if source.bilibili_part is not None:
+            item.provenance.update(part=source.bilibili_part, cid=item.extras["cid"])
         self.cache.put_json(source, "inspect", {"timestamp": time.time(), "item": item.model_dump(mode="json")})
         return item
 
@@ -142,6 +147,8 @@ class OpenCLIProvider:
         args = [target, "--lang", language]
         if source.platform == "youtube":
             args += ["--mode", "raw"]
+        elif source.bilibili_part is not None:
+            args += ["--page", str(source.bilibili_part)]
         try:
             rows = self._run(source.platform, command, args)
         except CaptionsAbsent:
@@ -230,6 +237,10 @@ def normalize_video(source: SourceRef, rows: list[dict[str, Any]]) -> MediaItem:
     ident_key = "videoId" if source.platform == "youtube" else "bvid"
     if fields.get(ident_key) != source.id or not isinstance(fields.get("title"), str) or not fields["title"]:
         raise ContractError("OpenCLI 返回了不同视频或缺少标题。")
+    part = source.bilibili_part
+    if part is not None and (str(fields.get("page")) != str(part)
+                             or not re.fullmatch(r"[1-9][0-9]*", str(fields.get("cid", "")))):
+        raise ContractError("OpenCLI 返回的分 P 序号或视频片段 ID 与请求不匹配。")
     duration = re.search(r"(?:^|\()(\d+)s\)?$", str(fields.get("duration", "")))
     return MediaItem(
         source=source,

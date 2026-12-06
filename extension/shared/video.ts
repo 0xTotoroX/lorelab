@@ -1,10 +1,20 @@
 import { normalizeYouTubeUrl } from './youtube';
 
 export type VideoTarget =
-  | { platform: 'youtube' | 'bilibili'; url: string }
+  | { platform: 'youtube'; url: string }
+  | { platform: 'bilibili'; url: string; part: number }
   | { platform: 'bilibili'; url: null; reason: string };
 
 const BILIBILI_HOSTS = new Set(['www.bilibili.com', 'bilibili.com', 'm.bilibili.com']);
+
+export function isBilibiliHome(rawUrl: string): boolean {
+  try {
+    const page = new URL(rawUrl);
+    return page.protocol === 'https:' && BILIBILI_HOSTS.has(page.hostname) && page.pathname === '/';
+  } catch {
+    return false;
+  }
+}
 
 export function identifyVideo(rawUrl: string): VideoTarget | null {
   const youtubeUrl = normalizeYouTubeUrl(rawUrl);
@@ -19,9 +29,12 @@ export function identifyVideo(rawUrl: string): VideoTarget | null {
   if (page.protocol !== 'https:' || !BILIBILI_HOSTS.has(page.hostname)) return null;
   const videoId = page.pathname.match(/^\/video\/(BV[A-Za-z0-9]{10}|av\d{1,12})\/?$/)?.[1];
   if (!videoId) return null;
-  // Soota 的 B 站标准字幕入口绑定默认分 P。
-  if (page.searchParams.getAll('p').some((part) => part !== '1')) {
-    return { platform: 'bilibili', url: null, reason: '目前支持默认分 P。请切到第 1 P 后总结。' };
+  const parts = page.searchParams.getAll('p');
+  const selected = parts[0] ?? '1';
+  if (parts.length > 1 || !/^[1-9][0-9]{0,8}$/.test(selected)) {
+    return { platform: 'bilibili', url: null, reason: '当前链接的分 P 序号无效。请从播放页选集列表重新选择。' };
   }
-  return { platform: 'bilibili', url: `https://www.bilibili.com/video/${videoId}` };
+  const part = Number(selected);
+  const suffix = part > 1 ? `?p=${part}` : '';
+  return { platform: 'bilibili', part, url: `https://www.bilibili.com/video/${videoId}${suffix}` };
 }

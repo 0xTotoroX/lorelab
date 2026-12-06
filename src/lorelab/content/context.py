@@ -456,7 +456,7 @@ def _resolve_output_filepath(output_dir: Path, title: str, bundle) -> Path:
     if (existing_sid and existing_sid != bundle.source.cache_identity) or (
         existing_url and bundle.source.canonical_url and existing_url != bundle.source.canonical_url
     ):
-        tag = f"{bundle.source.platform}-{bundle.source.id}"
+        tag = f"{bundle.source.platform}-{bundle.source.storage_id}"
         return output_dir / _filename(title, suffix_tag=tag)
     return base
 
@@ -742,7 +742,7 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
                 raise InputError("文稿请求缺少来源标题。")
             expected_names = {
                 _filename(title),
-                _filename(title, suffix_tag=f"{bundle.source.platform}-{bundle.source.id}"),
+                _filename(title, suffix_tag=f"{bundle.source.platform}-{bundle.source.storage_id}"),
             }
             heading = re.search(r"(?m)^# (.+)$", reading_text)
             if heading is None or heading[1] != title:

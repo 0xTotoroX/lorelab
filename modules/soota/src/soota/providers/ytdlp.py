@@ -41,6 +41,8 @@ CAPTION_FORMAT_PREFERENCE = ("json3", "vtt", "ttml", "srv3", "srv2", "srv1", "sr
 
 
 def capabilities_for(source: SourceRef) -> CapabilitySet:
+    if source.bilibili_part is not None:
+        return CapabilitySet()
     supported = source.platform in {"youtube", "bilibili", "mgtv"} and source.kind == "video"
     catalog_supported = source.platform in {"youtube", "bilibili"} and source.kind in {"channel", "user", "album"}
     return CapabilitySet(inspect=supported, captions=supported, audio=supported and source.platform != "mgtv",
