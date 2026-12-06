@@ -19,6 +19,11 @@ export default defineContentScript({
       link: COVER_LINK,
       hoveredCover: '> ' + COVER_LINK + ':hover',
       excludeWithin: 'ytd-ad-slot-renderer, ad-slot-renderer, ytd-promoted-sparkles-web-renderer',
+      preview: {
+        element: 'ytd-video-preview',
+        activeClass: 'ytdVideoPreviewActive',
+        link: 'a.ytdVideoPreviewMediaContainerLink[href]',
+      },
       getTitle: (link) => {
         const card = link.closest('.ytLockupViewModelHost, ytd-video-renderer, ytd-grid-video-renderer, ytd-rich-grid-media');
         const title = card?.querySelector('a.ytLockupMetadataViewModelTitle, #video-title, h3 a');
