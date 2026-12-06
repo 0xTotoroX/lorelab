@@ -79,6 +79,20 @@ export default defineContentScript({
         color: #202024; background-color: #fafafa; border: 1px solid #aaa;
       }
       button[data-lorelab-video-summary][data-position="floating"]:hover { background-color: #e9e9ed; }
+      @supports (top: anchor(top)) {
+        #playerWrap { anchor-name: --lorelab-bilibili-player; }
+        @position-try --lorelab-viewport-corner {
+          top: auto;
+          bottom: 24px;
+          left: 18px;
+        }
+        button[data-lorelab-video-summary][data-lorelab-player-entry] {
+          inset-block-start: calc(anchor(--lorelab-bilibili-player top, calc(100% - 16px)) - 44px);
+          inset-block-end: auto;
+          inset-inline-start: clamp(18px, calc(anchor(--lorelab-bilibili-player right, 54px) - 36px), calc(100% - 54px));
+          position-try-fallbacks: --lorelab-viewport-corner;
+        }
+      }
       html.dark button[data-lorelab-video-summary]:not([data-position="floating"]),
       html[dark] button[data-lorelab-video-summary]:not([data-position="floating"]),
       [data-theme="dark"] button[data-lorelab-video-summary]:not([data-position="floating"]) {
@@ -102,7 +116,8 @@ export default defineContentScript({
         return;
       }
       button ??= createSummaryButton();
-      const label = isBilibiliHome(lastUrl) ? '打开 LoreLab 侧栏' : BUTTON_LABEL;
+      const isHome = isBilibiliHome(lastUrl);
+      const label = isHome ? '打开 LoreLab 侧栏' : BUTTON_LABEL;
       if (button.getAttribute('aria-label') !== label) {
         button.title = label;
         button.setAttribute('aria-label', label);
@@ -110,6 +125,7 @@ export default defineContentScript({
       const floating = container === document.body;
       if (floating) button.dataset.position = 'floating';
       else delete button.dataset.position;
+      button.toggleAttribute('data-lorelab-player-entry', floating && !isHome);
       if (button.parentElement === container) return;
       if (floating) container.append(button);
       else container.prepend(button);
