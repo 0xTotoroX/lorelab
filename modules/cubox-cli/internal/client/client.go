@@ -1,5 +1,5 @@
 // [INPUT]: HTTP transport, API response types, and shared request admission.
-// [OUTPUT]: Client API operations; folder IDs are unique and conflicting duplicates fail.
+// [OUTPUT]: Client API operations with shared throttling and HTTP status checks for streams.
 // [POS]: Shared transport for CLI and web/app API groups.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 package client
@@ -38,6 +38,7 @@ type Client struct {
 }
 
 const (
+	webUserAgent       = "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2"
 	minRequestInterval = 500 * time.Millisecond
 	maxErrorStreak     = 3
 )
@@ -149,8 +150,12 @@ func (c *Client) doRequest(req *http.Request) (json.RawMessage, error) {
 // identical request with the app UA succeeded. See cmd/folder.go for the
 // commands that use the web group.
 func (c *Client) doRequestAuth(req *http.Request, bare bool) (json.RawMessage, error) {
+	return c.doRequestWithClient(req, bare, c.httpClient)
+}
+
+func (c *Client) doRequestWithClient(req *http.Request, bare bool, client *http.Client) (json.RawMessage, error) {
 	c.throttle()
-	data, err := c.sendRequestAuth(req, bare, c.httpClient)
+	data, err := c.sendRequestAuth(req, bare, client)
 	var apiErr *apiError
 	if errors.As(err, &apiErr) {
 		if cbErr := c.noteError(); cbErr != nil {
@@ -167,7 +172,7 @@ func (c *Client) doRequestAuth(req *http.Request, bare bool) (json.RawMessage, e
 func (c *Client) sendRequestAuth(req *http.Request, bare bool, httpClient *http.Client) (json.RawMessage, error) {
 	if bare {
 		req.Header.Set("Authorization", c.token)
-		req.Header.Set("User-Agent", "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2")
+		req.Header.Set("User-Agent", webUserAgent)
 		req.Header.Set("Accept", "*/*")
 	} else {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -422,32 +427,9 @@ func (c *Client) webPostForm(path string, form url.Values) (json.RawMessage, err
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", c.token) // bare token — was missing, caused -1006 on ALL form endpoints
-	req.Header.Set("User-Agent", "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2")
-	req.Header.Set("Accept", "*/*")
-	c.throttle()
-	slow := &http.Client{Timeout: 120 * time.Second}
-	resp, err := slow.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
-	}
-	var apiResp APIResponse
-	if err := json.Unmarshal(data, &apiResp); err != nil {
-		return nil, fmt.Errorf("parsing response: %w", err)
-	}
-	if apiResp.Code != 200 {
-		return nil, fmt.Errorf("API error %d: %s", apiResp.Code, apiResp.Message)
-	}
-	return apiResp.Data, nil
+	slow := *c.httpClient
+	slow.Timeout = 120 * time.Second
+	return c.doRequestWithClient(req, true, &slow)
 }
 
 // WebMoveFolderCardsOut moves any remaining cards of a folder to
@@ -735,7 +717,7 @@ func (c *Client) WebBookmarkImport(filePath string) (json.RawMessage, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
-	req.Header.Set("User-Agent", "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2")
+	req.Header.Set("User-Agent", webUserAgent)
 	return c.doRequestAuth(req, true)
 }
 
@@ -823,6 +805,22 @@ func (c *Client) WebMoveFolderAnother(fromJSON, toJSON string) (json.RawMessage,
 	return c.webPostForm("/c/api/group/move/another", form)
 }
 
+// Keep the configured transport and redirect policy but allow long-running streams.
+func (c *Client) openStream(req *http.Request) (*http.Response, error) {
+	stream := *c.httpClient
+	stream.Timeout = 0
+	c.throttle()
+	resp, err := stream.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return resp, nil
+}
+
 // WebInsightGenerateStream triggers AI insight generation for a card and
 // streams the SSE response line by line. Uses a dedicated client without the
 // 30s timeout because generation can run long.
@@ -833,10 +831,9 @@ func (c *Client) WebInsightGenerateStream(cardID string, onLine func(string)) er
 		return err
 	}
 	req.Header.Set("Authorization", c.token) // bare, web/app group
-	req.Header.Set("User-Agent", "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2")
+	req.Header.Set("User-Agent", webUserAgent)
 	req.Header.Set("Accept", "text/event-stream")
-	streamClient := &http.Client{}
-	resp, err := streamClient.Do(req)
+	resp, err := c.openStream(req)
 	if err != nil {
 		return err
 	}
@@ -871,11 +868,10 @@ func (c *Client) WebAIAsk(question, context, collectID string, onDelta func(stri
 		return err
 	}
 	req.Header.Set("Authorization", c.token) // bare, web/app group
-	req.Header.Set("User-Agent", "Cubox/8.3.1 (com.linnk.Linnk; build:668; macOS(Catalyst) 27.0.0) Alamofire/5.10.2")
+	req.Header.Set("User-Agent", webUserAgent)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "*/*")
-	streamClient := &http.Client{}
-	resp, err := streamClient.Do(req)
+	resp, err := c.openStream(req)
 	if err != nil {
 		return err
 	}

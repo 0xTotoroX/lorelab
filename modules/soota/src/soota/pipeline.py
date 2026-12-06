@@ -1,5 +1,5 @@
 """[INPUT]: 来源身份、字幕策略、已登记 Provider 与预算。
-[OUTPUT]: 元数据、估价及可追溯字幕内容包；芒果/百度仅取得已有字幕。
+[OUTPUT]: 元数据、估价及可追溯字幕内容包；付费兜底沿用剩余预算。
 [POS]: 共享单视频编排，复用获取/转换与原文保护，不隐式触发新增平台的 ASR。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -832,13 +832,14 @@ def ingest_free(
         ):
             if prefer_youtube or exclude_promotions or exclude_ranges:
                 raise SourceError("免费字幕流程未完成；跨平台或过滤任务未自动转入付费路径。")
+            CostLedger(settings.ledger_path).append(source.id, records)
             result = ingest(
                 settings,
                 url,
                 provider="tikhub",
                 transcript=transcript,
                 output=output,
-                max_cost=max_cost,
+                max_cost=remaining_budget(max_cost, records),
                 force=force,
                 requester=requester,
                 asr=asr,
@@ -851,7 +852,6 @@ def ingest_free(
                 "attempted": [*attempted, "tikhub"],
                 "free_requests": [r.model_dump() for r in records],
             }
-            CostLedger(settings.ledger_path).append(source.id, records)
             return result
         if item is None:
             raise SourceError(missing_reason, hint="检查免费来源，或显式选择 TikHub；不会自动产生付费请求。")

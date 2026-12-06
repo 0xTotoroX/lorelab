@@ -14,7 +14,7 @@
         "name": "cubox",
         "path": "modules/cubox-cli/skills/cubox"
       },
-      "tree_sha256": "2938313fb73ff11f4822f6816b2d2f26b78e4303f47c77c4ba502e75eb7bddac",
+      "tree_sha256": "c897ed2265fd44c24df88aa41613fd9263511c2e58567f14a200d59cf0b6156e",
       "import_version": "1.0.10+fork.d9e6edb"
     },
     "soota": {
@@ -26,7 +26,7 @@
         "name": "soota",
         "path": "modules/soota/skills/soota"
       },
-      "tree_sha256": "09964f2c162e86d3d85e47710b60ac5a142bb0aaa58bffd4d16712d8109eb5cc"
+      "tree_sha256": "c645e1f2b808da7c3dba70bf5c692572c4198fe2f86d1d411a415caa3281300b"
     },
     "mubu": {
       "path": "modules/mubu-cli",
@@ -37,7 +37,7 @@
         "name": "mubu-integration",
         "path": "modules/mubu-cli"
       },
-      "tree_sha256": "5c912e0fce95dbdd688074c4159ff0e7bfe3f23d07c0b6a8a2b488c31167ff22"
+      "tree_sha256": "df155cf46b5ac254dcfa3e32564d5f51ad02d7b3658241a9681bcc966c24c82c"
     }
   }
 }
