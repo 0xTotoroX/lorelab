@@ -5,6 +5,7 @@ import {
   insertPromptIntoEditor,
   isButtonActionable,
   triggerSend,
+  waitForGeminiEditor,
 } from '../shared/geminiDom';
 
 describe('geminiDom helpers', () => {
@@ -30,6 +31,17 @@ describe('geminiDom helpers', () => {
     expect(findGeminiEditor(document)).toBe(editor);
   });
 
+  it('waits for the application shell when the input loads first', async () => {
+    document.body.innerHTML = '<rich-textarea><div contenteditable="true"></div></rich-textarea>';
+    const ready = vi.fn();
+    const result = waitForGeminiEditor(document, 1000).then(ready);
+    await Promise.resolve();
+    expect(ready).not.toHaveBeenCalled();
+    document.body.append(document.createElement('bard-mode-switcher'));
+    await result;
+    expect(ready).toHaveBeenCalledWith(findGeminiEditor(document));
+  });
+
   it('finds Chinese and English send buttons and validates disabled states', () => {
     const wrapper = document.createElement('div');
     wrapper.className = 'send-button has-input submit';
@@ -50,7 +62,7 @@ describe('geminiDom helpers', () => {
     enBtn.setAttribute('aria-disabled', 'true');
     document.body.appendChild(enBtn);
 
-    expect(findGeminiSendButton(document)).toBe(enBtn);
+    expect(findGeminiSendButton(document)).toBeNull();
     expect(isButtonActionable(enBtn)).toBe(false);
   });
 
@@ -89,7 +101,8 @@ describe('geminiDom helpers', () => {
     wrapper.appendChild(btn);
     document.body.append(editor, wrapper);
 
-    const onClick = vi.fn();
+    editor.textContent = '请总结视频';
+    const onClick = vi.fn(() => editor.replaceChildren());
     btn.addEventListener('click', onClick);
 
     setTimeout(() => {
@@ -106,13 +119,34 @@ describe('geminiDom helpers', () => {
     editor.setAttribute('contenteditable', 'true');
     document.body.appendChild(editor);
 
+    editor.textContent = '请总结视频';
     const keyEvents: string[] = [];
     editor.addEventListener('keydown', (e) => {
       keyEvents.push(e.key);
+      editor.replaceChildren();
     });
 
     const res = await triggerSend(document, editor, 120);
     expect(res.ok).toBe(true);
     expect(keyEvents).toEqual(['Enter']);
+  });
+
+  it('reports an unconfirmed click without submitting the same prompt twice', async () => {
+    vi.useFakeTimers();
+    try {
+      const editor = document.createElement('div');
+      editor.textContent = '请总结视频';
+      const button = document.createElement('button');
+      button.setAttribute('aria-label', '发送');
+      const clicked = vi.fn();
+      button.addEventListener('click', clicked);
+      document.body.append(editor, button);
+      const result = triggerSend(document, editor);
+      await vi.runAllTimersAsync();
+      expect((await result).ok).toBe(false);
+      expect(clicked).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

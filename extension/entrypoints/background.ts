@@ -62,6 +62,11 @@ async function captureTabText(tabId?: number): Promise<string | undefined> {
 }
 
 async function dispatchJob(job: SummarizeJob): Promise<SummarizeJob> {
+  // Ego 可能同时保留全局侧栏和标签页专属侧栏，仅交给实际打开的那一个。
+  if (job.tabId !== undefined) {
+    const options = await chrome.sidePanel.getOptions({ tabId: job.tabId }).catch(() => undefined);
+    job.panelPath = options?.path;
+  }
   await chrome.storage.session.set({ [PENDING_JOB_STORAGE_KEY]: job });
   // 侧边栏尚未完成挂载时 sendMessage 会抛错，忽略即可，挂载后会自动读取 session storage
   await chrome.runtime
@@ -170,7 +175,7 @@ export default defineBackground(() => {
         void chrome.tabs.get(message.tabId).then((tab) => {
           const video = tab.url ? identifyVideo(tab.url) : null;
           if (video?.url) {
-            sendResponse(startLocalSummary(video.url, tab));
+            sendResponse(startLocalSummary(video.url, { title: tab.title }));
           } else {
             const message = video?.url === null ? video.reason : '请打开要总结的视频。';
             sendResponse({ ok: false, message });
@@ -195,7 +200,7 @@ export default defineBackground(() => {
             listingPlatform,
             isSummarizableWebpage,
             title: active?.title,
-            pageText: isSummarizableWebpage ? await captureTabText(active?.id) : undefined,
+            pageText: isSummarizableWebpage && message.captureText ? await captureTabText(active?.id) : undefined,
           };
           sendResponse(result);
         }).catch(() => sendResponse(undefined));

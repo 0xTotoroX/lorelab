@@ -14,10 +14,13 @@ const EDITOR_SELECTORS = [
 ];
 
 const SEND_BUTTON_SELECTORS = [
-  '.send-button button',
-  'button.send-button',
-  'div[class*="send-button"] button',
   'button[aria-label="发送"]',
+  'button[aria-label="Send" i]',
+  'button[aria-label="Send message" i]',
+  '.send-button.submit button',
+  'button.send-button',
+  '.send-button button',
+  'div[class*="send-button"] button',
   'button[aria-label*="发送"]',
   'button[aria-label*="Send" i]',
   'button[data-testid="send-button"]',
@@ -67,14 +70,9 @@ export function isButtonActionable(btn: HTMLElement): boolean {
   if (btn.getAttribute('aria-disabled') === 'true') {
     return false;
   }
-  if (btn.getAttribute('aria-hidden') === 'true') {
-    return false;
-  }
-  const wrapper = btn.closest('.send-button');
-  if (wrapper && wrapper.getAttribute('aria-hidden') === 'true') {
-    return false;
-  }
-  return true;
+  if (btn.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+  if (/停止|stop|cancel/i.test(btn.getAttribute('aria-label') ?? '')) return false;
+  return btn.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
 }
 
 /**
@@ -84,7 +82,7 @@ export function findGeminiSendButton(doc: Document): HTMLButtonElement | null {
   for (const selector of SEND_BUTTON_SELECTORS) {
     const matches = doc.querySelectorAll(selector);
     for (const el of matches) {
-      if (el instanceof HTMLButtonElement) {
+      if (el instanceof HTMLButtonElement && isButtonActionable(el)) {
         return el;
       }
     }
@@ -93,13 +91,15 @@ export function findGeminiSendButton(doc: Document): HTMLButtonElement | null {
 }
 
 /**
- * 等待 Gemini 输入框出现在 DOM 中。
+ * 首次加载时编辑器比模型选择器和欢迎页早出现，此时点击发送会被忽略。
  */
 export function waitForGeminiEditor(
   doc: Document,
   timeoutMs = 10_000,
 ): Promise<HTMLElement | null> {
-  const immediate = findGeminiEditor(doc);
+  const readyEditor = () => doc.querySelector('bard-mode-switcher, h1, user-query, model-response')
+    ? findGeminiEditor(doc) : null;
+  const immediate = readyEditor();
   if (immediate) {
     return Promise.resolve(immediate);
   }
@@ -121,7 +121,7 @@ export function waitForGeminiEditor(
     };
 
     const check = () => {
-      const found = findGeminiEditor(doc);
+      const found = readyEditor();
       if (found) {
         cleanup();
         resolve(found);
@@ -129,7 +129,7 @@ export function waitForGeminiEditor(
       }
       if (Date.now() - start >= timeoutMs) {
         cleanup();
-        resolve(null);
+        resolve(findGeminiEditor(doc));
         return true;
       }
       return false;
@@ -202,48 +202,44 @@ export function insertPromptIntoEditor(
 }
 
 /**
- * 等待发送按钮可用并触发提交；未找到按钮时回退至 Enter 键事件。
+ * 让编辑器先同步输入状态。只提交一次，等 Gemini 清空输入框再报告成功。
  */
-export function triggerSend(
+export async function triggerSend(
   doc: Document,
   editor: HTMLElement,
   timeoutMs = 3_000,
 ): Promise<TriggerSendResult> {
-  const tryClick = (): boolean => {
-    const btn = findGeminiSendButton(doc);
-    if (btn && isButtonActionable(btn)) {
-      btn.click();
-      return true;
-    }
-    return false;
-  };
+  const draft = editor.textContent?.trim();
+  if (!draft) return { ok: false, reason: '输入框为空' };
 
-  if (tryClick()) {
-    return Promise.resolve({ ok: true });
+  const deadline = Date.now() + timeoutMs;
+  let button: HTMLButtonElement | null;
+  let previous: HTMLButtonElement | null = null;
+  do {
+    // 冷启动时输入框先出现，发送控件还在初始化和切换。等待加载完成且按钮稳定。
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    button = findGeminiSendButton(doc);
+    if (button && previous === button && doc.readyState === 'complete') break;
+    previous = button;
+  } while (Date.now() < deadline);
+
+  if (!editor.isConnected || editor.textContent?.replace(/\s/g, '') !== draft.replace(/\s/g, '')) {
+    return { ok: false, reason: '输入内容已变化' };
+  }
+  if (button) {
+    button.click();
+  } else {
+    editor.focus();
+    const init = { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true };
+    editor.dispatchEvent(new KeyboardEvent('keydown', init));
+    editor.dispatchEvent(new KeyboardEvent('keyup', init));
   }
 
-  return new Promise((resolve) => {
-    const start = Date.now();
-    const timer = setInterval(() => {
-      if (tryClick()) {
-        clearInterval(timer);
-        resolve({ ok: true });
-        return;
-      }
-
-      if (Date.now() - start >= timeoutMs) {
-        clearInterval(timer);
-        editor.focus();
-        const enterInit: KeyboardEventInit = {
-          key: 'Enter',
-          code: 'Enter',
-          bubbles: true,
-          cancelable: true,
-        };
-        editor.dispatchEvent(new KeyboardEvent('keydown', enterInit));
-        editor.dispatchEvent(new KeyboardEvent('keyup', enterInit));
-        resolve({ ok: true });
-      }
-    }, 80);
-  });
+  const confirmationDeadline = Date.now() + 3_000;
+  do {
+    const current = editor.isConnected ? editor : findGeminiEditor(doc);
+    if (current && !current.textContent?.trim()) return { ok: true };
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  } while (Date.now() < confirmationDeadline);
+  return { ok: false, reason: '未确认发送，请检查 Gemini 输入框' };
 }

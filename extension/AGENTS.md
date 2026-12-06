@@ -14,9 +14,9 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `shared/local-summary.ts`: 受管原生消息连接、任务防重和侧栏会话状态
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，配置 sidePanel 行为、读取持久模式、提取网页正文与调度任务及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/sidepanel/index.html`: 单行操作条、本地总结进度和结果、Gemini iframe
-- `entrypoints/sidepanel/style.css`: 纯黑白中性极简单行操作条样式表（自适应系统深浅色）
-- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理当前标签页、模式、本地结果和 Gemini 握手发送
+- `entrypoints/sidepanel/index.html`: 当前来源、总结操作、本地阅读区和按需加载的 Gemini 对话
+- `entrypoints/sidepanel/style.css`: 深浅色侧栏、窄屏操作区、进度和长文阅读排版
+- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理来源、视图切换、总结模式、本地结果和 Gemini 握手发送
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
 - `entrypoints/video.content.ts`: YouTube 列表封面和标题定位
