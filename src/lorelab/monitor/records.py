@@ -1,5 +1,5 @@
 """[INPUT]: Soota jobs/*.json 与 LoreLab 状态目录中的 job.json。
-[OUTPUT]: 白名单任务、步骤衔接、产物名称和执行记录；不补造历史事件。
+[OUTPUT]: 白名单任务、步骤衔接、产物名称和执行记录；工作区不可用时仍可读独立任务记录。
 [POS]: GUI 只读适配层；不实例化会创建目录/锁的 JobStore 或 open_job。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 from soota.config import default_dirs, load_settings
 from soota.secrets import redact_text
 
-from lorelab.knowledge.workflow_state import default_root
+from lorelab.knowledge.workflow_state import WorkflowError, default_root
 
 MAX_RECORD_BYTES = 16 * 1024 * 1024
 MAX_EVENTS = 500
@@ -288,7 +288,10 @@ class RecordStore:
             return []
         from lorelab.workspace import layout, resolve_workspace
 
-        root = resolve_workspace()
+        try:
+            root = resolve_workspace()
+        except (OSError, ValueError, WorkflowError):
+            return []
         return [layout(root)["tracking_state"]] if root else []
 
     @property
@@ -297,9 +300,13 @@ class RecordStore:
             roots = self._knowledge_roots
         else:
             # 每次重新解析，GUI 更换个人目录后，新任务立即可见；历史默认根仍可读取。
-            current = default_root()
-            roots = [current, default_root("studies"), current.parent / "collections",
-                     current.parent / "library-evolution", Path.home() / ".local/state/lorelab/jobs"]
+            roots = [Path.home() / ".local/state/lorelab/jobs"]
+            try:
+                current = default_root()
+                studies = default_root("studies")
+            except (OSError, ValueError, WorkflowError):
+                return roots
+            roots = [current, studies, current.parent / "collections", current.parent / "library-evolution", *roots]
         return list(dict.fromkeys(path.expanduser().resolve() for path in roots))
 
     def _files(self):

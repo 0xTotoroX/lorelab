@@ -1,5 +1,5 @@
 """[INPUT]: Soota 来源文件包和 Agent 实读后提交的来源文稿。
-[OUTPUT]: 内部提取/证据、保真整理请求、按原标题命名的资料文稿、属性及核验回执。
+[OUTPUT]: 内部提取/证据、保真整理请求、按原标题命名的资料文稿、属性及核验通过后才更新的移动回执。
 [POS]: 单来源文件到可读文稿的边界；支持口语阅读稿与严格原话策略，保护原件与人工修改。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -16,13 +16,17 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 from soota.artifacts.bundle import artifact_path, file_sha256, load_bundle, verify_artifacts
 from soota.artifacts.models import BundleV3
-from soota.errors import InputError, SourceError
+from soota.errors import InputError, SootaError, SourceError
 from soota.models import CaptionPayload, CommandResult, TranscriptMode
 from soota.storage.atomic import atomic_write
 from soota.tasks.state import _bundle_lock
 
+from lorelab.knowledge.workflow_state import WorkflowError
+
 from .fidelity import (
     INSTRUCTIONS as TRANSCRIPT_INSTRUCTIONS,
+)
+from .fidelity import (
     POLICY,
     READING_INSTRUCTIONS,
     READING_POLICY,
@@ -67,9 +71,9 @@ def _filename(title: str, *, suffix_tag: str | None = None) -> str:
     tag_part = f"（{_safe_segment(suffix_tag, label='消歧标识')}）" if suffix_tag else ""
     full_name = f"{base_name}{tag_part}"
     if len(full_name.encode("utf-8")) > 240:
-        digest8 = hashlib.sha256(title.encode("utf-8")).hexdigest()[:8]
+        digest8 = hashlib.sha256(title.encode()).hexdigest()[:8]
         tail = tag_part if tag_part else f"（{digest8}）"
-        budget = max(32, 240 - len((f"…{tail}").encode("utf-8")))
+        budget = max(32, 240 - len(f"…{tail}".encode()))
         full_name = f"{_truncate_utf8(base_name, budget)}…{tail}"
     return full_name + ".md"
 
@@ -375,8 +379,18 @@ def _resolve_imported_record(folder: Path, root: Path | None) -> tuple[Path, dic
         if note_path.is_symlink() or not note_path.is_file() or not note_path.is_relative_to(materials):
             return None
         return note_path, rec
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, SootaError):
         return None
+
+
+def _source_dirs(root: Path, platform: str, ident: str):
+    if any(part in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9._-]+", part) for part in (platform, ident)):
+        return
+    root = root.resolve()
+    for base in (".lorelab/content", ".lorelab/state/content/source-files", ".lorelab/state/content"):
+        folder = root / base / platform / ident
+        if folder.resolve() == folder:
+            yield folder
 
 
 def _resolve_source_from_imported_note(note_path: Path, root: Path | None) -> Path | None:
@@ -391,10 +405,8 @@ def _resolve_source_from_imported_note(note_path: Path, root: Path | None) -> Pa
     if not isinstance(source_id, str) or source_id.count(":") != 2:
         return None
     plat, _, ident = source_id.split(":", 2)
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", plat) or not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
-        return None
-    folder = (root / ".lorelab/content" / plat / ident).resolve()
-    if not folder.is_relative_to(root.resolve()) or not (folder / "manifest.json").is_file():
+    folder = next(_source_dirs(root, plat, ident), None)
+    if folder is None or not (folder / "manifest.json").is_file():
         return None
     resolved = _resolve_imported_record(folder, root)
     if resolved is None:
@@ -413,11 +425,11 @@ def resolve_source_folder(input_value: str, root: Path | None = None) -> Path | 
     if candidate.is_dir() and (candidate / "manifest.json").is_file():
         return candidate.resolve()
     if candidate.is_file() and candidate.name == "context-receipt.json":
-        folder, _, _, _ = verified_context(candidate)
+        folder, _, _, _ = verified_context(candidate, root=root)
         return folder.resolve()
     if candidate.is_file() and candidate.suffix.lower() == ".md":
         try:
-            folder, _, _, _ = verified_context(candidate)
+            folder, _, _, _ = verified_context(candidate, root=root)
             return folder.resolve()
         except InputError:
             imported_folder = _resolve_source_from_imported_note(candidate, root)
@@ -429,15 +441,10 @@ def resolve_source_folder(input_value: str, root: Path | None = None) -> Path | 
             parts = key.split(":")
             if len(parts) == 3:
                 key = f"{parts[0]}/{parts[2]}"
-        if re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", key):
+        if key.count("/") == 1:
             plat, ident = key.split("/", 1)
-            for base in (
-                root / ".lorelab/content",
-                root / ".lorelab/state/content/source-files",
-                root / ".lorelab/state/content",
-            ):
-                probe = (base / plat / ident).resolve()
-                if probe.is_relative_to(root.resolve()) and (probe / "manifest.json").is_file():
+            for probe in _source_dirs(root, plat, ident):
+                if (probe / "manifest.json").is_file():
                     return probe
     return None
 
@@ -481,22 +488,22 @@ def _find_receipt_for_note(note_path: Path, root: Path | None) -> Path | None:
     source_id = props.get("source_id")
     if root is not None and isinstance(source_id, str) and source_id.count(":") == 2:
         plat, _, ident = source_id.split(":", 2)
-        for base in (
-            root / ".lorelab/content",
-            root / ".lorelab/state/content/source-files",
-            root / ".lorelab/state/content",
-        ):
-            cand = base / plat / ident / "context-receipt.json"
-            if cand.is_file():
+        for folder in _source_dirs(root, plat, ident):
+            cand = folder / "context-receipt.json"
+            if cand.is_file() and not cand.is_symlink():
                 return cand
     if root is not None:
         for base in (root / ".lorelab/content", root / ".lorelab/state/contexts", root / ".lorelab/state/content"):
-            if not base.is_dir():
+            if not base.is_dir() or base.resolve() != base.absolute():
                 continue
             for rpath in base.rglob("context-receipt.json"):
+                if rpath.is_symlink():
+                    continue
                 try:
                     data = json.loads(rpath.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
+                    continue
+                if not isinstance(data, dict) or not isinstance(data.get("context"), str):
                     continue
                 rel = data.get("context_relpath")
                 ctx = (root / rel).resolve() if isinstance(rel, str) else Path(data.get("context", "")).resolve()
@@ -614,10 +621,17 @@ def prepare_context(
     state.mkdir(parents=True, exist_ok=True)
     with _bundle_lock(state):
         request_path = state / "context-request.json"
-        previous = json.loads(request_path.read_text()) if request_path.is_file() else None
+        previous = None
+        if request_path.is_file():
+            try:
+                previous = json.loads(request_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InputError("已有文稿请求无法读取，请先检查文件。") from exc
+            if not isinstance(previous, dict):
+                raise InputError("已有文稿请求格式无效，请先检查文件。")
         receipt_candidates = [folder / "context-receipt.json", state / "context-receipt.json"]
         receipt = next((r for r in receipt_candidates if r.is_file()), state / "context-receipt.json")
-        if previous and previous != request and receipt.exists():
+        if previous is not None and previous != request and receipt.exists():
             prompt_fields = {
                 "instructions",
                 "transcript_policy",
@@ -626,13 +640,13 @@ def prepare_context(
                 "source_id",
                 "scope",
             }
-            same_request = isinstance(previous, dict) and {
+            same_request = {
                 k: v for k, v in previous.items() if k not in prompt_fields
             } == {k: v for k, v in request.items() if k not in prompt_fields}
             if not same_request or extraction["kind"] != "transcript":
                 raise InputError("来源或请求已变化，已有资料文稿未覆盖；请独立审阅后选择新的交付位置。")
             # 只更新同一来源、同一交付的字幕整理规则；已交付正文不随提示词升级改写。
-            _, _, existing, _ = verified_context(receipt)
+            _, _, existing, _ = verified_context(receipt, repair=False)
             if existing != Path(request["output"]):
                 raise InputError("旧文稿与当前请求不一致，未更新整理规则。")
         atomic_write(state / "extraction.json", json.dumps(extraction, ensure_ascii=False, indent=2) + "\n")
@@ -786,7 +800,7 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
             else:
                 if not replace_reviewed:
                     raise InputError("已有文稿内容不同，未覆盖人工内容；需要单独审阅合并。")
-                _, _, existing, receipt = verified_context(existing_receipt)
+                _, _, existing, receipt = verified_context(existing_receipt, repair=False)
                 if existing != target or receipt["source_fingerprint"] not in valid_fps:
                     raise InputError("旧文稿与当前请求不一致，未替换。")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -823,7 +837,7 @@ def write_context(request_path: Path, submission_path: Path, *, replace_reviewed
     if root is not None:
         from .summary import apply_pending_summary_if_any
 
-        apply_pending_summary_if_any(root, folder, target, primary_receipt, fingerprint)
+        apply_pending_summary_if_any(root, folder, primary_receipt, fingerprint, valid_fps)
     return CommandResult(
         ok=True,
         status="success",
@@ -855,9 +869,9 @@ def _locate_moved_note(root: Path, receipt: dict) -> Path | None:
             continue
         if expected_sid and props.get("source_id") == expected_sid:
             by_source_id.append(md.resolve())
-        elif expected_body_sha and compute_body_sha256(raw) == expected_body_sha:
-            by_hash.append(md.resolve())
-        elif expected_file_sha and file_sha256(md) == expected_file_sha:
+        elif (expected_body_sha and compute_body_sha256(raw) == expected_body_sha) or (
+            expected_file_sha and file_sha256(md) == expected_file_sha
+        ):
             by_hash.append(md.resolve())
     candidates = by_source_id if by_source_id else by_hash
     unique = list(dict.fromkeys(candidates))
@@ -866,54 +880,57 @@ def _locate_moved_note(root: Path, receipt: dict) -> Path | None:
     return unique[0] if len(unique) == 1 else None
 
 
-def verified_context(receipt_path: Path, *, root: Path | None = None):
+def _receipt_path(receipt: dict, key: str, root: Path | None) -> Path:
+    """工作区移动后优先按相对路径定位，兼容早期回执和显式指定的外部路径。"""
+    rel = receipt.get(f"{key}_relpath")
+    if root is not None and isinstance(rel, str) and rel and not Path(rel).is_absolute():
+        candidate = root / rel
+        if candidate.resolve() == candidate and (candidate.is_dir() if key == "source_bundle" else candidate.is_file()):
+            return candidate
+    return Path(receipt[key])
+
+
+def verified_context(receipt_path: Path, *, root: Path | None = None, repair: bool = True):
     """供知识与总结流程读取已审阅文稿；支持回执文件、来源包目录或阅读稿路径，分开校验原文与总结区。"""
     from lorelab import workspace
 
     if root is None:
         try:
             root = workspace.resolve_workspace()
-        except Exception:
+        except (OSError, ValueError, WorkflowError):
             root = None
-    target_input = Path(receipt_path).expanduser()
-    if target_input.is_dir():
-        if (target_input / "context-receipt.json").is_file():
-            receipt_path = target_input / "context-receipt.json"
-        else:
+    else:
+        root = Path(root).expanduser().resolve()
+    receipt_path = Path(receipt_path).expanduser()
+    requested_note = None
+    if receipt_path.is_dir():
+        receipt_path = receipt_path / "context-receipt.json"
+        if not receipt_path.is_file():
             raise InputError("来源包缺少 context-receipt.json 审阅回执。")
-    elif target_input.is_file() and target_input.suffix.lower() == ".md":
-        found = _find_receipt_for_note(target_input, root)
+    elif receipt_path.is_file() and receipt_path.suffix.lower() == ".md":
+        requested_note = receipt_path.resolve()
+        found = _find_receipt_for_note(requested_note, root)
         if found is None:
             raise InputError("找不到该阅读稿对应的审阅回执。")
         receipt_path = found
     try:
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        bundle_rel = receipt.get("source_bundle_relpath")
-        folder = (
-            (root / bundle_rel).resolve()
-            if root is not None and isinstance(bundle_rel, str) and (root / bundle_rel).is_dir()
-            else Path(receipt["source_bundle"])
-        )
+        original = receipt_path.read_bytes()
+        receipt = json.loads(original)
+        if not isinstance(receipt, dict):
+            raise InputError("资料文稿回执格式无效。")
+        folder = _receipt_path(receipt, "source_bundle", root)
         bundle, _, _, fingerprint, legacy_fp = _source_descriptors(folder)
-        ctx_rel = receipt.get("context_relpath")
-        context = (
-            (root / ctx_rel)
-            if root is not None and isinstance(ctx_rel, str) and (root / ctx_rel).is_file()
-            else Path(receipt["context"])
-        )
+        context = _receipt_path(receipt, "context", root)
+        moved = None
         if not context.is_file() and root is not None:
             moved = _locate_moved_note(root, receipt)
             if moved is not None:
                 context = moved
-                receipt["context"] = str(moved)
-                rel = _relpath_if_inside(moved, root)
-                if rel:
-                    receipt["context_relpath"] = rel
-                atomic_write(receipt_path, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
         if (
             receipt.get("schema_version") not in {1, 2}
             or receipt.get("reviewed_complete") is not True
             or receipt.get("source_fingerprint") not in {fingerprint, legacy_fp}
+            or (requested_note is not None and context != requested_note)
             or not context.is_absolute()
             or context.is_symlink()
             or context.resolve() != context
@@ -925,6 +942,13 @@ def verified_context(receipt_path: Path, *, root: Path | None = None):
             expected_body_sha = receipt.get("body_sha256")
             if not expected_body_sha or compute_body_sha256(context.read_text(encoding="utf-8")) != expected_body_sha:
                 raise InputError("资料文稿、来源或审阅回执已变化。")
+        if moved is not None and repair:
+            with _bundle_lock(receipt_path.parent):
+                if receipt_path.read_bytes() != original or file_sha256(context) != current_file_sha:
+                    raise InputError("阅读稿或回执在核验期间已变化，请重试。")
+                receipt["context"] = str(context)
+                receipt["context_relpath"] = str(context.relative_to(root))
+                atomic_write(receipt_path, json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
         return folder, bundle, context, receipt
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise InputError("资料文稿回执无效或文件不可读。") from exc

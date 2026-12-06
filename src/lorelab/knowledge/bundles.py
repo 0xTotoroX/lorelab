@@ -68,7 +68,7 @@ def collect(job: Path, state: dict, paths: list[Path]):
         require(not verify_artifacts(folder, bundle), "来源包登记产物不完整或已修改。")
         artifacts = {a.path: a for a in bundle.artifacts}
         if receipt_path is not None:
-            _, _, context, receipt = verified_context(receipt_path)
+            _, _, context, _ = verified_context(receipt_path)
             context_fingerprint = digest(context.read_bytes())
         else:
             require(

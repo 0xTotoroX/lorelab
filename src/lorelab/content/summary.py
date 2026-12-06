@@ -1,5 +1,5 @@
 """[INPUT]: 来源文件包、工作区《选用》与《总结》模板、Agent 实读后提交的单篇总结。
-[OUTPUT]: 单篇总结提取请求、模板分流结构核验、聊天交付或同篇折叠写入、两张跨篇分类汇总表。
+[OUTPUT]: 单篇总结请求、模板和来源核验、聊天交付或同篇折叠写入、按工作区定位的分类汇总表。
 [POS]: 单来源按需总结边界；默认聊天不写盘，显式保存时与阅读正文分开校验并保护人工修改。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -19,9 +19,10 @@ from soota.models import CommandResult
 from soota.storage.atomic import atomic_write
 from soota.tasks.state import _bundle_lock
 
+from lorelab.knowledge.workflow_state import WorkflowError
+
 from .context import (
     _extract,
-    _filename,
     _find_receipt_for_note,
     _relpath_if_inside,
     _resolve_imported_record,
@@ -195,7 +196,7 @@ def _parse_markdown_table(lines: list[str]) -> tuple[list[str], list[list[str]]]
         return [], []
     rows: list[list[str]] = []
     for raw_row in table_lines[2:]:
-        cells = [cell.strip() for cell in raw_row.strip("|").split("|")]
+        cells = [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", raw_row[1:-1])]
         if len(cells) != len(headers):
             raise InputError(f"总结表格列数与表头不一致：{raw_row}")
         rows.append(cells)
@@ -551,7 +552,6 @@ def _fold_summary_into_note(
     *,
     root: Path | None,
     folder: Path,
-    note_path: Path,
     receipt_path: Path,
     title: str,
     summary_markdown: str,
@@ -562,9 +562,9 @@ def _fold_summary_into_note(
     locate: bool,
     force_replace_summary: bool,
 ) -> dict:
-    _, _, verified_note, receipt = verified_context(receipt_path)
-    if verified_note.resolve() != note_path.resolve():
-        note_path = verified_note
+    verified_folder, _, note_path, receipt = verified_context(receipt_path, root=root, repair=False)
+    if verified_folder.resolve() != folder.resolve() or receipt["source_fingerprint"] not in valid_fps:
+        raise InputError("总结与阅读稿的来源不一致，未写入。")
     raw_note = note_path.read_text(encoding="utf-8")
     props, existing_summary_block, pure_body = split_note_parts(raw_note)
     current_sum_sha = compute_summary_sha256(raw_note)
@@ -583,6 +583,10 @@ def _fold_summary_into_note(
             h1 = body_lines[0]
             rest = "\n".join(body_lines[1:]).lstrip("\r\n")
             pure_body = f"{h1}\n\n{backup_callout}\n\n{rest}\n"
+        elif pure_body.strip():
+            pure_body = f"{backup_callout}\n\n{pure_body.strip()}\n"
+        else:
+            pure_body = f"{backup_callout}\n"
 
     new_summary_block = format_managed_summary_block(
         summary_markdown,
@@ -631,9 +635,9 @@ def _fold_summary_into_note(
 def apply_pending_summary_if_any(
     root: Path,
     folder: Path,
-    note_path: Path,
     receipt_path: Path,
     fingerprint: str,
+    valid_fps: set[str],
 ) -> None:
     from lorelab import workspace
 
@@ -645,19 +649,23 @@ def apply_pending_summary_if_any(
             pending = json.loads(pending_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if Path(pending.get("source_bundle", "")).resolve() != folder.resolve():
+        if not isinstance(pending, dict) or not isinstance(pending.get("source_bundle"), str):
+            continue
+        if Path(pending["source_bundle"]).resolve() != folder.resolve():
+            continue
+        pending_fp = pending.get("source_fingerprint")
+        if not isinstance(pending_fp, str) or pending_fp not in valid_fps:
             continue
         _fold_summary_into_note(
             root=root,
             folder=folder,
-            note_path=note_path,
             receipt_path=receipt_path,
             title=pending["title"],
             summary_markdown=pending["summary_markdown"],
             template=pending["template"],
             template_sha256=pending["template_sha256"],
             fingerprint=fingerprint,
-            valid_fps={fingerprint, pending.get("source_fingerprint", fingerprint)},
+            valid_fps=valid_fps,
             locate=bool(pending.get("locate", False)),
             force_replace_summary=bool(pending.get("force_replace_summary", False)),
         )
@@ -684,6 +692,14 @@ def write_summary(
             submission = SummarySubmission.model_validate_json(submission_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, ValidationError) as exc:
             raise InputError("总结请求或提交格式无效。") from exc
+        if (
+            not isinstance(request, dict)
+            or any(
+                not isinstance(request.get(key), str) or not request[key]
+                for key in ("source_bundle", "source_fingerprint", "title", "template_sha256")
+            )
+        ):
+            raise InputError("总结请求缺少有效的来源或模板信息。")
         folder = Path(request["source_bundle"]).resolve()
         bundle, source_path, format, fingerprint, legacy_fp = _source_descriptors(folder)
         valid_fps = {fingerprint, legacy_fp}
@@ -695,7 +711,11 @@ def write_summary(
         if extraction.get("scope") == "preview":
             raise InputError("来源仅为分享简介或预览卡片（scope=preview），不能作为完整单篇总结交付。")
 
-        template_key = submission.template or request.get("template", "default")
+        request_template = request.get("template", "default")
+        template_key = submission.template or request_template
+        template_sha = request["template_sha256"]
+        if template_key != request_template:
+            template_key, _, template_sha, _ = resolve_summary_template(root, template_key)
         locate = submission.locate if submission.locate is not None else bool(request.get("locate", False))
         should_save = save if save is not None else bool(request.get("save", False))
         title = request["title"]
@@ -736,7 +756,7 @@ def write_summary(
             receipt_path = _find_receipt_for_note(note_candidate, root)
 
         # 若阅读稿尚未建立，检查提交中是否附带了完整阅读稿，否则返回 waiting_context 待写状态并暂存总结
-        if receipt_path is None or not (note_candidate and note_candidate.is_file()):
+        if receipt_path is None:
             inline_context = submission.reading_markdown or submission.context_markdown
             if inline_context and inline_context.strip():
                 settings = load_settings()
@@ -763,7 +783,6 @@ def write_summary(
 
                 ctx_done = write_context(ctx_req_path, ctx_sub_path)
                 receipt_path = Path(ctx_done.data["receipt"])
-                note_candidate = Path(ctx_done.data["context"])
             else:
                 settings = load_settings()
                 prep_ctx = prepare_context(
@@ -780,7 +799,7 @@ def write_summary(
                             "source_fingerprint": fingerprint,
                             "title": title,
                             "template": template_key,
-                            "template_sha256": request["template_sha256"],
+                            "template_sha256": template_sha,
                             "locate": locate,
                             "force_replace_summary": force_replace_summary,
                             "summary_markdown": normalized_summary,
@@ -810,12 +829,11 @@ def write_summary(
         saved_info = _fold_summary_into_note(
             root=root,
             folder=folder,
-            note_path=note_candidate,
             receipt_path=receipt_path,
             title=title,
             summary_markdown=normalized_summary,
             template=template_key,
-            template_sha256=request["template_sha256"],
+            template_sha256=template_sha,
             fingerprint=fingerprint,
             valid_fps=valid_fps,
             locate=locate,
@@ -858,7 +876,7 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
             vault_dir = Path(vault_str).expanduser().resolve()
             if root.is_relative_to(vault_dir):
                 link_base = vault_dir
-    except Exception:
+    except (OSError, ValueError, WorkflowError):
         link_base = root
 
     reusable_entries: list[dict] = []
@@ -914,6 +932,9 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(cache_path, json.dumps(new_cache, ensure_ascii=False) + "\n")
 
+    def _cell(value: str) -> str:
+        return value.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
     for md in summary_candidates:
         try:
             raw = md.read_text(encoding="utf-8")
@@ -936,8 +957,8 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
         except InputError:
             continue
         rel_base = link_base if md.resolve().is_relative_to(link_base) else root
-        rel_no_ext = str(md.resolve().relative_to(rel_base)).removesuffix(".md")
-        backlink = f"[[{rel_no_ext}\\|{note_title}]]"
+        rel_no_ext = md.resolve().relative_to(rel_base).with_suffix("").as_posix()
+        backlink = f"[[{_cell(rel_no_ext)}\\|{_cell(str(note_title))}]]"
         for row in parsed["reusable_knowledge"]:
             reusable_entries.append(
                 {
@@ -972,7 +993,9 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
     ]
     if reusable_entries:
         for row in reusable_entries:
-            lines.append(f"| {row['category']} | {row['scenario']} | {row['practice']} | {row['source']} |")
+            lines.append(
+                f"| {_cell(row['category'])} | {_cell(row['scenario'])} | {_cell(row['practice'])} | {row['source']} |"
+            )
     else:
         lines.append("| - | 暂无已保存条目 | - | - |")
 
@@ -987,18 +1010,20 @@ def rebuild_summary_index(root: Path | None = None) -> dict:
     )
     if glossary_entries:
         for row in glossary_entries:
-            lines.append(f"| {row['category']} | {row['cell']} | {row['source']} |")
+            lines.append(f"| {_cell(row['category'])} | {_cell(row['cell'])} | {row['source']} |")
     else:
         lines.append("| - | 暂无已保存条目 | - |")
 
+    # Dataview 的文件夹查询和外层 JavaScript 字符串各转义一次。
+    dv_folder = materials.relative_to(link_base).as_posix()
+    dv_query = json.dumps(json.dumps(dv_folder, ensure_ascii=False), ensure_ascii=False)
     lines.extend(
         [
             "",
             "> [!tip]- Obsidian Dataview 动态核验查询",
             "> ```dataviewjs",
-            '> // 仅扫描资料目录下包含受管总结标记 <!-- lorelab:summary:start ... --> 的阅读笔记',
-            '> const pages = dv.pages(\'"_AI/LoreLab/资料"\');',
-            '> dv.paragraph(`当前资料区笔记数：${pages.length}`);',
+            f"> const pages = dv.pages({dv_query});",
+            "> dv.paragraph(`当前资料区笔记数：${pages.length}`);",
             "> ```",
             "",
         ]

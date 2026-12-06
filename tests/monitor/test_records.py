@@ -1,5 +1,6 @@
 """真实 JobStore 写入与只读观测投影的契约检查。"""
 import json
+from pathlib import Path
 
 import pytest
 from soota.storage.jobs import JobStore
@@ -153,3 +154,15 @@ def test_unrecorded_flow_and_unknown_steps_do_not_gain_connections(tmp_path):
     reader = RecordStore(tmp_path / "soota", [tmp_path / "knowledge"])
     result = reader.detail(reader.list()["runs"][0]["id"])
     assert result["connections"] == []
+
+
+def test_invalid_workspace_does_not_break_tracking_roots(tmp_path, monkeypatch):
+    for name in (
+        "LORELAB_STATE_DIR", "SOOTA_KNOWLEDGE_STATE_DIR", "LOREHUB_STATE_DIR", "SOOTA_DATA_DIR", "XDG_STATE_HOME"
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("LORELAB_WORKSPACE", str(tmp_path / "missing-workspace"))
+    reader = RecordStore(tmp_path / "soota")
+    assert reader.tracking_roots == []
+    assert reader.list() == {"runs": [], "unreadable": 0, "readOnly": True}

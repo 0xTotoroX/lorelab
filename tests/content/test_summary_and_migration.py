@@ -4,13 +4,12 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 from soota.artifacts.bundle import file_sha256, write_artifact, write_bundle
 from soota.errors import InputError, SourceError
 from soota.models import MediaItem, SourceRef
 
 from lorelab import workspace
-from lorelab.content.context import prepare_context, verified_context, write_context
+from lorelab.content.context import compute_body_sha256, prepare_context, verified_context, write_context
 from lorelab.content.migrate import migrate_workspace, rollback_migration
 from lorelab.content.summary import prepare_summary, rebuild_summary_index, write_summary
 from lorelab.knowledge import bundles
@@ -405,7 +404,7 @@ def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
         "硬件茶谈",
         ["第一段字幕10", "第二段字幕20"],
     )
-    unreg_bundle = _make_video_bundle(
+    _make_video_bundle(
         active_ws / ".lorelab/state/content",
         "youtube",
         "Unreg01",
@@ -496,7 +495,6 @@ def test_legacy_verbatim_bundle_migration_and_rollback(active_ws):
 
 
 def test_normal_ingest_into_workspace_content_and_mid_batch_crash_safety(active_ws, settings, tmp_path, monkeypatch):
-    from soota.tasks.entry import ingest
     from soota.tasks.runner import resume
 
     # 1. 从普通 ingest 采集本地 MD 文件，直接落盘 .lorelab/content/local/<id>/，无 source-files/ 嵌套，且支持 resume
@@ -716,3 +714,180 @@ def test_imported_year_month_wechat_note_lookup_review_and_in_place_summary(acti
     idx2 = rebuild_summary_index(active_ws)
     assert idx2["glossary_count"] == 1
 
+
+def test_summary_index_uses_workspace_materials_path_and_backup_without_h1(active_ws, settings, tmp_path):
+    bundle = _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "youtube",
+        "NoH1Vid01",
+        "无H1回归测试",
+        "测试作者",
+        ["第一句完整正文内容。", "第二句补充细节说明。"],
+    )
+    prep_ctx = prepare_context(settings, str(bundle))
+    ctx_req = Path(prep_ctx.data["context_request"])
+    ctx_sub = tmp_path / "ctx-sub.json"
+    ctx_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_ctx.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "reading_markdown": "# 无H1回归测试\n\n第一句完整正文内容。\n\n第二句补充细节说明。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    done_ctx = write_context(ctx_req, ctx_sub)
+    note_path = Path(done_ctx.data["context"])
+    rcpt_path = Path(done_ctx.data["receipt"])
+
+    # 先写入受管总结，再模拟人工修改了总结区并且正文被改写成无 H1 标题
+    prep_sum = prepare_summary(settings, str(bundle))
+    sum_req = Path(prep_sum.data["summary_request"])
+    sum_sub = tmp_path / "sum-sub.json"
+    sum_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_sum.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "summary_markdown": (
+                    "# 无H1回归测试\n\n本篇概览说明了核心逻辑。\n\n"
+                    "## 关键论点\n\n具体细节展开。\n\n"
+                    "## 可复用知识\n\n| 类别 | 适用情境 | 做法或判断依据 |\n| --- | --- | --- |\n"
+                    "| 排查方法 | 出现异常时 | 先查日志\\|配置 |\n"
+                ),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    write_summary(sum_req, sum_sub, save=True)
+
+    # 人工编辑了受管总结块（触发 summary_sha256 不一致），并将正文改为无 H1 段落
+    edited = note_path.read_text(encoding="utf-8").replace("本篇概览说明了核心逻辑。", "人工修订过的概览。")
+    edited = edited.replace("# 无H1回归测试\n\n", "", 1)
+    note_path.write_text(edited, encoding="utf-8")
+
+    # 同步修改 receipt 的 body_sha256 以模拟只改了正文排版/无 H1 场景下的强替备份
+    rcpt = json.loads(rcpt_path.read_text(encoding="utf-8"))
+    rcpt["body_sha256"] = compute_body_sha256(edited)
+    rcpt_path.write_text(json.dumps(rcpt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    write_summary(sum_req, sum_sub, save=True, force_replace_summary=True)
+    final_note = note_path.read_text(encoding="utf-8")
+    assert "> [!note]- 历史人工修订总结备份" in final_note
+    assert "人工修订过的概览。" in final_note
+
+    # 总结索引中的 Dataview 路径使用当前工作区资料目录相对路径，不含个人硬编码路径
+    index_text = (active_ws / "配置/总结索引.md").read_text(encoding="utf-8")
+    assert r"先查日志\|配置" in index_text
+    assert 'dv.pages("\\"资料\\"")' in index_text
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_template_override_is_reusable_after_save(active_ws, settings, tmp_path, pending):
+    bundle = _make_video_bundle(
+        active_ws / ".lorelab/content",
+        "youtube",
+        "TplOvr01",
+        "模板覆盖测试",
+        "作者A",
+        ["测试字幕第一句。", "测试字幕第二句。"],
+    )
+    prep_ctx = prepare_context(settings, str(bundle))
+    ctx_sub = tmp_path / "ctx.json"
+    ctx_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_ctx.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "reading_markdown": "# 模板覆盖测试\n\n测试字幕第一句。\n\n测试字幕第二句。\n",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    if not pending:
+        write_context(Path(prep_ctx.data["context_request"]), ctx_sub)
+
+    prep_sum = prepare_summary(settings, str(bundle), template="default")
+    if not pending:
+        note = Path(prep_sum.data["context_note"])
+        moved = note.rename(note.with_name("新文件名.md"))
+    sum_sub = tmp_path / "sum-gemini.json"
+    sum_sub.write_text(
+        json.dumps(
+            {
+                "source_fingerprint": prep_sum.data["source_fingerprint"],
+                "reviewed_complete": True,
+                "template": "gemini",
+                "summary_markdown": (
+                    "#1. 核心洞察\n关键结论。\n\n"
+                    "#2. 结构化提纲\n- 一级\n\n"
+                    "#3. 详细摘要\n【阶段一】展开事实。\n\n"
+                    "#4. 术语词典\n暂无。\n"
+                ),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    res = write_summary(Path(prep_sum.data["summary_request"]), sum_sub, save=True)
+    if pending:
+        assert res.code == "waiting_context"
+        pending_file = Path(res.data["pending_summary"])
+        stale = pending_file.parent.parent / "older-request" / pending_file.name
+        stale.parent.mkdir()
+        data = json.loads(pending_file.read_bytes())
+        data["source_fingerprint"] = "0" * 64
+        stale.write_text(json.dumps(data))
+        write_context(Path(res.data["context_request"]), ctx_sub)
+        assert stale.is_file() and not pending_file.exists()
+    else:
+        assert res.ok and Path(res.data["context"]) == moved
+    reused = prepare_summary(settings, str(bundle), template="gemini")
+    assert "【阶段一】展开事实" in reused.data["reusable_summary"]
+
+
+def test_note_lookup_rejects_traversal(active_ws):
+    from lorelab.content.context import _find_receipt_for_note
+
+    outside = active_ws / ".lorelab/outside"
+    outside.mkdir()
+    (outside / "context-receipt.json").write_text("{}")
+    note = active_ws / "资料/副本.md"
+    note.write_text("---\nsource_id: '..:video:outside'\n---\n\n# 副本\n", encoding="utf-8")
+    assert _find_receipt_for_note(note, active_ws) is None
+
+
+def test_moved_note_repairs_receipt_only_after_verification(active_ws, settings, tmp_path):
+    folder = _make_video_bundle(
+        active_ws / ".lorelab/content", "youtube", "Move01", "移动测试", "作者", ["核验阅读稿正文内容。"]
+    )
+    prep = prepare_context(settings, str(folder))
+    sub = tmp_path / "reading.json"
+    sub.write_text(json.dumps({
+        "source_fingerprint": prep.data["source_fingerprint"],
+        "reviewed_complete": True,
+        "reading_markdown": "# 移动测试\n\n核验阅读稿正文内容。\n",
+    }))
+    result = write_context(Path(prep.data["context_request"]), sub)
+    receipt = Path(result.data["receipt"])
+    note = Path(result.data["context"])
+    moved = note.rename(active_ws / "资料/改名.md")
+    original = moved.read_bytes()
+    data = json.loads(receipt.read_text(encoding="utf-8"))
+    data["source_bundle_relpath"] = ".."
+    receipt.write_text(json.dumps(data))
+    before = receipt.read_bytes()
+    moved.write_bytes(original + b"edited")
+    with pytest.raises(InputError, match="已变化"):
+        verified_context(receipt, root=active_ws)
+    assert receipt.read_bytes() == before
+    moved.write_bytes(original)
+    assert verified_context(receipt, root=active_ws, repair=False)[2] == moved
+    assert receipt.read_bytes() == before
+    source, _, verified_note, _ = verified_context(moved, root=active_ws)
+    assert source == folder and verified_note == moved
+    assert json.loads(receipt.read_bytes())["context_relpath"] == str(moved.relative_to(active_ws))
