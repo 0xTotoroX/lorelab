@@ -10,13 +10,14 @@ import {
   buildYouTubeSummaryPrompt,
   isSummarizableWebpageUrl,
 } from '../shared/prompt';
-import { startLocalSummary, type LocalSummaryRequest, type LocalSummaryStart } from '../shared/local-summary';
+import { startLocalSummary, type LocalSummaryRequest } from '../shared/local-summary';
 import {
   PENDING_JOB_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
   type ActiveTabResult,
   type RuntimeMessage,
   type SummarizeJob,
+  type SummaryDispatchResult,
   type YouTubeSummaryMode,
 } from '../shared/types';
 import { getVideoListingPlatform, identifyVideo, type VideoPlatform } from '../shared/video';
@@ -78,15 +79,24 @@ async function dispatchJob(job: SummarizeJob): Promise<SummarizeJob> {
   return job;
 }
 
+function cleanVideoTitle(platform: VideoPlatform, title?: string): string | undefined {
+  if (!title) return undefined;
+  return platform === 'youtube'
+    ? title.replace(/\s*-\s*YouTube$/, '').trim() || undefined
+    : title.trim() || undefined;
+}
+
 async function queueVideoSummary(
   video: { platform: VideoPlatform; url: string },
   tabId: number | undefined,
   request: LocalSummaryRequest,
-): Promise<LocalSummaryStart> {
-  if (video.platform === 'bilibili' || (await getStoredYouTubeMode()) === 'lorelab-local') {
+  options: { modeOverride?: YouTubeSummaryMode; directReturn?: boolean } = {},
+): Promise<SummaryDispatchResult> {
+  const youtubeMode = options.modeOverride ?? (await getStoredYouTubeMode());
+  if (video.platform === 'bilibili' || youtubeMode === 'lorelab-local') {
     return startLocalSummary(video.url, request);
   }
-  await dispatchJob({
+  const job: SummarizeJob = {
     id: crypto.randomUUID(),
     tabId,
     url: video.url,
@@ -95,24 +105,35 @@ async function queueVideoSummary(
     targetKind: 'youtube',
     mode: 'gemini',
     createdAt: Date.now(),
-  });
+  };
+  if (options.directReturn) {
+    return { ok: true, job };
+  }
+  await dispatchJob(job);
   return { ok: true };
 }
 
-async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStart> {
+async function queueSummarizeJob(
+  tab: chrome.tabs.Tab,
+  options: { modeOverride?: YouTubeSummaryMode; directReturn?: boolean } = {},
+): Promise<SummaryDispatchResult> {
   const rawUrl = tab.url ?? '';
-  if (getVideoListingPlatform(rawUrl)) return { ok: true };
+  if (getVideoListingPlatform(rawUrl)) {
+    return options.directReturn
+      ? { ok: false, message: '请将鼠标移到视频封面，点击左上角小煤球总结。' }
+      : { ok: true };
+  }
   const video = identifyVideo(rawUrl);
   if (video) {
     if (video.url === null) return { ok: false, message: video.reason };
-    const title = video.platform === 'youtube' ? tab.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined : tab.title;
-    return queueVideoSummary(video, tab.id, { title });
+    const title = cleanVideoTitle(video.platform, tab.title);
+    return queueVideoSummary(video, tab.id, { title }, options);
   }
 
   if (isSummarizableWebpageUrl(rawUrl)) {
     const cleanTitle = tab.title?.trim() || undefined;
     const pageText = await captureTabText(tab.id);
-    await dispatchJob({
+    const job: SummarizeJob = {
       id: crypto.randomUUID(),
       tabId: tab.id,
       url: rawUrl,
@@ -121,11 +142,21 @@ async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStar
       targetKind: 'webpage',
       mode: 'gemini',
       createdAt: Date.now(),
-    });
+    };
+    if (options.directReturn) {
+      return { ok: true, job };
+    }
+    await dispatchJob(job);
     return { ok: true };
   }
 
   return { ok: false, message: '当前页面不支持总结。' };
+}
+
+function resolveTab(tabId?: number): Promise<chrome.tabs.Tab | undefined> {
+  return tabId === undefined
+    ? chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab)
+    : chrome.tabs.get(tabId);
 }
 
 export default defineBackground(() => {
@@ -166,7 +197,16 @@ export default defineBackground(() => {
         void queueVideoSummary(target, tab.id, {
           title: typeof message.title === 'string' ? message.title.trim().slice(0, 200) : undefined,
           listing: { tabId: tab.id, pageUrl: tab.url },
-        }).then(sendResponse).catch(() => sendResponse({ ok: false, message: '无法开始总结。' }));
+        }).then((result) => {
+          if (!result.ok) {
+            void chrome.runtime.sendMessage({
+              type: 'SUMMARY_ERROR_NOTICE',
+              message: result.message,
+              tabId: tab.id,
+            } satisfies RuntimeMessage).catch(() => {});
+          }
+          sendResponse(result);
+        }).catch(() => sendResponse({ ok: false, message: '无法开始总结。' }));
         return true;
       }
 
@@ -177,18 +217,59 @@ export default defineBackground(() => {
           if (video?.url) {
             sendResponse(startLocalSummary(video.url, { title: tab.title }));
           } else {
-            const message = video?.url === null ? video.reason : '请打开要总结的视频。';
-            sendResponse({ ok: false, message });
+            const msg = video?.url === null ? video.reason : '请打开要总结的视频。';
+            sendResponse({ ok: false, message: msg });
           }
         }).catch(() => sendResponse({ ok: false, message: '无法读取当前视频，请重试。' }));
         return true;
       }
 
+      if (message.type === 'SUMMARIZE_CURRENT' && fromSidePanel) {
+        const modeOverride =
+          message.mode === 'lorelab-local' || message.mode === 'gemini' ? message.mode : undefined;
+        void resolveTab(message.tabId)
+          .then(async (tab) => {
+            if (message.video?.url) {
+              const target = identifyVideo(message.video.url);
+              if (!target) {
+                sendResponse({ ok: false, message: '无法识别要总结的视频。' } satisfies SummaryDispatchResult);
+                return;
+              }
+              if (target.url === null) {
+                sendResponse({ ok: false, message: target.reason } satisfies SummaryDispatchResult);
+                return;
+              }
+              const listing =
+                tab?.id !== undefined && tab.url && getVideoListingPlatform(tab.url) === target.platform
+                  ? { tabId: tab.id, pageUrl: tab.url }
+                  : undefined;
+              const result = await queueVideoSummary(
+                target,
+                tab?.id ?? message.tabId,
+                {
+                  title: message.video.title?.trim().slice(0, 200) || undefined,
+                  listing,
+                },
+                { modeOverride, directReturn: true },
+              );
+              sendResponse(result);
+              return;
+            }
+            if (!tab) {
+              sendResponse({ ok: false, message: '无法读取当前标签页信息，请重试。' } satisfies SummaryDispatchResult);
+              return;
+            }
+            const result = await queueSummarizeJob(tab, { modeOverride, directReturn: true });
+            sendResponse(result);
+          })
+          .catch(() =>
+            sendResponse({ ok: false, message: '无法读取当前标签页信息，请重试。' } satisfies SummaryDispatchResult),
+          );
+        return true;
+      }
+
       if (message.type === 'GET_ACTIVE_TAB' && fromSidePanel) {
-        const activeTab = message.tabId === undefined
-          ? chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab)
-          : chrome.tabs.get(message.tabId);
-        void activeTab.then(async (active) => {
+        void resolveTab(message.tabId).then(async (active) => {
           const rawUrl = active?.url ?? null;
           const video = rawUrl ? identifyVideo(rawUrl) : null;
           const listingPlatform = rawUrl ? getVideoListingPlatform(rawUrl) : null;
@@ -219,7 +300,17 @@ export default defineBackground(() => {
     // 保留用户手势。列表页只打开侧栏，由用户在封面上选择视频。
     openSidePanelSync(tab);
     if (tab?.url) {
-      void queueSummarizeJob(tab).catch(() => {});
+      void queueSummarizeJob(tab)
+        .then((result) => {
+          if (!result.ok) {
+            void chrome.runtime.sendMessage({
+              type: 'SUMMARY_ERROR_NOTICE',
+              message: result.message,
+              tabId: tab.id,
+            } satisfies RuntimeMessage).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
   });
 });

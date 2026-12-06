@@ -1,18 +1,13 @@
 /**
- * [INPUT]: Gemini 提示词、后台本地总结状态及当前标签页
- * [OUTPUT]: 当前来源与总结视图、按需加载的 Gemini 对话及任务发送
+ * [INPUT]: 后台任务调度、本地总结状态、当前标签页与内嵌 Gemini 会话
+ * [OUTPUT]: 无固定顶栏的总结/对话双视图与右下角小煤球悬浮控制区
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
 import {
-  buildWebpageSummaryPrompt,
-  buildYouTubeSummaryPrompt,
-} from '../../shared/prompt';
-import {
   getLocalSummaryForTab,
   LOCAL_SUMMARY_STORAGE_KEY,
-  type LocalSummaryStart,
   type LocalSummaryState,
 } from '../../shared/local-summary';
 import { identifyVideo } from '../../shared/video';
@@ -29,54 +24,65 @@ import {
   type HostToFrameMessage,
   type RuntimeMessage,
   type SummarizeJob,
+  type SummaryDispatchResult,
   type YouTubeSummaryMode,
 } from '../../shared/types';
 import { renderSummaryMarkdown } from './summary-markdown';
 
 type StatusKind = 'info' | 'success' | 'error';
 
+interface EngineAvailability {
+  gemini: boolean;
+  local: boolean;
+  active: YouTubeSummaryMode | null;
+}
+
 const READY_TIMEOUT_MS = 15_000;
 const SEND_TIMEOUT_MS = 18_000;
+const DOCK_COLLAPSE_DELAY_MS = 140;
 const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
-const summarizeBtn = document.getElementById(
-  'summarize-btn',
-) as HTMLButtonElement;
-const modeSwitcher = document.getElementById('mode-switcher') as HTMLDivElement;
+const summarizeBtn = document.getElementById('summarize-btn') as HTMLButtonElement;
+const engineToggleBtn = document.getElementById('engine-toggle-btn') as HTMLButtonElement;
+const engineMenu = document.getElementById('engine-menu') as HTMLDivElement;
+const engineGeminiBtn = document.getElementById('engine-gemini') as HTMLButtonElement;
+const engineLocalBtn = document.getElementById('engine-local') as HTMLButtonElement;
+const engineGeminiNote = document.getElementById('engine-gemini-note') as HTMLSpanElement;
+const engineLocalNote = document.getElementById('engine-local-note') as HTMLSpanElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
-const modeGeminiBtn = document.getElementById(
-  'mode-gemini',
-) as HTMLButtonElement;
-const modeLocalBtn = document.getElementById('mode-local') as HTMLButtonElement;
+const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
+const chatView = document.getElementById('chat-view') as HTMLButtonElement;
+const floatingDock = document.getElementById('floating-dock') as HTMLElement;
+const dockBar = document.getElementById('dock-bar') as HTMLDivElement;
+const dockTrigger = document.getElementById('dock-trigger') as HTMLButtonElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const statusText = document.getElementById('status-text') as HTMLSpanElement;
-const statusCloseBtn = document.getElementById(
-  'status-close-btn',
-) as HTMLButtonElement;
+const statusCloseBtn = document.getElementById('status-close-btn') as HTMLButtonElement;
 const geminiPane = document.getElementById('gemini-pane') as HTMLElement;
-const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
-const summaryView = document.querySelector<HTMLButtonElement>('#summary-view')!;
-const chatView = document.querySelector<HTMLButtonElement>('#chat-view')!;
-const summaryPane = document.querySelector<HTMLElement>('#summary-pane')!;
-const sourceTitle = document.querySelector<HTMLElement>('#source-title')!;
-const sourceDetail = document.querySelector<HTMLElement>('#source-detail')!;
-const actionLabel = document.querySelector<HTMLElement>('#action-label')!;
+const summaryPane = document.getElementById('summary-pane') as HTMLElement;
+const sourceTitle = document.getElementById('source-title') as HTMLElement;
+const sourceDetail = document.getElementById('source-detail') as HTMLElement;
+const actionLabel = document.getElementById('action-label') as HTMLElement;
 const localStatus = document.getElementById('local-status') as HTMLParagraphElement;
 const localResult = document.getElementById('local-result') as HTMLElement;
 const localSource = document.getElementById('local-source') as HTMLAnchorElement;
-const geminiFrame = document.getElementById(
-  'gemini-frame',
-) as HTMLIFrameElement;
+const geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
 
 let frameReady = false;
 let currentMode: YouTubeSummaryMode = 'gemini';
 let statusHideTimer: ReturnType<typeof setTimeout> | null = null;
+let dockCollapseTimer: ReturnType<typeof setTimeout> | null = null;
 let activeTab: ActiveTabResult | undefined;
 let localSummary: LocalSummaryState | undefined;
 let refreshingTab = 0;
 let startingSummary = false;
 let renderedMarkdown = '';
+let dockHovered = false;
+let dockPinned = false;
+let dockKeyboardFocus = false;
+let engineMenuOpen = false;
+let lastInputWasKeyboard = false;
 const handledJobIds = new Set<string>();
 const jobQueue: SummarizeJob[] = [];
 let drainingQueue = false;
@@ -91,6 +97,13 @@ function clearStatusTimer(): void {
   if (statusHideTimer !== null) {
     clearTimeout(statusHideTimer);
     statusHideTimer = null;
+  }
+}
+
+function clearDockCollapseTimer(): void {
+  if (dockCollapseTimer !== null) {
+    clearTimeout(dockCollapseTimer);
+    dockCollapseTimer = null;
   }
 }
 
@@ -113,26 +126,103 @@ function showStatus(
   }
 }
 
-function applyModeState(mode: YouTubeSummaryMode): void {
-  currentMode = mode;
-  modeGeminiBtn.setAttribute('aria-pressed', String(mode === 'gemini'));
-  modeLocalBtn.setAttribute('aria-pressed', String(mode === 'lorelab-local'));
+function getEngineAvailability(tab?: ActiveTabResult): EngineAvailability {
+  if (!tab) return { gemini: false, local: false, active: null };
+  const platform = tab.video?.platform ?? tab.listingPlatform;
+  if (platform === 'youtube') {
+    return { gemini: true, local: true, active: currentMode };
+  }
+  if (platform === 'bilibili') {
+    return { gemini: false, local: true, active: 'lorelab-local' };
+  }
+  if (tab.isSummarizableWebpage) {
+    return { gemini: true, local: false, active: 'gemini' };
+  }
+  return { gemini: false, local: false, active: null };
+}
+
+function engineLabel(mode: YouTubeSummaryMode | null): string {
+  if (mode === 'lorelab-local') return '本地';
+  if (mode === 'gemini') return 'Gemini';
+  return '无可用引擎';
+}
+
+function syncDock(): void {
+  const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
+  floatingDock.dataset.expanded = String(expanded);
+  dockTrigger.setAttribute('aria-expanded', String(expanded));
+  dockTrigger.setAttribute('aria-label', expanded ? '收起 LoreLab 操作' : '展开 LoreLab 操作');
+  dockBar.setAttribute('aria-hidden', String(!expanded));
+  if (!expanded) {
+    engineMenuOpen = false;
+  }
+  engineMenu.hidden = !engineMenuOpen;
+  engineToggleBtn.setAttribute('aria-expanded', String(engineMenuOpen));
+}
+
+function closeEngineMenu(): void {
+  if (!engineMenuOpen) return;
+  engineMenuOpen = false;
+  syncDock();
+}
+
+function collapseDockImmediately(): void {
+  clearDockCollapseTimer();
+  dockHovered = false;
+  dockPinned = false;
+  dockKeyboardFocus = false;
+  engineMenuOpen = false;
+  syncDock();
 }
 
 function showChat(open: boolean): void {
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
+  chatView.hidden = open;
+  summaryView.hidden = !open;
   newChatBtn.hidden = !open;
   summaryView.setAttribute('aria-pressed', String(!open));
   chatView.setAttribute('aria-pressed', String(open));
   if (open && !geminiFrame.hasAttribute('src')) geminiFrame.src = GEMINI_APP_URL;
 }
 
+function updateEngineControls(availability: EngineAvailability, busy: boolean): void {
+  const hasAnyEngine = availability.gemini || availability.local;
+  engineToggleBtn.disabled = !hasAnyEngine || busy;
+  const label = hasAnyEngine
+    ? `切换可用引擎（当前：${engineLabel(availability.active)}）`
+    : '当前页面无可用引擎';
+  engineToggleBtn.title = label;
+  engineToggleBtn.setAttribute('aria-label', label);
+
+  engineGeminiBtn.disabled = !availability.gemini;
+  engineGeminiBtn.setAttribute('aria-checked', String(availability.active === 'gemini'));
+  engineGeminiNote.hidden = availability.gemini;
+  engineGeminiNote.textContent = availability.gemini ? '' : '仅 YouTube / 网页';
+
+  engineLocalBtn.disabled = !availability.local;
+  engineLocalBtn.setAttribute('aria-checked', String(availability.active === 'lorelab-local'));
+  engineLocalNote.hidden = availability.local;
+  engineLocalNote.textContent = availability.local ? '' : '仅视频';
+
+  if (engineToggleBtn.disabled && engineMenuOpen) {
+    engineMenuOpen = false;
+  }
+}
+
 function refreshPanel(): void {
-  if (!activeTab) return;
+  if (!activeTab) {
+    updateEngineControls({ gemini: false, local: false, active: null }, false);
+    summarizeBtn.disabled = true;
+    floatingDock.dataset.busy = 'false';
+    syncDock();
+    return;
+  }
+
   const { video, listingPlatform: listing, isSummarizableWebpage } = activeTab;
   const platform = video?.platform ?? listing;
-  const local = platform === 'bilibili' || (platform === 'youtube' && currentMode === 'lorelab-local');
+  const availability = getEngineAvailability(activeTab);
+  const local = availability.active === 'lorelab-local';
   const state = local ? getLocalSummaryForTab(localSummary, activeTab) : undefined;
   const target = listing && state ? identifyVideo(state.url) : video;
   const part = target?.platform === 'bilibili' && target.url ? target.part : 1;
@@ -141,15 +231,32 @@ function refreshPanel(): void {
   const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';
   const complete = state?.phase === 'complete';
   const unsupported = !platform && !isSummarizableWebpage;
+  const listingNeedsPick = Boolean(listing && !state);
+  const busy = startingSummary || running || drainingQueue;
 
-  toolbar.hidden = platform === 'bilibili';
-  showChat(!toolbar.hidden && !geminiPane.hidden);
-  modeSwitcher.hidden = platform !== 'youtube';
-  summarizeBtn.hidden = Boolean(listing || blocked || unsupported || running);
-  summarizeBtn.disabled = startingSummary || (!local && drainingQueue);
+  showChat(!geminiPane.hidden);
+  floatingDock.dataset.busy = String(busy);
+  updateEngineControls(availability, busy);
+
+  summarizeBtn.disabled = Boolean(
+    listingNeedsPick || blocked || unsupported || busy,
+  );
+  if (listingNeedsPick) {
+    summarizeBtn.title = '请将鼠标移到视频封面，点击左上角小煤球总结';
+  } else if (blocked) {
+    summarizeBtn.title = blocked;
+  } else if (unsupported) {
+    summarizeBtn.title = '当前页面无法总结';
+  } else {
+    summarizeBtn.title = `使用 ${engineLabel(availability.active)} 总结`;
+  }
   newChatBtn.disabled = drainingQueue;
-  actionLabel.textContent = part > 1 ? `总结第 ${part} P` : video ? '总结视频' : '总结当前页';
-  if (complete) actionLabel.textContent = '重新总结';
+
+  actionLabel.textContent = complete
+    ? '重新总结'
+    : part > 1
+      ? `总结第 ${part} P`
+      : '总结';
 
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
   localStatus.hidden = !blocked && (!phase || complete);
@@ -158,16 +265,25 @@ function refreshPanel(): void {
     summarizing: '正在生成总结…',
     validating: '正在核对总结…',
   };
-  localStatus.textContent = blocked ?? (state?.phase === 'error' ? state.message : running ? messages[phase] : '');
+  localStatus.textContent =
+    blocked ?? (state?.phase === 'error' ? state.message : running ? messages[phase] : '');
 
-  const title = state?.title || activeTab.title?.replace(/\s*[-_]\s*(YouTube|哔哩哔哩_bilibili)$/, '').trim();
-  const site = platform === 'youtube' ? 'YouTube' : platform === 'bilibili' ? '哔哩哔哩'
-    : isSummarizableWebpage && activeTab.url ? new URL(activeTab.url).hostname : '';
+  const title =
+    state?.title || activeTab.title?.replace(/\s*[-_]\s*(YouTube|哔哩哔哩_bilibili)$/, '').trim();
+  const site =
+    platform === 'youtube'
+      ? 'YouTube'
+      : platform === 'bilibili'
+        ? '哔哩哔哩'
+        : isSummarizableWebpage && activeTab.url
+          ? new URL(activeTab.url).hostname
+          : '';
   sourceTitle.textContent = title || site;
-  const provider = platform === 'bilibili' ? '本地' : 'Gemini';
-  sourceDetail.textContent = [site, part > 1 ? `第 ${part} P` : '', platform === 'youtube' ? '' : provider]
-    .filter(Boolean).join(' · ');
-  if (listing && !state) {
+  const provider = availability.active ? engineLabel(availability.active) : '';
+  sourceDetail.textContent = [site, part > 1 ? `第 ${part} P` : '', provider]
+    .filter(Boolean)
+    .join(' · ');
+  if (listingNeedsPick) {
     sourceTitle.textContent = '选择要总结的视频';
     sourceDetail.textContent = '鼠标移到封面，点击左上角的小煤球';
   } else if (unsupported) {
@@ -188,10 +304,13 @@ function refreshPanel(): void {
     }
     localSource.href = state.url;
   }
+
+  syncDock();
 }
 
 async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
-  applyModeState(mode);
+  currentMode = mode;
+  engineMenuOpen = false;
   hideStatus();
   refreshPanel();
   await chrome?.storage?.local
@@ -219,6 +338,7 @@ async function refreshActiveTabContext(): Promise<void> {
       if (activeTab && (activeTab.tabId !== res.tabId || previousUrl !== (res.video?.url ?? res.url))) {
         showChat(false);
         hideStatus();
+        closeEngineMenu();
         summaryPane.scrollTop = 0;
       }
       activeTab = res;
@@ -229,13 +349,16 @@ async function refreshActiveTabContext(): Promise<void> {
     // 短暂断连时保留已经显示的结果。
   }
   if (!activeTab && revision === refreshingTab) {
-    toolbar.hidden = false;
     showStatus('无法读取当前标签页，请重新打开侧栏。', 'error');
   }
 }
 
 function postToFrame(msg: HostToFrameMessage): void {
-  geminiFrame.contentWindow?.postMessage(msg, GEMINI_ORIGIN);
+  try {
+    geminiFrame.contentWindow?.postMessage(msg, GEMINI_ORIGIN);
+  } catch {
+    // iframe 尚未切到 Gemini 源时忽略本次探测，等待 load 或下次 ping。
+  }
 }
 
 function markFrameReady(): void {
@@ -422,71 +545,141 @@ geminiFrame.addEventListener('load', () => {
   postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_PING_READY' });
 });
 
-summaryView.addEventListener('click', () => showChat(false));
-chatView.addEventListener('click', () => showChat(true));
+// 悬浮靠近展开 / 移开收起 / 键盘与触屏交互
+window.addEventListener('keydown', (event) => {
+  lastInputWasKeyboard = true;
+  if (event.key === 'Escape') {
+    if (engineMenuOpen) {
+      closeEngineMenu();
+      engineToggleBtn.focus();
+    } else if (floatingDock.dataset.expanded === 'true') {
+      collapseDockImmediately();
+      dockTrigger.focus();
+    }
+  }
+});
+
+window.addEventListener('pointerdown', (event) => {
+  lastInputWasKeyboard = false;
+  if (!floatingDock.contains(event.target as Node | null)) {
+    collapseDockImmediately();
+  }
+});
+
+floatingDock.addEventListener('mouseenter', () => {
+  clearDockCollapseTimer();
+  dockHovered = true;
+  syncDock();
+});
+
+floatingDock.addEventListener('mouseleave', () => {
+  clearDockCollapseTimer();
+  dockCollapseTimer = setTimeout(() => {
+    dockCollapseTimer = null;
+    dockHovered = false;
+    dockPinned = false;
+    dockKeyboardFocus = false;
+    engineMenuOpen = false;
+    syncDock();
+  }, DOCK_COLLAPSE_DELAY_MS);
+});
+
+floatingDock.addEventListener('focusin', () => {
+  if (lastInputWasKeyboard) {
+    clearDockCollapseTimer();
+    dockKeyboardFocus = true;
+    syncDock();
+  }
+});
+
+floatingDock.addEventListener('focusout', (event) => {
+  if (!floatingDock.contains(event.relatedTarget as Node | null)) {
+    dockKeyboardFocus = false;
+    engineMenuOpen = false;
+    syncDock();
+  }
+});
+
+dockTrigger.addEventListener('click', () => {
+  clearDockCollapseTimer();
+  if (dockPinned) {
+    dockPinned = false;
+    engineMenuOpen = false;
+  } else {
+    dockPinned = true;
+  }
+  syncDock();
+});
+
+engineToggleBtn.addEventListener('click', () => {
+  if (engineToggleBtn.disabled) return;
+  clearDockCollapseTimer();
+  engineMenuOpen = !engineMenuOpen;
+  syncDock();
+});
+
+engineGeminiBtn.addEventListener('click', () => {
+  if (engineGeminiBtn.disabled) return;
+  const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
+  if (platform === 'youtube') {
+    void setYouTubeMode('gemini');
+    return;
+  }
+  closeEngineMenu();
+});
+
+engineLocalBtn.addEventListener('click', () => {
+  if (engineLocalBtn.disabled) return;
+  const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
+  if (platform === 'youtube') {
+    void setYouTubeMode('lorelab-local');
+    return;
+  }
+  closeEngineMenu();
+});
+
+summaryView.addEventListener('click', () => {
+  closeEngineMenu();
+  showChat(false);
+});
+
+chatView.addEventListener('click', () => {
+  closeEngineMenu();
+  showChat(true);
+});
+
 statusCloseBtn.addEventListener('click', hideStatus);
 
-modeGeminiBtn.addEventListener('click', () => {
-  void setYouTubeMode('gemini');
-});
-
-modeLocalBtn.addEventListener('click', () => {
-  void setYouTubeMode('lorelab-local');
-});
-
 summarizeBtn.addEventListener('click', async () => {
+  closeEngineMenu();
   startingSummary = true;
   hideStatus();
   refreshPanel();
   try {
-    const res = (await chrome.runtime.sendMessage({
-      type: 'GET_ACTIVE_TAB',
-      tabId: panelTabId,
-      captureText: true,
-    } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
+    const availability = getEngineAvailability(activeTab);
+    const listingState =
+      activeTab?.listingPlatform && availability.active === 'lorelab-local'
+        ? getLocalSummaryForTab(localSummary, activeTab)
+        : undefined;
+    const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
+    const result = (await chrome.runtime.sendMessage({
+      type: 'SUMMARIZE_CURRENT',
+      tabId: panelTabId ?? activeTab?.tabId,
+      mode: platform === 'youtube' ? currentMode : undefined,
+      video: listingState
+        ? { url: listingState.url, title: listingState.title, listing: listingState.listing }
+        : undefined,
+    } satisfies RuntimeMessage)) as SummaryDispatchResult | undefined;
 
-    if (res) activeTab = res;
-    if (res?.video) {
-      const video = res.video;
-      if (!video.url) return;
-      if (video.platform === 'bilibili' || currentMode === 'lorelab-local') {
-        if (res.tabId === undefined) throw new Error('Missing video tab');
-        const started = (await chrome.runtime.sendMessage({
-          type: 'START_LOCAL_SUMMARY',
-          tabId: res.tabId,
-        } satisfies RuntimeMessage)) as LocalSummaryStart | undefined;
-        if (!started?.ok) showStatus(started?.message ?? '无法开始本地总结。', 'error');
-        return;
-      }
-      const cleanTitle =
-        res.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
-      enqueueJob({
-        id: crypto.randomUUID(),
-        url: video.url,
-        title: cleanTitle,
-        prompt: buildYouTubeSummaryPrompt(video.url, cleanTitle),
-        targetKind: 'youtube',
-        mode: 'gemini',
-        createdAt: Date.now(),
-      });
+    if (!result?.ok) {
+      showStatus(result?.message ?? '无法开始总结，请重试。', 'error');
       return;
     }
-
-    if (res?.isSummarizableWebpage && res.url) {
-      const cleanTitle = res.title?.trim() || undefined;
-      enqueueJob({
-        id: crypto.randomUUID(),
-        url: res.url,
-        title: cleanTitle,
-        prompt: buildWebpageSummaryPrompt(res.url, cleanTitle, res.pageText),
-        targetKind: 'webpage',
-        mode: 'gemini',
-        createdAt: Date.now(),
-      });
+    if (result.job) {
+      enqueueJob(result.job);
       return;
     }
-
-    showStatus('当前页面不支持总结。', 'info', 3000);
+    showChat(false);
   } catch {
     showStatus('无法读取当前标签页信息，请重试', 'error');
   } finally {
@@ -496,6 +689,7 @@ summarizeBtn.addEventListener('click', async () => {
 });
 
 newChatBtn.addEventListener('click', () => {
+  closeEngineMenu();
   frameReady = false;
   hideStatus();
   // 先置空再恢复地址，确保即使当前停留在 /app 也强制开启全新会话
@@ -508,6 +702,14 @@ newChatBtn.addEventListener('click', () => {
 chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {
   if (message?.type === 'PENDING_JOB_AVAILABLE' && message.job) {
     enqueueJob(message.job);
+    return;
+  }
+  if (message?.type === 'SUMMARY_ERROR_NOTICE' && typeof message.message === 'string') {
+    const contextTabId = panelTabId ?? activeTab?.tabId;
+    if (message.tabId !== undefined && contextTabId !== undefined && message.tabId !== contextTabId) {
+      return;
+    }
+    showStatus(message.message, 'error');
   }
 });
 
@@ -528,9 +730,7 @@ chrome?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName === 'local') {
     const modeEntry = changes[YOUTUBE_MODE_STORAGE_KEY];
     if (modeEntry?.newValue !== undefined) {
-      const nextMode: YouTubeSummaryMode =
-        modeEntry.newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
-      applyModeState(nextMode);
+      currentMode = modeEntry.newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
       refreshPanel();
       void refreshActiveTabContext();
     }
@@ -554,7 +754,7 @@ if (chrome?.storage?.local) {
     .get(YOUTUBE_MODE_STORAGE_KEY)
     .then((stored) => {
       const saved = stored[YOUTUBE_MODE_STORAGE_KEY];
-      applyModeState(saved === 'lorelab-local' ? 'lorelab-local' : 'gemini');
+      currentMode = saved === 'lorelab-local' ? 'lorelab-local' : 'gemini';
       refreshPanel();
       void refreshActiveTabContext();
     })

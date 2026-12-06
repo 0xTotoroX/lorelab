@@ -7,51 +7,12 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <header class="toolbar" hidden>
-      <nav aria-label="侧栏视图">
-        <button id="summary-view" type="button" aria-pressed="true" aria-controls="summary-pane">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>
-          </svg>
-          总结
-        </button>
-        <button id="chat-view" type="button" aria-pressed="false" aria-controls="gemini-pane">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M8 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 3zM8 10h8M8 14h4"/>
-          </svg>
-          Gemini 对话
-        </button>
-      </nav>
-      <button id="new-chat-btn" type="button" title="新对话" aria-label="新对话" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
-      </button>
-    </header>
-
-    <div id="status-bar" role="status" aria-live="polite" hidden>
-      <span id="status-text"></span>
-      <button id="status-close-btn" type="button" aria-label="关闭提示">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-
     <main id="summary-pane" aria-label="总结" hidden>
       <section class="source">
         <div class="mark" aria-hidden="true"><img src="/icon/soot-mark.png" alt="" /></div>
         <h1 id="source-title" dir="auto"></h1>
         <p id="source-detail"></p>
         <p id="local-status" role="status" aria-live="polite" hidden></p>
-        <div class="actions">
-          <div id="mode-switcher" role="group" aria-label="YouTube 总结模式" hidden>
-            <button id="mode-gemini" type="button" aria-pressed="true" title="发送给 Gemini">Gemini</button>
-            <button id="mode-local" type="button" aria-pressed="false" title="采集字幕并调用本机 Codex">本地</button>
-          </div>
-          <button id="summarize-btn" type="button" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 5h12M3 11h8M3 17h6M17 10c.5 4 1.5 5 5 5.5-3.5.5-4.5 1.5-5 5.5-.5-4-1.5-5-5-5.5 3.5-.5 4.5-1.5 5-5.5Z"/>
-            </svg>
-            <span id="action-label">总结当前页</span>
-          </button>
-        </div>
       </section>
       <article id="local-result" class="summary-prose" aria-label="视频总结" hidden></article>
       <a id="local-source" target="_blank" rel="noopener noreferrer" hidden>
@@ -63,6 +24,66 @@
     <main id="gemini-pane" hidden>
       <iframe id="gemini-frame" title="Google Gemini" allow="clipboard-read; clipboard-write; microphone"></iframe>
     </main>
+
+    <div id="status-bar" role="status" aria-live="polite" hidden>
+      <span id="status-text"></span>
+      <button id="status-close-btn" type="button" aria-label="关闭提示">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <aside id="floating-dock" data-expanded="false" data-busy="false" aria-label="LoreLab 悬浮操作">
+      <div id="engine-menu" role="menu" aria-label="切换总结引擎" hidden>
+        <button id="engine-gemini" class="engine-option" type="button" role="menuitemradio" aria-checked="false">
+          <svg class="engine-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+          <span class="engine-name">Gemini</span>
+          <span id="engine-gemini-note" class="engine-note" hidden></span>
+        </button>
+        <button id="engine-local" class="engine-option" type="button" role="menuitemradio" aria-checked="false">
+          <svg class="engine-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+          <span class="engine-name">本地</span>
+          <span id="engine-local-note" class="engine-note" hidden></span>
+        </button>
+      </div>
+
+      <div class="dock-pill">
+        <div id="dock-bar" class="dock-bar" aria-hidden="true">
+          <div class="dock-bar-inner">
+            <div class="split-summary" role="group" aria-label="总结与引擎">
+              <button id="summarize-btn" type="button">
+                <span id="action-label">总结</span>
+              </button>
+              <button
+                id="engine-toggle-btn"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="engine-menu"
+                aria-label="切换可用引擎"
+                title="切换可用引擎"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+              </button>
+            </div>
+
+            <button id="chat-view" class="dock-action" type="button" aria-pressed="false" aria-controls="gemini-pane">
+              对话
+            </button>
+            <button id="summary-view" class="dock-action" type="button" aria-pressed="true" aria-controls="summary-pane" hidden>
+              返回
+            </button>
+            <button id="new-chat-btn" class="dock-icon-btn" type="button" title="新对话" aria-label="新对话" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button id="dock-trigger" type="button" aria-expanded="false" aria-label="展开 LoreLab 操作" title="LoreLab 操作">
+          <img src="/icon/soot-mark.png" alt="" />
+        </button>
+      </div>
+    </aside>
+
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
