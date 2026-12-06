@@ -1,3 +1,5 @@
+import type { VideoTarget } from './video';
+
 /**
  * [INPUT]: 无外部模块依赖
  * [OUTPUT]: 导出 Gemini 域名常量、模式键名、任务数据结构与跨上下文消息联合类型
@@ -19,6 +21,7 @@ export type SummaryTargetKind = 'youtube' | 'webpage';
 
 export interface SummarizeJob {
   id: string;
+  tabId?: number;
   url: string;
   title?: string;
   prompt: string;
@@ -30,8 +33,7 @@ export interface SummarizeJob {
 export interface ActiveTabResult {
   tabId?: number;
   url: string | null;
-  normalizedYouTubeUrl: string | null;
-  isYouTube: boolean;
+  video: VideoTarget | null;
   isSummarizableWebpage: boolean;
   title?: string;
   pageText?: string;
@@ -39,17 +41,14 @@ export interface ActiveTabResult {
 
 export type RuntimeMessage =
   | {
-      type: 'YOUTUBE_SUMMARIZE_REQUEST';
-      url: string;
-      title?: string;
-      mode?: YouTubeSummaryMode;
+      type: 'VIDEO_SUMMARIZE_REQUEST';
     }
   | {
       type: 'PENDING_JOB_AVAILABLE';
       job: SummarizeJob;
     }
   | {
-      type: 'REGISTER_YOUTUBE_PANEL';
+      type: 'REGISTER_VIDEO_PANEL';
     }
   | {
       type: 'GET_ACTIVE_TAB';

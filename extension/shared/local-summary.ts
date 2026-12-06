@@ -10,8 +10,6 @@ type NativeEvent =
 
 export type LocalSummaryState = NativeEvent & {
   url: string;
-  tabId?: number;
-  pageUrl?: string;
 };
 
 export type LocalSummaryStart = { ok: true } | { ok: false; message: string };
@@ -44,7 +42,7 @@ export function startLocalSummary(url: string, tab?: chrome.tabs.Tab): LocalSumm
   let completed = false;
 
   const publish = (event: NativeEvent) => {
-    const state: LocalSummaryState = { ...event, url, tabId: tab?.id, pageUrl: tab?.url };
+    const state: LocalSummaryState = { ...event, url };
     storageWrites = storageWrites
       .then(() => chrome.storage.session.set({ [LOCAL_SUMMARY_STORAGE_KEY]: state }))
       .catch(() => {});
@@ -56,7 +54,7 @@ export function startLocalSummary(url: string, tab?: chrome.tabs.Tab): LocalSumm
     runningUrl = undefined;
   };
 
-  publish({ phase: 'collecting', title: tab?.url === url ? tab.title : undefined });
+  publish({ phase: 'collecting', title: tab?.title });
   try {
     const port = chrome.runtime.connectNative(NATIVE_HOST);
     port.onMessage.addListener((event: unknown) => {

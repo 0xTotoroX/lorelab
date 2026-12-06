@@ -78,7 +78,7 @@ def main() -> None:
     replace_file(launcher, f'#!/bin/sh\nexport PATH={shlex.quote(tool_path)}\n{proxy_export}{ytdlp_export}exec {command} "$@"\n', 0o700)
     replace_file(manifest, json.dumps({
         "name": HOST_NAME,
-        "description": "LoreLab YouTube local summary",
+        "description": "LoreLab video summary",
         "path": str(launcher),
         "type": "stdio",
         "allowed_origins": [origin],

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 无外部模块依赖
  * [OUTPUT]: 导出 extractYouTubeVideoId、normalizeYouTubeUrl、isYouTubeVideoUrl
- * [POS]: extension/shared 的 YouTube URL 解析工具，被 background、sidepanel 与 youtube.content 调用
+ * [POS]: extension/shared 的 YouTube URL 解析工具，由 video.ts 统一调用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 

@@ -111,41 +111,36 @@ function applyModeState(mode: YouTubeSummaryMode): void {
   modeLocalBtn.setAttribute('aria-pressed', String(mode === 'lorelab-local'));
 }
 
-function updateToolbarForContext(isYouTube: boolean): void {
-  modeSwitcher.hidden = !isYouTube;
-  summarizeBtn.textContent = isYouTube ? '总结视频' : '总结当前页';
-}
-
 function refreshLocalSummary(): void {
-  const state = activeTab && localSummary && (
-    activeTab.normalizedYouTubeUrl === localSummary.url ||
-    (activeTab.tabId === localSummary.tabId && activeTab.url === localSummary.pageUrl)
-  ) ? localSummary : undefined;
-  const showLocal = currentMode === 'lorelab-local' && Boolean(activeTab?.isYouTube || state);
+  const video = activeTab?.video;
+  const state = video?.url === localSummary?.url ? localSummary : undefined;
+  const showLocal = video?.platform === 'bilibili' ||
+    (video?.platform === 'youtube' && currentMode === 'lorelab-local');
   localPane.hidden = !showLocal;
   geminiPane.hidden = showLocal;
   newChatBtn.hidden = showLocal;
-  summarizeBtn.hidden = showLocal && !activeTab?.isYouTube;
-  if (activeTab) updateToolbarForContext(activeTab.isYouTube || Boolean(state));
+  modeSwitcher.hidden = video?.platform !== 'youtube';
+  summarizeBtn.textContent = video ? '总结视频' : '总结当前页';
 
   const phase = state?.phase;
   const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';
-  summarizeBtn.disabled = startingSummary || (showLocal && running);
+  summarizeBtn.disabled = startingSummary || (showLocal && running) || video?.url === null;
   if (!showLocal) {
     if (activeTab && !geminiFrame.hasAttribute('src')) geminiFrame.src = GEMINI_APP_URL;
     return;
   }
 
   const messages = {
-    collecting: '正在采集 YouTube 字幕…',
+    collecting: '正在采集视频字幕…',
     summarizing: '字幕已取得，正在生成总结…',
     validating: '正在核对总结…',
     complete: '本地总结已完成',
   };
-  localStatus.dataset.phase = phase ?? '';
-  localStatus.textContent = state?.phase === 'error'
+  const blocked = video?.url === null ? video.reason : undefined;
+  localStatus.dataset.phase = blocked ? 'error' : phase ?? '';
+  localStatus.textContent = blocked ?? (state?.phase === 'error'
     ? state.message
-    : state ? messages[state.phase] : '由 Soota 采集字幕，使用本机 Codex 生成总结。';
+    : state ? messages[state.phase] : '由 Soota 采集字幕，使用本机 Codex 生成总结。');
   localResult.hidden = state?.phase !== 'complete';
   localSource.hidden = localResult.hidden;
   if (state?.phase === 'complete') {
@@ -330,9 +325,8 @@ function enqueueJob(job: SummarizeJob): void {
     return;
   }
 
-  if (job.targetKind === 'youtube') {
-    updateToolbarForContext(true);
-  }
+  const contextTabId = panelTabId ?? activeTab?.tabId;
+  if (job.tabId !== undefined && contextTabId !== undefined && job.tabId !== contextTabId) return;
 
   handledJobIds.add(job.id);
   jobQueue.push(job);
@@ -395,8 +389,11 @@ summarizeBtn.addEventListener('click', async () => {
     } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
 
     if (res) activeTab = res;
-    if (res?.isYouTube && res.normalizedYouTubeUrl) {
-      if (currentMode === 'lorelab-local' && res.tabId !== undefined) {
+    if (res?.video) {
+      const video = res.video;
+      if (!video.url) return;
+      if (video.platform === 'bilibili' || currentMode === 'lorelab-local') {
+        if (res.tabId === undefined) throw new Error('Missing video tab');
         const started = (await chrome.runtime.sendMessage({
           type: 'START_LOCAL_SUMMARY',
           tabId: res.tabId,
@@ -408,9 +405,9 @@ summarizeBtn.addEventListener('click', async () => {
         res.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
       enqueueJob({
         id: crypto.randomUUID(),
-        url: res.normalizedYouTubeUrl,
+        url: video.url,
         title: cleanTitle,
-        prompt: buildYouTubeSummaryPrompt(res.normalizedYouTubeUrl, cleanTitle),
+        prompt: buildYouTubeSummaryPrompt(video.url, cleanTitle),
         targetKind: 'youtube',
         mode: 'gemini',
         createdAt: Date.now(),
@@ -432,7 +429,7 @@ summarizeBtn.addEventListener('click', async () => {
       return;
     }
 
-    showStatus('当前页面不支持总结（需为网页或 YouTube 视频）', 'info', 3000);
+    showStatus('当前页面不支持总结。', 'info', 3000);
   } catch {
     showStatus('无法读取当前标签页信息，请重试', 'error');
   } finally {

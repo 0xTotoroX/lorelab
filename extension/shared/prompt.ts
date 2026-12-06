@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖 shared/youtube 的 isYouTubeVideoUrl
- * [OUTPUT]: 导出 isSummarizableWebpageUrl、buildYouTubeSummaryPrompt、buildYouTubeGeminiPrompt、buildYouTubeLocalCommand、buildWebpageSummaryPrompt
- * [POS]: extension/shared 的提示词与本地交接指令构建器，对齐 LoreLab《总结（Gemini 原版）》与《单篇内容总结》
+ * [INPUT]: 已支持的视频页识别
+ * [OUTPUT]: Gemini 视频与普通网页提示词
+ * [POS]: extension/shared 的 Gemini 提示词构建器
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-import { isYouTubeVideoUrl } from './youtube';
+import { identifyVideo } from './video';
 
 const MAX_WEBPAGE_EXCERPT_CHARS = 8_000;
 
@@ -14,9 +14,7 @@ function normalizeInlineText(value?: string): string | undefined {
   return clean || undefined;
 }
 
-/**
- * 判断 URL 是否为可总结的普通网页（http/https，排除 gemini.google.com 与 YouTube 视频页）。
- */
+/** 判断 URL 是否走普通网页的 Gemini 总结。 */
 export function isSummarizableWebpageUrl(rawUrl: string): boolean {
   let parsed: URL;
   try {
@@ -34,7 +32,7 @@ export function isSummarizableWebpageUrl(rawUrl: string): boolean {
     return false;
   }
 
-  return !isYouTubeVideoUrl(rawUrl);
+  return !identifyVideo(rawUrl);
 }
 
 /**
