@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWebpageSummaryPrompt,
   buildYouTubeGeminiPrompt,
-  buildYouTubeLocalCommand,
   buildYouTubeSummaryPrompt,
   isSummarizableWebpageUrl,
 } from '../shared/prompt';
@@ -31,17 +30,6 @@ describe('prompt builders and webpage eligibility', () => {
       '  深入理解   Gemini\n侧边栏  ',
     );
     expect(prompt).toContain('视频标题：深入理解 Gemini 侧边栏');
-  });
-
-  it('builds LoreLab local handoff instruction matching 单篇内容总结', () => {
-    const cmd = buildYouTubeLocalCommand(
-      'https://www.youtube.com/watch?v=d0QwHs3_mJo',
-      '  测试视频  标题 ',
-    );
-    expect(cmd).toContain('《单篇内容总结》');
-    expect(cmd).toContain('https://www.youtube.com/watch?v=d0QwHs3_mJo');
-    expect(cmd).toContain('视频标题：测试视频 标题');
-    expect(cmd).toContain('Soota');
   });
 
   it('builds ordinary webpage summary prompt and truncates long excerpts at 8000 chars', () => {

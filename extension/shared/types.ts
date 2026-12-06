@@ -28,6 +28,7 @@ export interface SummarizeJob {
 }
 
 export interface ActiveTabResult {
+  tabId?: number;
   url: string | null;
   normalizedYouTubeUrl: string | null;
   isYouTube: boolean;
@@ -48,7 +49,15 @@ export type RuntimeMessage =
       job: SummarizeJob;
     }
   | {
+      type: 'REGISTER_YOUTUBE_PANEL';
+    }
+  | {
       type: 'GET_ACTIVE_TAB';
+      tabId?: number;
+    }
+  | {
+      type: 'START_LOCAL_SUMMARY';
+      tabId: number;
     };
 
 export type HostToFrameMessage =

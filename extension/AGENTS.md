@@ -8,18 +8,23 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展源码，纯�
 
 - `shared/types.ts`: 跨上下文消息协议、双模式枚举、任务数据结构与域名/存储键常量
 - `shared/youtube.ts`: YouTube 视频链接识别与标准 watch URL 规范化工具
-- `shared/prompt.ts`: 对齐 LoreLab《总结（Gemini 原版）》与《单篇内容总结》的提示词、本地交接指令及普通网页总结构建器
+- `shared/prompt.ts`: Gemini 视频及普通网页总结构建器
+- `shared/local-summary.ts`: 受管原生消息连接、任务防重和侧栏会话状态
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，配置 sidePanel 行为、读取持久模式、提取网页正文与调度任务及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/sidepanel/index.html`: 侧边栏宿主页面，精简为单行上下文自适应操作条（默认总结当前页，YouTube 页面内联显隐 `Gemini / 本地` 切换）与状态/本地指令提示及 Gemini iframe
+- `entrypoints/sidepanel/index.html`: 单行操作条、本地总结进度和结果、Gemini iframe
 - `entrypoints/sidepanel/style.css`: 纯黑白中性极简单行操作条样式表（自适应系统深浅色）
-- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理上下文操作条显隐、模式持久化、本地指令复制/回退交接与 iframe 握手发送
+- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理当前标签页、模式、本地结果和 Gemini 握手发送
+- `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
 - `entrypoints/youtube.content.ts`: YouTube 播放页与信息流卡片的 `LoreLab 总结` 纯黑白小煤球按钮注入器（纯 DOM API 创建，禁用 `innerHTML`）
 - `public/rules.json`: MV3 `declarativeNetRequest` 静态规则，仅对 `sub_frame` 移除 `gemini.google.com` 防嵌入响应头
 - `public/icon/{16,32,48,128}.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球多尺寸 PNG 图标（无白底框）
 - `public/icon/soot-mark.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球 `128×128` 标识（用于侧边栏顶栏与 YouTube 按钮）
-- `tests/{youtube,prompt,geminiDom}.test.ts`: URL 解析、提示词/本地指令/网页总结与 Gemini DOM 适配的 Vitest 单元测试
+- `native/install.py`: 在用户选定浏览器登记固定扩展 ID 的原生消息主机
+- `native/host.py`: 接收单条 YouTube 视频，编排 LoreLab 采集、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
+- `native/public_captions.py`: 可选的 yt-dlp 公开字幕入口，使用原参数和出口，关闭浏览器 Cookie 库读取
+- `tests/`: URL、Gemini 提示词和 DOM 适配，以及本地总结安全渲染的 Vitest 检查
 - `package.json` / `package-lock.json`: 扩展子包 npm 依赖与版本锁
 - `wxt.config.ts` / `tsconfig.json` / `vitest.config.ts`: WXT Manifest V3 配置、严格 TypeScript 配置与 happy-dom 测试配置
 - `README.md`: 构建、测试与加载到 Ego Lite 的使用说明

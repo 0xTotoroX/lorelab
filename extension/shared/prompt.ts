@@ -78,20 +78,6 @@ export function buildYouTubeSummaryPrompt(url: string, title?: string): string {
 export const buildYouTubeGeminiPrompt = buildYouTubeSummaryPrompt;
 
 /**
- * 构建交接给本机 LoreLab / Agent 的《单篇内容总结》标准化采集总结指令。
- */
-export function buildYouTubeLocalCommand(url: string, title?: string): string {
-  const cleanTitle = normalizeInlineText(title);
-  const lines = [
-    '请使用 LoreLab 对以下 YouTube 视频执行本地采集，并严格按《单篇内容总结》（default 模板）完成单篇内容总结：',
-    ...(cleanTitle ? [`- 视频标题：${cleanTitle}`] : []),
-    `- 视频链接：${url}`,
-    '- 执行要求：先用 Soota 采集并核对完整字幕或转写正文，再按 LoreLab《单篇内容总结》规则提炼正文结构及按需栏目（金句 / 可复用知识 / 专有名词），默认不在要点中附回查时间戳。',
-  ];
-  return lines.join('\n');
-}
-
-/**
  * 构建对齐 LoreLab《单篇内容总结》阅读清晰度的普通网页总结提示词。
  */
 export function buildWebpageSummaryPrompt(

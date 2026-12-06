@@ -1,17 +1,12 @@
 # LoreLab 浏览器扩展
 
-基于 **WXT + TypeScript + Vite** 构建的 Manifest V3 浏览器扩展，在 Ego Lite / Chrome 原生侧边栏中嵌入 `gemini.google.com`，提供 YouTube 视频一键总结与快捷键呼出能力。
+Ego Lite / Chrome 侧边栏扩展。YouTube 视频提供 **本地** 和 **Gemini** 两种总结模式；普通网页使用 Gemini。
 
 ## 核心功能
 
-- **原生侧边栏内嵌 Gemini**：通过 Manifest V3 的 `declarativeNetRequest` 规则，仅针对侧边栏子框架移除防嵌入响应头，直接复用浏览器内已登录的 Google 账号。
-- **YouTube 一键总结按钮**：
-  - 视频播放页操作栏注入 `Gemini 总结` 按钮；
-  - 首页、搜索页、列表卡片左上角注入 `Gemini 总结` 按钮，点击后无需跳转即可唤起侧边栏并自动填入、发送总结提示词。
-- **侧边栏工具条与快捷键**：
-  - 顶部工具条提供 **总结当前视频** 与 **新对话** 按钮；
-  - 支持全局快捷键 `Alt+Shift+Y`（可在扩展快捷键页修改）一键呼出并总结当前视频。
-- **安全写入与兜底**：自动发送失败时会将提示词复制到剪贴板并给出提示，不触碰普通独立标签页中的 Gemini。
+- **本地模式**。侧栏通过 Chromium 原生消息调用本机 LoreLab，零付费采集额度下取得字幕，交给本机已登录的 Codex CLI 按《单篇内容总结》生成内容，经 LoreLab 校验后直接显示在侧栏。Codex 会向其模型服务发送本次标题、字幕和总结规则。使用已有字幕轨，无可用字幕时显示采集错误。来源文件沿用 LoreLab 原有存放规则，总结展示在当前浏览器会话内。
+- **Gemini 模式**。侧栏中使用浏览器已登录的 Google 账号。自动发送失败时复制提示词，供手动发送。网页内的 Gemini 标签页保持独立。
+- **一键入口**。YouTube 播放页和信息流卡片上的「LoreLab 总结」、侧栏的「总结视频」及快捷键 `Alt+Shift+Y` 使用已选择的模式。
 
 ## 开发与构建命令
 
@@ -31,9 +26,23 @@ npm run dev
 
 构建产物位于 `extension/.output/chrome-mv3/`。
 
-## 加载到 Ego Lite
+## 加载扩展并启用本地总结
 
 1. 运行 `npm run build` 生成 `extension/.output/chrome-mv3/`。
 2. 在 Ego Lite 地址栏打开 `chrome://extensions/`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择 `extension/.output/chrome-mv3/` 目录。
-4. 如需自定义快捷键，打开 `chrome://extensions/shortcuts` 修改 **在 LoreLab 侧边栏总结当前 YouTube 视频** 的绑定按键。
+4. 本地模式需要新版 `lorelab`（含 `content prepare-summary`）、已登录的 `codex`、Python 3.9+ 和支持 Native Messaging 的浏览器。复制扩展管理页显示的 ID，从仓库根目录运行一次登记命令。已在 macOS 上验证 Ego Lite 从下列 Chrome 用户目录查找本机消息登记。
+
+   ```sh
+   python3 extension/native/install.py \
+     --browser-data-dir "$HOME/Library/Application Support/Google/Chrome" \
+     --extension-id YOUR_EXTENSION_ID
+   ```
+
+5. 打开一条 YouTube 视频，点浏览器工具栏的 LoreLab 图标，在侧栏切到「本地」。以后点击「LoreLab 总结」或「总结视频」，侧栏会依次显示采集、总结和校验结果。
+
+升级开发版时重新构建，在 `chrome://extensions/` 重新加载扩展，再刷新 YouTube 标签页。扩展 ID、源码位置或 CLI 安装路径变化后重新登记。快捷键可在 `chrome://extensions/shortcuts` 修改。
+
+浏览器启动的进程如果读不到 Soota 原来配置的代理节点，可先核验现有本机代理的实际监听地址，存入临时环境变量，再给登记命令加 `--capture-proxy-env VARIABLE`。该地址只用于这个桥接进程，保存在用户可读的启动文件里，Soota 的常规设置仍由其自身管理。
+
+只需要公开视频字幕，且本机 yt-dlp 默认会去读取其他浏览器的 Cookie 时，登记时加 `--public-captions`。它让这个桥接进程的 yt-dlp 使用公开轨道。
