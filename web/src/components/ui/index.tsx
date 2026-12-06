@@ -1,5 +1,5 @@
 /**
- * [INPUT]: Base UI 与 Lucide；语义主题变量。
+ * [INPUT]: Base UI 与 Lucide；语义主题变量、文本或带独立值的选项。
  * [OUTPUT]: 本地可控的 Button / Input / Dialog / Tabs / Select / Checkbox / Switch / Accordion。
  * [POS]: 唯一交互原语层；不依赖 Radix。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -160,18 +160,19 @@ export function SelectField({
 }: {
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: Array<string | { label: string; value: string }>;
   label: string;
   disabled?: boolean;
   className?: string;
 }) {
   const odId = useId().replace(/:/g, "");
+  const items = options.map(option => typeof option === "string" ? { label: option, value: option } : option);
   return (
     <Select.Root
       disabled={disabled}
       value={value}
       onValueChange={(v) => v != null && onChange(v)}
-      items={options.map((v) => ({ label: v, value: v }))}
+      items={items}
     >
       <Select.Trigger
         data-od-id={`select-${odId}`}
@@ -191,9 +192,9 @@ export function SelectField({
         >
           <Select.Popup className="select-popup">
             <Select.List>
-              {options.map((v) => (
-                <Select.Item key={v} value={v} className="select-item">
-                  <Select.ItemText>{v}</Select.ItemText>
+              {items.map(item => (
+                <Select.Item key={item.value} value={item.value} className="select-item">
+                  <Select.ItemText>{item.label}</Select.ItemText>
                   <Select.ItemIndicator>
                     <Check size={15} />
                   </Select.ItemIndicator>

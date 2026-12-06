@@ -224,14 +224,15 @@ try {
     await select('代理切换方式','手动选择');
     assert(!doc.queryByText('自动切换已开启，请再添加一个不同出口的备用节点。'));
     await click('添加节点');
-    await input(doc.getByRole('textbox',{name:'节点 2 名称'}),'backup');
+    await input(doc.getByRole('textbox',{name:'节点 2 名称'}),'inherit');
     await input(doc.getByRole('textbox',{name:'节点 2 主机'}),'proxy.example.test');
     await input(doc.getByRole('spinbutton',{name:'节点 2 端口'}),'1080');
     const node=w.document.querySelectorAll('.proxy-node')[1];
     await user.click(node.querySelector('.proxy-auth summary'));
     await input(doc.getByRole('textbox',{name:'节点 2 账号'}),'synthetic-user');
     await input(w.document.querySelector('input[aria-label="节点 2 密码"]'),'synthetic-password');
-    await select('默认节点','backup');
+    await select('默认节点','inherit');
+    await select('YouTube 节点','inherit');
     await click('查看修改');
     assert(!doc.getByRole('dialog').textContent.includes('synthetic-password'));
     assert(!doc.getByRole('dialog').textContent.includes('synthetic-user'));
@@ -240,7 +241,8 @@ try {
     await click('继续编辑',dialog());
     await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
     const saved=settingsWrites.at(-1).proxy;
-    assert.equal(saved.selected.default,'backup'); assert.equal(saved.auto_failover,false);
+    assert.equal(saved.selected.default,'inherit'); assert.equal(saved.auto_failover,false);
+    assert.equal(saved.selected.youtube,'inherit');
     assert.equal(saved.nodes[1].auth.password,'synthetic-password'); assert(!Object.hasOwn(saved.nodes[1],'client_id'));
     assert.equal(w.document.querySelector('input[aria-label="节点 2 密码"]')?.value||'','');
     await select('代理切换方式','自动切换');

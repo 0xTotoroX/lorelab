@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 私有代理的脱敏快照和统一设置草稿。
- * [OUTPUT]: 手动/自动模式、默认与平台节点、节点及认证编辑。
+ * [OUTPUT]: 手动/自动模式、按名称标识的默认与平台节点、节点及认证编辑。
  * [POS]: 采集与费用中的代理出口；读取本机节点并共用设置保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -31,16 +31,22 @@ export function ProxySettings({ store }: { store: SettingsStore }) {
     }
     update({ ...value, selected, nodes: value.nodes.map((node, n) => n === index ? { ...node, ...change } : node) });
   };
-  const choices: Record<string, string> = { system: '跟随系统网络', direct: '直接连接' };
-  for (const node of value.nodes) if (node.enabled && node.name) choices[node.name] = proxyLabel(node);
+  const choices = new Map([['system', '跟随系统网络'], ['direct', '直接连接']]);
+  for (const node of value.nodes) if (node.enabled && node.name) choices.set(node.name, proxyLabel(node));
+  const counts = new Map<string, number>();
+  for (const label of choices.values()) counts.set(label, (counts.get(label) || 0) + 1);
+  const nodes = Array.from(choices, ([value, label]) => ({
+    value, label: counts.get(label) === 1 ? label : `${label}（${value}）`,
+  }));
   const primary = value.nodes.find(n => n.name === value.selected.default);
   const backupCount = value.nodes.filter(n => n.enabled && (!primary?.source || n.source)).length;
   const select = (platform: string, inherit = false) => {
-    const options: Record<string, string> = inherit ? { inherit: '跟随默认节点', ...choices } : choices;
+    const options = inherit ? [{ value: ':inherit', label: '跟随默认节点' }, ...nodes] : nodes;
     return <SelectField label={platform === 'default' ? '默认节点' : platform === 'youtube' ? 'YouTube 节点' : 'B 站节点'}
-      value={options[value.selected[platform] || (inherit ? 'inherit' : 'system')]} options={Object.values(options)} disabled={disabled}
-      onChange={label => { const selected = { ...value.selected }; const key = Object.keys(options).find(k => options[k] === label)!;
-        if (key === 'inherit') delete selected[platform]; else selected[platform] = key;
+      value={value.selected[platform] || (inherit ? ':inherit' : 'system')} options={options} disabled={disabled}
+      onChange={key => {
+        const selected = { ...value.selected };
+        if (key === ':inherit') delete selected[platform]; else selected[platform] = key;
         update({ ...value, selected }); }} />;
   };
   const authChange = (index: number, key: 'username' | 'password', text: string) => {

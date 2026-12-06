@@ -4,7 +4,7 @@
  * [POS]: 设置唯一状态源；失败保留草稿，不用示例兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { checkSettings, openLocation, readSettings, saveSettings, type SettingField, type Snapshot, type Value } from './api';
 import { proxyPayload, type ProxyDraft } from './proxy-model';
 export type DraftValue = string | boolean | string[] | ProxyDraft;
@@ -22,7 +22,9 @@ export function useSettings() {
   const changes = data?.fields.filter(field => !same(inputValue(field), draft[field.key])).map(field => ({
     field, before: inputValue(field), after: draft[field.key],
   })) || [];
-  dirtyRef.current = Object.fromEntries(changes.map(c => [c.field.key, c.after]));
+  useLayoutEffect(() => {
+    dirtyRef.current = Object.fromEntries(changes.map(c => [c.field.key, c.after]));
+  }, [changes]);
   const adopt = (value: Snapshot, keepDraft = false) => {
     const next = Object.fromEntries(value.fields.map(field => [field.key, inputValue(field)]));
     if (keepDraft) Object.assign(next, dirtyRef.current);
