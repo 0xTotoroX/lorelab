@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 播放页 URL 和站点操作栏
+ * [INPUT]: 播放页或 B 站首页 URL 和站点操作栏
  * [OUTPUT]: 当前视频唯一的小煤球总结按钮
  * [POS]: YouTube 与 B 站共享的内容脚本
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -17,12 +17,8 @@ function createSummaryButton(): HTMLButtonElement {
   button.dataset.lorelabVideoSummary = 'true';
   button.title = BUTTON_LABEL;
   button.setAttribute('aria-label', BUTTON_LABEL);
-  const icon = document.createElement('img');
-  icon.src = chrome.runtime.getURL('/icon/soot-mark.png');
-  icon.alt = '';
-  icon.width = 18;
-  icon.height = 18;
-  button.append(icon);
+  // B 站操作栏会重新定位其内部的 img，把图案留在按钮背景上。
+  button.style.backgroundImage = `url("${chrome.runtime.getURL('/icon/soot-mark.png')}")`;
 
   button.addEventListener('click', async (event) => {
     if (!event.isTrusted) return;
@@ -68,24 +64,30 @@ export default defineContentScript({
     styles.textContent = `
       button[data-lorelab-video-summary] {
         appearance: none; display: inline-grid; place-items: center;
-        color: inherit; background: color-mix(in srgb, currentColor 7%, transparent);
+        color: inherit; background-color: color-mix(in srgb, currentColor 7%, transparent);
+        background-position: center; background-repeat: no-repeat; background-size: 18px;
         width: 32px; height: 32px; flex: 0 0 32px; margin-inline-end: 6px;
         border: 0; border-radius: 50%; padding: 0; cursor: pointer;
       }
       button[data-lorelab-video-summary]:hover {
-        background: color-mix(in srgb, currentColor 15%, transparent);
+        background-color: color-mix(in srgb, currentColor 15%, transparent);
       }
       button[data-lorelab-video-summary]:focus-visible { outline: 2px solid currentColor; }
-      button[data-lorelab-video-summary] img { display: block; object-fit: contain; }
       button[data-lorelab-video-summary][data-position="floating"] {
         position: fixed; inset-inline-start: 18px; inset-block-end: 24px;
         z-index: 2147483000; width: 36px; height: 36px;
-        color: #202024; background: #fafafa; border: 1px solid #aaa;
+        color: #202024; background-color: #fafafa; border: 1px solid #aaa;
       }
-      button[data-lorelab-video-summary][data-position="floating"]:hover { background: #e9e9ed; }
-      html[dark] button[data-lorelab-video-summary] img,
-      [data-theme="dark"] button[data-lorelab-video-summary] img {
-        filter: drop-shadow(0 0 1px rgba(255,255,255,.65));
+      button[data-lorelab-video-summary][data-position="floating"]:hover { background-color: #e9e9ed; }
+      html.dark button[data-lorelab-video-summary]:not([data-position="floating"]),
+      html[dark] button[data-lorelab-video-summary]:not([data-position="floating"]),
+      [data-theme="dark"] button[data-lorelab-video-summary]:not([data-position="floating"]) {
+        background-color: #d6d6da;
+      }
+      html.dark button[data-lorelab-video-summary]:not([data-position="floating"]):hover,
+      html[dark] button[data-lorelab-video-summary]:not([data-position="floating"]):hover,
+      [data-theme="dark"] button[data-lorelab-video-summary]:not([data-position="floating"]):hover {
+        background-color: #eeeef0;
       }
     `;
     document.head.append(styles);
