@@ -22,6 +22,7 @@ export type SummaryTargetKind = 'youtube' | 'webpage';
 export interface SummarizeJob {
   id: string;
   tabId?: number;
+  panelPath?: string;
   url: string;
   title?: string;
   prompt: string;
@@ -55,6 +56,7 @@ export type RuntimeMessage =
     }
   | {
       type: 'GET_ACTIVE_TAB';
+      captureText?: boolean;
       tabId?: number;
     }
   | {
