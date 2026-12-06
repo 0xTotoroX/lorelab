@@ -10,7 +10,7 @@ type NativeEvent =
   | { phase: 'complete'; title: string; markdown: string }
   | { phase: 'error'; message: string };
 
-interface LocalSummaryRequest {
+export interface LocalSummaryRequest {
   title?: string;
   listing?: { tabId: number; pageUrl: string };
 }
@@ -27,7 +27,7 @@ let storageWrites: Promise<void> = Promise.resolve();
 export function getLocalSummaryForTab(state?: LocalSummaryState, tab?: ActiveTabResult): LocalSummaryState | undefined {
   if (!state || !tab) return undefined;
   if (tab.video?.url === state.url) return state;
-  if (tab.isBilibiliListing && state.listing?.tabId === tab.tabId && state.listing?.pageUrl === tab.url) return state;
+  if (tab.listingPlatform && state.listing?.tabId === tab.tabId && state.listing?.pageUrl === tab.url) return state;
   return undefined;
 }
 

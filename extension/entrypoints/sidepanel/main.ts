@@ -116,17 +116,17 @@ function applyModeState(mode: YouTubeSummaryMode): void {
 function refreshLocalSummary(): void {
   const video = activeTab?.video;
   const state = getLocalSummaryForTab(localSummary, activeTab);
-  const listing = Boolean(activeTab?.isBilibiliListing);
-  const showLocal = listing || video?.platform === 'bilibili' ||
-    (video?.platform === 'youtube' && currentMode === 'lorelab-local');
+  const listing = activeTab?.listingPlatform;
+  const platform = video?.platform ?? listing;
+  const showLocal = platform === 'bilibili' || (platform === 'youtube' && currentMode === 'lorelab-local');
   localPane.hidden = !showLocal;
   geminiPane.hidden = showLocal;
   newChatBtn.hidden = showLocal;
-  modeSwitcher.hidden = video?.platform !== 'youtube';
+  modeSwitcher.hidden = platform !== 'youtube';
   const target = listing && state ? identifyVideo(state.url) : video;
   const part = target?.platform === 'bilibili' && target.url ? target.part : 1;
   summarizeBtn.textContent = part > 1 ? `总结第 ${part} P` : video ? '总结视频' : '总结当前页';
-  summarizeBtn.hidden = listing;
+  summarizeBtn.hidden = Boolean(listing);
 
   const phase = state?.phase;
   const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';

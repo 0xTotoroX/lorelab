@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
-import { identifyVideo, isBilibiliListing } from '../shared/video';
+import { getVideoListingPlatform, identifyVideo } from '../shared/video';
 
 describe('playback page identity', () => {
   it('keeps the YouTube watch identity', () => {
@@ -39,9 +39,13 @@ describe('playback page identity', () => {
   });
 
   it('allows the homepage affordance on bare and www Bilibili hosts', () => {
-    expect(isBilibiliListing('https://www.bilibili.com/?feed=1')).toBe(true);
-    expect(isBilibiliListing('https://bilibili.com/')).toBe(true);
-    expect(isBilibiliListing('https://search.bilibili.com/all?keyword=课程')).toBe(true);
-    expect(isBilibiliListing('https://www.bilibili.com/video/BV1xy4y1y7FJ')).toBe(false);
+    expect(getVideoListingPlatform('https://www.bilibili.com/?feed=1')).toBe('bilibili');
+    expect(getVideoListingPlatform('https://bilibili.com/')).toBe('bilibili');
+    expect(getVideoListingPlatform('https://search.bilibili.com/all?keyword=课程')).toBe('bilibili');
+    expect(getVideoListingPlatform('https://www.bilibili.com/video/BV1xy4y1y7FJ')).toBeNull();
+    expect(getVideoListingPlatform('https://www.youtube.com/')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/results?search_query=math')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/feed/subscriptions')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/watch?v=fNk_zzaMoSs')).toBeNull();
   });
 });
