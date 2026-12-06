@@ -7,10 +7,12 @@ export type VideoTarget =
 
 const BILIBILI_HOSTS = new Set(['www.bilibili.com', 'bilibili.com', 'm.bilibili.com']);
 
-export function isBilibiliHome(rawUrl: string): boolean {
+export function isBilibiliListing(rawUrl: string): boolean {
   try {
     const page = new URL(rawUrl);
-    return page.protocol === 'https:' && BILIBILI_HOSTS.has(page.hostname) && page.pathname === '/';
+    if (page.protocol !== 'https:') return false;
+    return (BILIBILI_HOSTS.has(page.hostname) && page.pathname === '/') ||
+      (page.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(page.pathname));
   } catch {
     return false;
   }

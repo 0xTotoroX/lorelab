@@ -10,10 +10,12 @@ import {
   buildYouTubeSummaryPrompt,
 } from '../../shared/prompt';
 import {
+  getLocalSummaryForTab,
   LOCAL_SUMMARY_STORAGE_KEY,
   type LocalSummaryStart,
   type LocalSummaryState,
 } from '../../shared/local-summary';
+import { identifyVideo } from '../../shared/video';
 import {
   FRAME_MESSAGE_SOURCE,
   GEMINI_APP_URL,
@@ -113,17 +115,18 @@ function applyModeState(mode: YouTubeSummaryMode): void {
 
 function refreshLocalSummary(): void {
   const video = activeTab?.video;
-  const state = video?.url === localSummary?.url ? localSummary : undefined;
-  const home = Boolean(activeTab?.isBilibiliHome);
-  const showLocal = home || video?.platform === 'bilibili' ||
+  const state = getLocalSummaryForTab(localSummary, activeTab);
+  const listing = Boolean(activeTab?.isBilibiliListing);
+  const showLocal = listing || video?.platform === 'bilibili' ||
     (video?.platform === 'youtube' && currentMode === 'lorelab-local');
   localPane.hidden = !showLocal;
   geminiPane.hidden = showLocal;
   newChatBtn.hidden = showLocal;
   modeSwitcher.hidden = video?.platform !== 'youtube';
-  const part = video?.platform === 'bilibili' && video.url ? video.part : 1;
+  const target = listing && state ? identifyVideo(state.url) : video;
+  const part = target?.platform === 'bilibili' && target.url ? target.part : 1;
   summarizeBtn.textContent = part > 1 ? `总结第 ${part} P` : video ? '总结视频' : '总结当前页';
-  summarizeBtn.hidden = home;
+  summarizeBtn.hidden = listing;
 
   const phase = state?.phase;
   const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';
@@ -141,9 +144,10 @@ function refreshLocalSummary(): void {
   };
   const blocked = video?.url === null ? video.reason : undefined;
   localStatus.dataset.phase = blocked ? 'error' : phase ?? '';
-  localStatus.textContent = home ? '打开一个视频，点煤球总结当前分 P。' : blocked ?? (state?.phase === 'error'
-    ? state.message
-    : state ? messages[state.phase] : '由 Soota 采集字幕，使用本机 Codex 生成总结。');
+  const idle = listing ? '将鼠标移到视频封面，点左上角的煤球。' : '由 Soota 采集字幕，使用本机 Codex 生成总结。';
+  const summaryStatus = state?.phase === 'error' ? state.message : state ? messages[state.phase] : idle;
+  const title = listing && state?.phase !== 'complete' ? state?.title : undefined;
+  localStatus.textContent = blocked ?? (title ? `${title} · ${summaryStatus}` : summaryStatus);
   localResult.hidden = state?.phase !== 'complete';
   localSource.hidden = localResult.hidden;
   if (state?.phase === 'complete') {

@@ -1,5 +1,7 @@
 /** Browser-side native messaging session and side-panel state. */
 
+import type { ActiveTabResult } from './types';
+
 export const LOCAL_SUMMARY_STORAGE_KEY = 'lorelabLocalSummary';
 const NATIVE_HOST = 'com.lorelab.local_summary';
 
@@ -8,14 +10,26 @@ type NativeEvent =
   | { phase: 'complete'; title: string; markdown: string }
   | { phase: 'error'; message: string };
 
-export type LocalSummaryState = NativeEvent & {
+interface LocalSummaryRequest {
+  title?: string;
+  listing?: { tabId: number; pageUrl: string };
+}
+
+export type LocalSummaryState = NativeEvent & LocalSummaryRequest & {
   url: string;
 };
 
 export type LocalSummaryStart = { ok: true } | { ok: false; message: string };
 
-let runningUrl: string | undefined;
+let running: Pick<LocalSummaryRequest, 'listing'> & { url: string } | undefined;
 let storageWrites: Promise<void> = Promise.resolve();
+
+export function getLocalSummaryForTab(state?: LocalSummaryState, tab?: ActiveTabResult): LocalSummaryState | undefined {
+  if (!state || !tab) return undefined;
+  if (tab.video?.url === state.url) return state;
+  if (tab.isBilibiliListing && state.listing?.tabId === tab.tabId && state.listing?.pageUrl === tab.url) return state;
+  return undefined;
+}
 
 function isNativeEvent(value: unknown): value is NativeEvent {
   if (!value || typeof value !== 'object') return false;
@@ -34,15 +48,17 @@ function isNativeEvent(value: unknown): value is NativeEvent {
   }
 }
 
-export function startLocalSummary(url: string, tab?: chrome.tabs.Tab): LocalSummaryStart {
-  if (runningUrl) {
-    return runningUrl === url ? { ok: true } : { ok: false, message: '当前有视频正在总结，请稍后再试。' };
+export function startLocalSummary(url: string, request: LocalSummaryRequest = {}): LocalSummaryStart {
+  if (running) {
+    const sameTarget = running.url === url && running.listing?.tabId === request.listing?.tabId &&
+      running.listing?.pageUrl === request.listing?.pageUrl;
+    return sameTarget ? { ok: true } : { ok: false, message: '当前有视频正在总结，请稍后再试。' };
   }
-  runningUrl = url;
+  running = { url, listing: request.listing };
   let completed = false;
 
   const publish = (event: NativeEvent) => {
-    const state: LocalSummaryState = { ...event, url };
+    const state: LocalSummaryState = { ...request, ...event, url };
     storageWrites = storageWrites
       .then(() => chrome.storage.session.set({ [LOCAL_SUMMARY_STORAGE_KEY]: state }))
       .catch(() => {});
@@ -51,10 +67,10 @@ export function startLocalSummary(url: string, tab?: chrome.tabs.Tab): LocalSumm
     if (completed) return;
     completed = true;
     publish(event);
-    runningUrl = undefined;
+    running = undefined;
   };
 
-  publish({ phase: 'collecting', title: tab?.title });
+  publish({ phase: 'collecting' });
   try {
     const port = chrome.runtime.connectNative(NATIVE_HOST);
     port.onMessage.addListener((event: unknown) => {

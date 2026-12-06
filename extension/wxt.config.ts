@@ -38,7 +38,7 @@ export default defineConfig({
         resources: ['icon/soot-mark.png'],
         matches: [
           'https://www.youtube.com/*', 'https://bilibili.com/*',
-          'https://www.bilibili.com/*', 'https://m.bilibili.com/*',
+          'https://www.bilibili.com/*', 'https://m.bilibili.com/*', 'https://search.bilibili.com/*',
         ],
       },
     ],
