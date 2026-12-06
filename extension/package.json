@@ -18,5 +18,8 @@
     "typescript": "^5.8.2",
     "vitest": "^3.1.1",
     "wxt": "^0.20.6"
+  },
+  "dependencies": {
+    "markdown-it": "^15.0.3"
   }
 }

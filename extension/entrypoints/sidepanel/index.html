@@ -35,7 +35,7 @@
             type="button"
             data-mode="lorelab-local"
             aria-pressed="false"
-            title="复制 LoreLab《单篇内容总结》本地采集指令"
+            title="由本机 LoreLab 采集字幕并总结"
           >
             本地
           </button>
@@ -77,44 +77,19 @@
       </button>
     </div>
 
-    <div
-      id="local-handoff-bar"
-      class="handoff-bar"
-      role="region"
-      aria-label="LoreLab 本地指令"
-      hidden
-    >
-      <div class="handoff-row">
-        <span id="local-handoff-text" class="handoff-text">
-          已复制 LoreLab 本地总结指令（《单篇内容总结》），请粘贴到终端或 Agent 运行
-        </span>
-        <button
-          id="local-close-btn"
-          class="status-close-btn"
-          type="button"
-          aria-label="关闭本地指令提示"
-        >
-          ×
-        </button>
-      </div>
-      <div class="handoff-actions">
-        <button id="local-recopy-btn" class="btn btn-sm" type="button">
-          再次复制
-        </button>
-        <button id="local-fallback-gemini-btn" class="btn btn-sm" type="button">
-          改用 Gemini
-        </button>
-      </div>
-    </div>
-
-    <main class="frame-wrap">
+    <main class="frame-wrap" id="gemini-pane">
       <iframe
         id="gemini-frame"
         class="gemini-frame"
-        src="https://gemini.google.com/app"
         title="Google Gemini"
         allow="clipboard-read; clipboard-write; microphone"
       ></iframe>
+    </main>
+
+    <main class="local-summary" id="local-summary" aria-label="LoreLab 本地总结" hidden>
+      <p class="local-status" id="local-status" role="status" aria-live="polite"></p>
+      <article id="local-result" class="summary-prose" aria-label="视频总结" hidden></article>
+      <a id="local-source" class="local-source" target="_blank" rel="noopener noreferrer" hidden>在 YouTube 查看原视频 ↗</a>
     </main>
 
     <script type="module" src="./main.ts"></script>

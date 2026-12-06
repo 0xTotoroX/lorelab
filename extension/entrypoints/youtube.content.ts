@@ -170,6 +170,7 @@ function createWatchButton(): HTMLButtonElement {
   btn.appendChild(label);
 
   btn.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
     event.preventDefault();
     event.stopPropagation();
     const titleEl = document.querySelector(
@@ -289,6 +290,7 @@ function createCardButton(card: Element): HTMLButtonElement {
   btn.appendChild(label);
 
   btn.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
     event.preventDefault();
     event.stopPropagation();
     const info = extractCardVideoInfo(card);
@@ -331,8 +333,11 @@ function injectCardButtons(): void {
 export default defineContentScript({
   matches: ['https://www.youtube.com/*'],
   runAt: 'document_idle',
-  main() {
+  async main() {
     ensureInjectedStyles();
+    // 先登记此标签页，点击时才能同步打开绑定到它的侧栏。
+    await chrome.runtime.sendMessage({ type: 'REGISTER_YOUTUBE_PANEL' } satisfies RuntimeMessage)
+      .catch(() => {});
 
     const syncButtons = () => {
       ensureInjectedStyles();

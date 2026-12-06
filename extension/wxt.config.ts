@@ -12,6 +12,7 @@ export default defineConfig({
       'tabs',
       'activeTab',
       'scripting',
+      'nativeMessaging',
     ],
     host_permissions: ['https://gemini.google.com/*'],
     declarative_net_request: {
