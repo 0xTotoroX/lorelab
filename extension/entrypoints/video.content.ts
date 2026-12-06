@@ -37,12 +37,12 @@ function createSummaryButton(): HTMLButtonElement {
   return button;
 }
 
-function currentActionBar(): Element | null {
+function currentButtonContainer(): Element | null {
   const video = identifyVideo(location.href);
   if (!video) return isBilibiliHome(location.href) ? document.body : null;
   if (video.platform === 'bilibili') {
-    return document.querySelector('.video-toolbar-left-main') ??
-      document.querySelector('.video-toolbar-left') ?? document.body;
+    // B 站会按原有节点顺序初始化播放器和选集。把入口挂在播放器外。
+    return document.body;
   }
   if (location.pathname !== '/watch') return null;
   return document.querySelector('ytd-watch-metadata #top-level-buttons-computed') ??
@@ -96,8 +96,8 @@ export default defineContentScript({
     let lastUrl = '';
     const syncButton = () => {
       lastUrl = location.href;
-      const actions = currentActionBar();
-      if (!actions) {
+      const container = currentButtonContainer();
+      if (!container) {
         button?.remove();
         return;
       }
@@ -107,12 +107,15 @@ export default defineContentScript({
         button.title = label;
         button.setAttribute('aria-label', label);
       }
-      if (actions === document.body) button.dataset.position = 'floating';
+      const floating = container === document.body;
+      if (floating) button.dataset.position = 'floating';
       else delete button.dataset.position;
-      if (button.parentElement !== actions) actions.prepend(button);
+      if (button.parentElement === container) return;
+      if (floating) container.append(button);
+      else container.prepend(button);
     };
     const observer = new MutationObserver(() => {
-      if (lastUrl !== location.href || !button?.isConnected || button.parentElement === document.body) {
+      if (lastUrl !== location.href || !button?.isConnected) {
         syncButton();
       }
     });
