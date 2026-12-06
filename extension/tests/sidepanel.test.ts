@@ -113,6 +113,31 @@ it('expands the floating soot dock on hover, switches available engines via arro
   expect(menu.hidden).toBe(true);
 });
 
+it('keeps keyboard focus on visible controls when the dock and engine menu change', async () => {
+  await mount({
+    tabId: 5, url: 'https://www.youtube.com/', title: 'YouTube',
+    listingPlatform: 'youtube', video: null, isSummarizableWebpage: false,
+  });
+  const trigger = element('dock-trigger');
+  const toggle = element('engine-toggle-btn');
+  const press = (key: string) =>
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+
+  trigger.focus();
+  press('Enter');
+  trigger.click();
+  expect(document.activeElement).toBe(toggle);
+  toggle.click();
+  expect(document.activeElement).toBe(element('engine-gemini'));
+  press('ArrowDown');
+  expect(document.activeElement).toBe(element('engine-local'));
+  press('Escape');
+  expect(document.activeElement).toBe(toggle);
+  press('Escape');
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
 it('shows only available engines per site and dispatches summarize requests through background', async () => {
   const tab: ActiveTabResult = {
     tabId: 8, url: 'https://example.org/post', title: '长文',
