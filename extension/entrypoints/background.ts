@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Gemini 提示词、视频识别与本机消息会话
- * [OUTPUT]: 视频与网页总结调度、侧栏绑定和快捷键
+ * [OUTPUT]: 视频与网页总结调度、侧栏绑定和快捷键，列表页由封面按钮指定视频
  * [POS]: extension/entrypoints 的后台调度中心，连接 video.content、commands 与 sidepanel
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -101,7 +101,7 @@ async function queueVideoSummary(
 
 async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStart> {
   const rawUrl = tab.url ?? '';
-  if (getVideoListingPlatform(rawUrl) === 'bilibili') return { ok: true };
+  if (getVideoListingPlatform(rawUrl)) return { ok: true };
   const video = identifyVideo(rawUrl);
   if (video) {
     if (video.url === null) return { ok: false, message: video.reason };
@@ -216,7 +216,7 @@ export default defineBackground(() => {
       return;
     }
 
-    // 同步触发侧边栏打开，随后将当前 YouTube 视频或普通网页写入任务队列
+    // 保留用户手势。列表页只打开侧栏，由用户在封面上选择视频。
     openSidePanelSync(tab);
     if (tab?.url) {
       void queueSummarizeJob(tab).catch(() => {});

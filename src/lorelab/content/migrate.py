@@ -1,5 +1,5 @@
 """[INPUT]: LoreLab 工作区既有来源包、旧回执、微信公众号剪藏、资料目录与冻结任务记录。
-[OUTPUT]: 逐项分类的迁移预演清册、写前事务账本、幂等迁移执行与带指纹/边界检查的逆向回退。
+[OUTPUT]: 只读核验回执的迁移预演清册、写前事务账本、幂等迁移执行与带指纹/边界检查的逆向回退。
 [POS]: 历史双稿/旧包/公众号剪藏到 `.lorelab/content` 与 `资料/<作者或单篇收藏>` 的安全迁移层；不覆写旧回执、不伪造审阅状态、不自动删原件。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -23,10 +23,8 @@ from soota.storage.atomic import atomic_write
 from soota.tasks.state import _bundle_lock
 
 from .context import (
-    _filename,
     _relpath_if_inside,
     _safe_segment,
-    _source_descriptors,
     _with_properties,
     compute_body_sha256,
     compute_summary_sha256,
@@ -178,7 +176,7 @@ def _is_target_bundle_synced(
         t_bundle = load_bundle(target_bundle_dir)
         if verify_artifacts(target_bundle_dir, t_bundle):
             return False
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, SootaError):
         return False
     if t_bundle.source.cache_identity != expected_cache_identity:
         return False
@@ -190,8 +188,8 @@ def _is_target_bundle_synced(
         if not rcpt_file.is_file() or expected_note_path is None or not expected_note_path.is_file():
             return False
         try:
-            _, _, v_note, v_rcpt = verified_context(rcpt_file, root=root)
-        except Exception:
+            _, _, v_note, v_rcpt = verified_context(rcpt_file, root=root, repair=False)
+        except (OSError, ValueError, SootaError):
             return False
         if v_note.resolve() != expected_note_path.resolve():
             return False
@@ -226,7 +224,7 @@ def _inventory_wechat_clips(
             raw_bytes = md.read_bytes()
             raw_text = raw_bytes.decode("utf-8")
             props, _, pure_body = split_note_parts(raw_text)
-        except Exception as exc:
+        except (OSError, ValueError, InputError) as exc:
             clip_conflicts.append({"path": rel, "reason": f"invalid_markdown_or_frontmatter: {exc}"})
             continue
         if not pure_body.strip():
@@ -353,7 +351,7 @@ def migrate_workspace(
             try:
                 bundle = load_bundle(folder)
                 issues = verify_artifacts(folder, bundle)
-            except Exception as exc:
+            except (OSError, ValueError, KeyError, TypeError, SootaError) as exc:
                 conflicts_or_missing.append(
                     {"key": key, "bundle": str(folder), "reason": f"manifest_or_artifact_error: {exc}"}
                 )
@@ -521,7 +519,7 @@ def migrate_workspace(
                     "receipt_data": receipt_data,
                 }
             )
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, TypeError, SootaError) as exc:
             conflicts_or_missing.append({"key": key, "bundle": str(folder), "reason": f"unexpected_item_error: {exc}"})
             continue
 
