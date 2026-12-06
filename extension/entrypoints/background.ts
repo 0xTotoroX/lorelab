@@ -19,7 +19,7 @@ import {
   type SummarizeJob,
   type YouTubeSummaryMode,
 } from '../shared/types';
-import { identifyVideo, isBilibiliHome } from '../shared/video';
+import { identifyVideo, isBilibiliListing } from '../shared/video';
 
 const MAX_WEBPAGE_CAPTURE_CHARS = 8_000;
 
@@ -75,7 +75,7 @@ async function dispatchJob(job: SummarizeJob): Promise<SummarizeJob> {
 
 async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStart> {
   const rawUrl = tab.url ?? '';
-  if (isBilibiliHome(rawUrl)) return { ok: true };
+  if (isBilibiliListing(rawUrl)) return { ok: true };
   const video = identifyVideo(rawUrl);
   if (video) {
     if (video.url === null) return { ok: false, message: video.reason };
@@ -141,12 +141,27 @@ export default defineBackground(() => {
         return true;
       }
 
-      if (message.type === 'VIDEO_SUMMARIZE_REQUEST' && sender.tab?.url &&
-          (identifyVideo(sender.tab.url) || isBilibiliHome(sender.tab.url))) {
+      if (message.type === 'VIDEO_SUMMARIZE_REQUEST' && sender.tab?.url && identifyVideo(sender.tab.url)) {
         // 必须在任何 await 前同步调用 open，以保留用户手势令牌
         openSidePanelSync(sender.tab);
         void queueSummarizeJob(sender.tab).then(sendResponse).catch(() => sendResponse({ ok: false }));
         return true;
+      }
+
+      if (message.type === 'BILIBILI_CARD_SUMMARIZE_REQUEST') {
+        const tab = sender.tab;
+        const target = typeof message.url === 'string' ? identifyVideo(message.url) : null;
+        if (sender.frameId !== 0 || tab?.id === undefined || !tab.url || !isBilibiliListing(tab.url) ||
+            target?.platform !== 'bilibili' || !target.url) {
+          sendResponse({ ok: false, message: '无法识别这张卡片的视频。' });
+          return false;
+        }
+        openSidePanelSync(tab);
+        sendResponse(startLocalSummary(target.url, {
+          title: typeof message.title === 'string' ? message.title.trim().slice(0, 200) : undefined,
+          listing: { tabId: tab.id, pageUrl: tab.url },
+        }));
+        return false;
       }
 
       const fromSidePanel = sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
@@ -170,13 +185,13 @@ export default defineBackground(() => {
         void activeTab.then(async (active) => {
           const rawUrl = active?.url ?? null;
           const video = rawUrl ? identifyVideo(rawUrl) : null;
-          const home = rawUrl !== null && isBilibiliHome(rawUrl);
-          const isSummarizableWebpage = rawUrl !== null && !video && !home && isSummarizableWebpageUrl(rawUrl);
+          const listing = rawUrl !== null && isBilibiliListing(rawUrl);
+          const isSummarizableWebpage = rawUrl !== null && !video && !listing && isSummarizableWebpageUrl(rawUrl);
           const result: ActiveTabResult = {
             tabId: active?.id,
             url: rawUrl,
             video,
-            isBilibiliHome: home,
+            isBilibiliListing: listing,
             isSummarizableWebpage,
             title: active?.title,
             pageText: isSummarizableWebpage ? await captureTabText(active?.id) : undefined,

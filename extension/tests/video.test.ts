@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
-import { identifyVideo, isBilibiliHome } from '../shared/video';
+import { identifyVideo, isBilibiliListing } from '../shared/video';
 
 describe('playback page identity', () => {
   it('keeps the YouTube watch identity', () => {
@@ -39,8 +39,9 @@ describe('playback page identity', () => {
   });
 
   it('allows the homepage affordance on bare and www Bilibili hosts', () => {
-    expect(isBilibiliHome('https://www.bilibili.com/?feed=1')).toBe(true);
-    expect(isBilibiliHome('https://bilibili.com/')).toBe(true);
-    expect(isBilibiliHome('https://www.bilibili.com/video/BV1xy4y1y7FJ')).toBe(false);
+    expect(isBilibiliListing('https://www.bilibili.com/?feed=1')).toBe(true);
+    expect(isBilibiliListing('https://bilibili.com/')).toBe(true);
+    expect(isBilibiliListing('https://search.bilibili.com/all?keyword=课程')).toBe(true);
+    expect(isBilibiliListing('https://www.bilibili.com/video/BV1xy4y1y7FJ')).toBe(false);
   });
 });

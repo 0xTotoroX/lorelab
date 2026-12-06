@@ -34,7 +34,7 @@ export interface ActiveTabResult {
   tabId?: number;
   url: string | null;
   video: VideoTarget | null;
-  isBilibiliHome: boolean;
+  isBilibiliListing: boolean;
   isSummarizableWebpage: boolean;
   title?: string;
   pageText?: string;
@@ -43,6 +43,11 @@ export interface ActiveTabResult {
 export type RuntimeMessage =
   | {
       type: 'VIDEO_SUMMARIZE_REQUEST';
+    }
+  | {
+      type: 'BILIBILI_CARD_SUMMARIZE_REQUEST';
+      url: string;
+      title?: string;
     }
   | {
       type: 'PENDING_JOB_AVAILABLE';
