@@ -17,9 +17,10 @@ const STYLES = `
   button[data-lorelab-card-summary] {
     appearance: none; position: absolute; inset-block-start: 8px; inset-inline-start: 8px;
     z-index: 5; width: 30px; height: 30px; padding: 0; margin: 0;
-    border: 1px solid rgba(255,255,255,.7); border-radius: 50%;
-    background-color: #fafafa; background-position: center;
-    background-repeat: no-repeat; background-size: 19px;
+    border: 0; border-radius: 50%;
+    background-color: transparent; background-position: center;
+    background-repeat: no-repeat; background-size: 24px;
+    filter: drop-shadow(0 0 1px rgba(255,255,255,.5));
     cursor: pointer; opacity: 0; pointer-events: none;
   }
   :hover > button[data-lorelab-card-summary], :focus-within > button[data-lorelab-card-summary] {
