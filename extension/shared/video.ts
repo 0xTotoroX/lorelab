@@ -1,5 +1,7 @@
 import { normalizeYouTubeUrl } from './youtube';
 
+export type VideoPlatform = 'youtube' | 'bilibili';
+
 export type VideoTarget =
   | { platform: 'youtube'; url: string }
   | { platform: 'bilibili'; url: string; part: number }
@@ -7,14 +9,21 @@ export type VideoTarget =
 
 const BILIBILI_HOSTS = new Set(['www.bilibili.com', 'bilibili.com', 'm.bilibili.com']);
 
-export function isBilibiliListing(rawUrl: string): boolean {
+export function getVideoListingPlatform(rawUrl: string): VideoPlatform | null {
   try {
     const page = new URL(rawUrl);
-    if (page.protocol !== 'https:') return false;
-    return (BILIBILI_HOSTS.has(page.hostname) && page.pathname === '/') ||
-      (page.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(page.pathname));
+    if (page.protocol !== 'https:') return null;
+    if ((BILIBILI_HOSTS.has(page.hostname) && page.pathname === '/') ||
+        (page.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(page.pathname))) {
+      return 'bilibili';
+    }
+    if (page.hostname === 'www.youtube.com' &&
+        ['/', '/results', '/feed/subscriptions', '/feed/trending', '/feed/explore'].includes(page.pathname)) {
+      return 'youtube';
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 

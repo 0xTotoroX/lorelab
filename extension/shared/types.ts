@@ -1,4 +1,4 @@
-import type { VideoTarget } from './video';
+import type { VideoPlatform, VideoTarget } from './video';
 
 /**
  * [INPUT]: 无外部模块依赖
@@ -34,7 +34,7 @@ export interface ActiveTabResult {
   tabId?: number;
   url: string | null;
   video: VideoTarget | null;
-  isBilibiliListing: boolean;
+  listingPlatform: VideoPlatform | null;
   isSummarizableWebpage: boolean;
   title?: string;
   pageText?: string;
@@ -42,10 +42,7 @@ export interface ActiveTabResult {
 
 export type RuntimeMessage =
   | {
-      type: 'VIDEO_SUMMARIZE_REQUEST';
-    }
-  | {
-      type: 'BILIBILI_CARD_SUMMARIZE_REQUEST';
+      type: 'VIDEO_CARD_SUMMARIZE_REQUEST';
       url: string;
       title?: string;
     }

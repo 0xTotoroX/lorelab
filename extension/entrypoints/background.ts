@@ -10,7 +10,7 @@ import {
   buildYouTubeSummaryPrompt,
   isSummarizableWebpageUrl,
 } from '../shared/prompt';
-import { startLocalSummary, type LocalSummaryStart } from '../shared/local-summary';
+import { startLocalSummary, type LocalSummaryRequest, type LocalSummaryStart } from '../shared/local-summary';
 import {
   PENDING_JOB_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
@@ -19,7 +19,7 @@ import {
   type SummarizeJob,
   type YouTubeSummaryMode,
 } from '../shared/types';
-import { identifyVideo, isBilibiliListing } from '../shared/video';
+import { getVideoListingPlatform, identifyVideo, type VideoPlatform } from '../shared/video';
 
 const MAX_WEBPAGE_CAPTURE_CHARS = 8_000;
 
@@ -73,28 +73,35 @@ async function dispatchJob(job: SummarizeJob): Promise<SummarizeJob> {
   return job;
 }
 
+async function queueVideoSummary(
+  video: { platform: VideoPlatform; url: string },
+  tabId: number | undefined,
+  request: LocalSummaryRequest,
+): Promise<LocalSummaryStart> {
+  if (video.platform === 'bilibili' || (await getStoredYouTubeMode()) === 'lorelab-local') {
+    return startLocalSummary(video.url, request);
+  }
+  await dispatchJob({
+    id: crypto.randomUUID(),
+    tabId,
+    url: video.url,
+    title: request.title,
+    prompt: buildYouTubeSummaryPrompt(video.url, request.title),
+    targetKind: 'youtube',
+    mode: 'gemini',
+    createdAt: Date.now(),
+  });
+  return { ok: true };
+}
+
 async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStart> {
   const rawUrl = tab.url ?? '';
-  if (isBilibiliListing(rawUrl)) return { ok: true };
+  if (getVideoListingPlatform(rawUrl) === 'bilibili') return { ok: true };
   const video = identifyVideo(rawUrl);
   if (video) {
     if (video.url === null) return { ok: false, message: video.reason };
-    if (video.platform === 'bilibili' || (await getStoredYouTubeMode()) === 'lorelab-local') {
-      return startLocalSummary(video.url, tab);
-    }
-
-    const cleanTitle = tab.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
-    await dispatchJob({
-      id: crypto.randomUUID(),
-      tabId: tab.id,
-      url: video.url,
-      title: cleanTitle,
-      prompt: buildYouTubeSummaryPrompt(video.url, cleanTitle),
-      targetKind: 'youtube',
-      mode: 'gemini',
-      createdAt: Date.now(),
-    });
-    return { ok: true };
+    const title = video.platform === 'youtube' ? tab.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined : tab.title;
+    return queueVideoSummary(video, tab.id, { title });
   }
 
   if (isSummarizableWebpageUrl(rawUrl)) {
@@ -141,27 +148,21 @@ export default defineBackground(() => {
         return true;
       }
 
-      if (message.type === 'VIDEO_SUMMARIZE_REQUEST' && sender.tab?.url && identifyVideo(sender.tab.url)) {
-        // 必须在任何 await 前同步调用 open，以保留用户手势令牌
-        openSidePanelSync(sender.tab);
-        void queueSummarizeJob(sender.tab).then(sendResponse).catch(() => sendResponse({ ok: false }));
-        return true;
-      }
-
-      if (message.type === 'BILIBILI_CARD_SUMMARIZE_REQUEST') {
+      if (message.type === 'VIDEO_CARD_SUMMARIZE_REQUEST') {
         const tab = sender.tab;
         const target = typeof message.url === 'string' ? identifyVideo(message.url) : null;
-        if (sender.frameId !== 0 || tab?.id === undefined || !tab.url || !isBilibiliListing(tab.url) ||
-            target?.platform !== 'bilibili' || !target.url) {
+        if (sender.frameId !== 0 || tab?.id === undefined || !tab.url || !target?.url ||
+            target.platform !== getVideoListingPlatform(tab.url)) {
           sendResponse({ ok: false, message: '无法识别这张卡片的视频。' });
           return false;
         }
+        // 先打开侧栏，再读取模式和调度任务，保留点击的用户手势。
         openSidePanelSync(tab);
-        sendResponse(startLocalSummary(target.url, {
+        void queueVideoSummary(target, tab.id, {
           title: typeof message.title === 'string' ? message.title.trim().slice(0, 200) : undefined,
           listing: { tabId: tab.id, pageUrl: tab.url },
-        }));
-        return false;
+        }).then(sendResponse).catch(() => sendResponse({ ok: false, message: '无法开始总结。' }));
+        return true;
       }
 
       const fromSidePanel = sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
@@ -185,13 +186,13 @@ export default defineBackground(() => {
         void activeTab.then(async (active) => {
           const rawUrl = active?.url ?? null;
           const video = rawUrl ? identifyVideo(rawUrl) : null;
-          const listing = rawUrl !== null && isBilibiliListing(rawUrl);
-          const isSummarizableWebpage = rawUrl !== null && !video && !listing && isSummarizableWebpageUrl(rawUrl);
+          const listingPlatform = rawUrl ? getVideoListingPlatform(rawUrl) : null;
+          const isSummarizableWebpage = rawUrl !== null && !video && !listingPlatform && isSummarizableWebpageUrl(rawUrl);
           const result: ActiveTabResult = {
             tabId: active?.id,
             url: rawUrl,
             video,
-            isBilibiliListing: listing,
+            listingPlatform,
             isSummarizableWebpage,
             title: active?.title,
             pageText: isSummarizableWebpage ? await captureTabText(active?.id) : undefined,
