@@ -151,7 +151,8 @@ function syncDock(): void {
   const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
   floatingDock.dataset.expanded = String(expanded);
   dockTrigger.setAttribute('aria-expanded', String(expanded));
-  dockTrigger.setAttribute('aria-label', expanded ? '收起 LoreLab 操作' : '展开 LoreLab 操作');
+  dockTrigger.tabIndex = expanded ? -1 : 0;
+  dockBar.inert = !expanded;
   dockBar.setAttribute('aria-hidden', String(!expanded));
   if (!expanded) {
     engineMenuOpen = false;
@@ -162,6 +163,7 @@ function syncDock(): void {
 
 function closeEngineMenu(): void {
   if (!engineMenuOpen) return;
+  if (engineMenu.contains(document.activeElement)) engineToggleBtn.focus();
   engineMenuOpen = false;
   syncDock();
 }
@@ -198,7 +200,7 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
   engineGeminiBtn.disabled = !availability.gemini;
   engineGeminiBtn.setAttribute('aria-checked', String(availability.active === 'gemini'));
   engineGeminiNote.hidden = availability.gemini;
-  engineGeminiNote.textContent = availability.gemini ? '' : '仅 YouTube / 网页';
+  engineGeminiNote.textContent = availability.gemini ? '' : '本站不可用';
 
   engineLocalBtn.disabled = !availability.local;
   engineLocalBtn.setAttribute('aria-checked', String(availability.active === 'lorelab-local'));
@@ -310,7 +312,7 @@ function refreshPanel(): void {
 
 async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
   currentMode = mode;
-  engineMenuOpen = false;
+  closeEngineMenu();
   hideStatus();
   refreshPanel();
   await chrome?.storage?.local
@@ -561,6 +563,7 @@ window.addEventListener('keydown', (event) => {
 
 window.addEventListener('pointerdown', (event) => {
   lastInputWasKeyboard = false;
+  dockKeyboardFocus = false;
   if (!floatingDock.contains(event.target as Node | null)) {
     collapseDockImmediately();
   }
@@ -578,14 +581,13 @@ floatingDock.addEventListener('mouseleave', () => {
     dockCollapseTimer = null;
     dockHovered = false;
     dockPinned = false;
-    dockKeyboardFocus = false;
-    engineMenuOpen = false;
+    if (!dockKeyboardFocus) engineMenuOpen = false;
     syncDock();
   }, DOCK_COLLAPSE_DELAY_MS);
 });
 
-floatingDock.addEventListener('focusin', () => {
-  if (lastInputWasKeyboard) {
+floatingDock.addEventListener('focusin', (event) => {
+  if (lastInputWasKeyboard && event.target !== dockTrigger) {
     clearDockCollapseTimer();
     dockKeyboardFocus = true;
     syncDock();
@@ -595,27 +597,40 @@ floatingDock.addEventListener('focusin', () => {
 floatingDock.addEventListener('focusout', (event) => {
   if (!floatingDock.contains(event.relatedTarget as Node | null)) {
     dockKeyboardFocus = false;
+    dockPinned = false;
     engineMenuOpen = false;
     syncDock();
   }
 });
 
-dockTrigger.addEventListener('click', () => {
+dockTrigger.addEventListener('click', (event) => {
   clearDockCollapseTimer();
-  if (dockPinned) {
-    dockPinned = false;
-    engineMenuOpen = false;
-  } else {
-    dockPinned = true;
-  }
+  dockPinned = true;
   syncDock();
+  if (event.detail === 0) {
+    dockBar.querySelector<HTMLButtonElement>('button:not(:disabled, [hidden])')?.focus();
+  }
 });
 
-engineToggleBtn.addEventListener('click', () => {
+engineToggleBtn.addEventListener('click', (event) => {
   if (engineToggleBtn.disabled) return;
   clearDockCollapseTimer();
   engineMenuOpen = !engineMenuOpen;
   syncDock();
+  if (engineMenuOpen && event.detail === 0) {
+    engineMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  }
+});
+
+engineMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') {
+    closeEngineMenu();
+    return;
+  }
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const next = event.target === engineLocalBtn ? engineGeminiBtn : engineLocalBtn;
+  if (!next.disabled) next.focus();
 });
 
 engineGeminiBtn.addEventListener('click', () => {
@@ -641,11 +656,13 @@ engineLocalBtn.addEventListener('click', () => {
 summaryView.addEventListener('click', () => {
   closeEngineMenu();
   showChat(false);
+  if (lastInputWasKeyboard) chatView.focus();
 });
 
 chatView.addEventListener('click', () => {
   closeEngineMenu();
   showChat(true);
+  if (lastInputWasKeyboard) summaryView.focus();
 });
 
 statusCloseBtn.addEventListener('click', hideStatus);
