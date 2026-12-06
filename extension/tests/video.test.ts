@@ -46,6 +46,10 @@ describe('playback page identity', () => {
     expect(getVideoListingPlatform('https://www.youtube.com/')).toBe('youtube');
     expect(getVideoListingPlatform('https://www.youtube.com/results?search_query=math')).toBe('youtube');
     expect(getVideoListingPlatform('https://www.youtube.com/feed/subscriptions')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/@wangzhian')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/@wangzhian/videos')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/channel/UC123/streams')).toBe('youtube');
+    expect(getVideoListingPlatform('https://www.youtube.com/@wangzhian/about')).toBeNull();
     expect(getVideoListingPlatform('https://www.youtube.com/watch?v=fNk_zzaMoSs')).toBeNull();
   });
 });

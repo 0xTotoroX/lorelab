@@ -8,6 +8,7 @@ export type VideoTarget =
   | { platform: 'bilibili'; url: null; reason: string };
 
 const BILIBILI_HOSTS = new Set(['www.bilibili.com', 'bilibili.com', 'm.bilibili.com']);
+const YOUTUBE_CHANNEL_LISTING = /^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/(?:featured|videos|streams))?\/?$/;
 
 export function getVideoListingPlatform(rawUrl: string): VideoPlatform | null {
   try {
@@ -17,8 +18,10 @@ export function getVideoListingPlatform(rawUrl: string): VideoPlatform | null {
         (page.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(page.pathname))) {
       return 'bilibili';
     }
-    if (page.hostname === 'www.youtube.com' &&
-        ['/', '/results', '/feed/subscriptions', '/feed/trending', '/feed/explore'].includes(page.pathname)) {
+    if (page.hostname === 'www.youtube.com' && (
+      ['/', '/results', '/feed/subscriptions', '/feed/trending', '/feed/explore'].includes(page.pathname) ||
+      YOUTUBE_CHANNEL_LISTING.test(page.pathname)
+    )) {
       return 'youtube';
     }
     return null;

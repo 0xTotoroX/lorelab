@@ -13,6 +13,7 @@ interface CoverLayout {
   getTitle: (link: HTMLAnchorElement) => string | undefined;
   getShadowRoot?: () => ShadowRoot | null;
   excludeWithin?: string;
+  preview?: { element: string; activeClass: string; link: string };
 }
 
 const BUTTON_LABEL = 'LoreLab 总结此视频';
@@ -20,6 +21,7 @@ const BUTTON = 'button[data-lorelab-card-summary]';
 
 function createStyles(layout: CoverLayout): HTMLStyleElement {
   const style = document.createElement('style');
+  const previewHover = layout.preview ? `, ${layout.preview.element}.${layout.preview.activeClass}:hover > ${BUTTON}` : '';
   style.textContent = `
     ${layout.card}:has(> ${BUTTON}) { position: relative; }
     ${BUTTON} {
@@ -31,7 +33,7 @@ function createStyles(layout: CoverLayout): HTMLStyleElement {
       filter: drop-shadow(0 0 1px rgba(255,255,255,.5));
       cursor: pointer; opacity: 0; pointer-events: none;
     }
-    ${layout.card}:has(${layout.hoveredCover}) > ${BUTTON}, ${BUTTON}:is(:hover, :focus-visible) {
+    ${layout.card}:has(${layout.hoveredCover}) > ${BUTTON}, ${BUTTON}:is(:hover, :focus-visible)${previewHover} {
       opacity: 1; pointer-events: auto;
     }
     ${BUTTON}:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -51,12 +53,16 @@ function createButton(link: HTMLAnchorElement, layout: CoverLayout): HTMLButtonE
     if (!event.isTrusted) return;
     event.preventDefault();
     event.stopPropagation();
-    const video = identifyVideo(link.href);
+    const preview = layout.preview;
+    const target = preview && button.parentElement?.matches(preview.element)
+      ? button.parentElement.querySelector<HTMLAnchorElement>(preview.link) : link;
+    const video = target && identifyVideo(target.href);
     if (video?.platform !== layout.platform || !video.url) return;
+    const title = (target === link || identifyVideo(link.href)?.url === video.url) ? layout.getTitle(link) : undefined;
     button.title = BUTTON_LABEL;
     try {
       const result = (await chrome.runtime.sendMessage({
-        type: 'VIDEO_CARD_SUMMARIZE_REQUEST', url: video.url, title: layout.getTitle(link),
+        type: 'VIDEO_CARD_SUMMARIZE_REQUEST', url: video.url, title,
       } satisfies RuntimeMessage)) as LocalSummaryStart | undefined;
       if (!result?.ok) button.title = result?.message ?? '无法开始总结，请刷新页面后重试。';
     } catch {
@@ -74,6 +80,7 @@ export async function mountCoverSummaries(ctx: ContentScriptContext, layout: Cov
   const styles = new Map<Document | ShadowRoot, HTMLStyleElement>();
   let nextFrame: number | undefined;
   let observedShadow: ShadowRoot | null | undefined;
+  let observedPreview: Element | null = null;
 
   const clearCards = () => {
     for (const { button } of buttons.values()) button.remove();
@@ -82,29 +89,45 @@ export async function mountCoverSummaries(ctx: ContentScriptContext, layout: Cov
     styles.clear();
   };
 
-  const observer = new MutationObserver(() => {
+  const scheduleSync = () => {
     nextFrame ??= requestAnimationFrame(() => {
       nextFrame = undefined;
       syncCards();
     });
-  });
+  };
+  const observer = new MutationObserver(scheduleSync);
+  // 预览会在同一轮绘制中盖住封面，状态变化时直接搬动按钮。
+  const previewObserver = layout.preview ? new MutationObserver(syncCards) : undefined;
 
   function syncCards() {
     if (getVideoListingPlatform(location.href) !== layout.platform) {
       observer.disconnect();
+      previewObserver?.disconnect();
       observedShadow = undefined;
+      observedPreview = null;
       clearCards();
       return;
     }
     const shadow = layout.getShadowRoot?.() ?? null;
     const roots = shadow ? [document, shadow] : [document];
+    const previewConfig = layout.preview;
+    const preview = previewConfig ? document.querySelector(previewConfig.element) : null;
     if (shadow !== observedShadow) {
       observer.disconnect();
       const options = { childList: true, subtree: true, attributeFilter: ['href'] };
       for (const root of roots) observer.observe(root, options);
       observedShadow = shadow;
     }
+    if (preview !== observedPreview) {
+      previewObserver?.disconnect();
+      if (preview) previewObserver?.observe(preview, { attributes: true, attributeFilter: ['class'] });
+      observedPreview = preview;
+    }
 
+    const previewLink = previewConfig && preview?.classList.contains(previewConfig.activeClass)
+      ? preview.querySelector<HTMLAnchorElement>(previewConfig.link) : null;
+    const previewUrl = previewLink && identifyVideo(previewLink.href)?.url;
+    let previewPlaced = false;
     const seen = new Set<Element>();
     for (const root of roots) {
       if (!styles.has(root)) {
@@ -118,12 +141,16 @@ export async function mountCoverSummaries(ctx: ContentScriptContext, layout: Cov
         const video = identifyVideo(link.href);
         if (video?.platform !== layout.platform || !video.url) continue;
         seen.add(card);
-        const previous = buttons.get(card);
-        if (previous?.link === link && previous.button.parentElement === card) continue;
-        previous?.button.remove();
-        const button = createButton(link, layout);
-        card.appendChild(button);
-        buttons.set(card, { button, link });
+        const usePreview = preview && previewUrl === video.url && !previewPlaced;
+        const container = usePreview ? preview : card;
+        if (usePreview) previewPlaced = true;
+        let entry = buttons.get(card);
+        if (entry?.link !== link) {
+          entry?.button.remove();
+          entry = { button: createButton(link, layout), link };
+          buttons.set(card, entry);
+        }
+        if (entry.button.parentElement !== container) container.appendChild(entry.button);
       }
     }
     for (const [card, { button }] of buttons) {
@@ -142,6 +169,7 @@ export async function mountCoverSummaries(ctx: ContentScriptContext, layout: Cov
   ctx.addEventListener(window, 'load', syncCards);
   ctx.onInvalidated(() => {
     observer.disconnect();
+    previewObserver?.disconnect();
     if (nextFrame !== undefined) cancelAnimationFrame(nextFrame);
     clearCards();
   });
