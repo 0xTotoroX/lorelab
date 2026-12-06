@@ -13,10 +13,10 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `shared/prompt.ts`: Gemini 视频及普通网页总结构建器
 - `shared/local-summary.ts`: 受管原生消息连接、任务防重和侧栏会话状态
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
-- `entrypoints/background.ts`: MV3 Service Worker，配置 sidePanel 行为、读取持久模式、提取网页正文与调度任务及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/sidepanel/index.html`: 当前来源、总结操作、本地阅读区和按需加载的 Gemini 对话
-- `entrypoints/sidepanel/style.css`: 深浅色侧栏、窄屏操作区、进度和长文阅读排版
-- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理来源、视图切换、总结模式、本地结果和 Gemini 握手发送
+- `entrypoints/background.ts`: MV3 Service Worker，配置 sidePanel 行为、读取持久模式、提取网页正文与统一调度侧栏/封面/快捷键任务及全局快捷键 `Alt+Shift+Y`
+- `entrypoints/sidepanel/index.html`: 无固定顶栏的当前来源/本地阅读区、按需加载的 Gemini 对话与右下角小煤球悬浮操作区
+- `entrypoints/sidepanel/style.css`: 深浅色侧栏、右下角悬浮展开胶囊与引擎菜单、文末滚出遮挡区留白和长文阅读排版
+- `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理来源、视图切换、右下角悬浮展开收起、可用引擎切换、本地结果和 Gemini 握手发送
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
 - `entrypoints/video.content.ts`: YouTube 列表封面和标题定位

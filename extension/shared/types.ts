@@ -41,6 +41,10 @@ export interface ActiveTabResult {
   pageText?: string;
 }
 
+export type SummaryDispatchResult =
+  | { ok: true; job?: SummarizeJob }
+  | { ok: false; message: string };
+
 export type RuntimeMessage =
   | {
       type: 'VIDEO_CARD_SUMMARIZE_REQUEST';
@@ -50,6 +54,11 @@ export type RuntimeMessage =
   | {
       type: 'PENDING_JOB_AVAILABLE';
       job: SummarizeJob;
+    }
+  | {
+      type: 'SUMMARY_ERROR_NOTICE';
+      message: string;
+      tabId?: number;
     }
   | {
       type: 'REGISTER_VIDEO_PANEL';
@@ -62,6 +71,16 @@ export type RuntimeMessage =
   | {
       type: 'START_LOCAL_SUMMARY';
       tabId: number;
+    }
+  | {
+      type: 'SUMMARIZE_CURRENT';
+      tabId?: number;
+      mode?: YouTubeSummaryMode;
+      video?: {
+        url: string;
+        title?: string;
+        listing?: { tabId: number; pageUrl: string };
+      };
     };
 
 export type HostToFrameMessage =

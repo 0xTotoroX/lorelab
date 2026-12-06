@@ -12,7 +12,11 @@ it('opens the panel on a video listing without capturing the feed as a webpage',
   vi.stubGlobal('defineBackground', (start: () => void) => start());
   vi.stubGlobal('chrome', {
     commands: { onCommand: { addListener } },
-    runtime: { onInstalled: { addListener: vi.fn() }, onMessage: { addListener: vi.fn() } },
+    runtime: {
+      onInstalled: { addListener: vi.fn() },
+      onMessage: { addListener: vi.fn() },
+      sendMessage: vi.fn().mockResolvedValue(undefined),
+    },
     sidePanel: { open, setPanelBehavior: vi.fn().mockResolvedValue(undefined) },
     scripting: { executeScript },
   });
@@ -25,4 +29,43 @@ it('opens the panel on a video listing without capturing the feed as a webpage',
   expect(executeScript).not.toHaveBeenCalled();
   shortcut('summarize-current-video', { id: 10, url: 'https://example.org/article' });
   expect(executeScript).toHaveBeenCalledTimes(1);
+});
+
+it('routes SUMMARIZE_CURRENT from sidepanel through background and returns Gemini job directly', async () => {
+  const onMessage = vi.fn();
+  const executeScript = vi.fn().mockResolvedValue([{ result: '文章正文内容' }]);
+  const getTab = vi.fn().mockResolvedValue({
+    id: 14,
+    url: 'https://example.org/post',
+    title: '测试文章',
+  });
+  vi.stubGlobal('defineBackground', (start: () => void) => start());
+  vi.stubGlobal('chrome', {
+    commands: { onCommand: { addListener: vi.fn() } },
+    runtime: {
+      onInstalled: { addListener: vi.fn() },
+      onMessage: { addListener: onMessage },
+      getURL: (path: string) => `chrome-extension://ext/${path}`,
+    },
+    tabs: { get: getTab },
+    sidePanel: { open: vi.fn(), setPanelBehavior: vi.fn().mockResolvedValue(undefined) },
+    scripting: { executeScript },
+  });
+
+  await import('../entrypoints/background');
+  const handler = onMessage.mock.calls[0][0];
+  const response = await new Promise<any>((resolve) => {
+    const keepAlive = handler(
+      { type: 'SUMMARIZE_CURRENT', tabId: 14 },
+      { url: 'chrome-extension://ext/sidepanel.html?tabId=14' },
+      resolve,
+    );
+    expect(keepAlive).toBe(true);
+  });
+
+  expect(executeScript).toHaveBeenCalledTimes(1);
+  expect(response.ok).toBe(true);
+  expect(response.job?.targetKind).toBe('webpage');
+  expect(response.job?.mode).toBe('gemini');
+  expect(response.job?.prompt).toContain('文章正文内容');
 });
