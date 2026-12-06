@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
-import { identifyVideo } from '../shared/video';
+import { identifyVideo, isBilibiliHome } from '../shared/video';
 
 describe('playback page identity', () => {
   it('keeps the YouTube watch identity', () => {
@@ -12,13 +12,21 @@ describe('playback page identity', () => {
   it('canonicalizes Bilibili video links and the explicit first part', () => {
     const url = 'https://m.bilibili.com/video/BV1xy4y1y7FJ/?spm_id_from=test&p=1';
     expect(identifyVideo(url)).toEqual({
-      platform: 'bilibili', url: 'https://www.bilibili.com/video/BV1xy4y1y7FJ',
+      platform: 'bilibili', part: 1, url: 'https://www.bilibili.com/video/BV1xy4y1y7FJ',
     });
     expect(isSummarizableWebpageUrl(url)).toBe(false);
   });
 
-  it('reports unsupported parts instead of sending part 1 or falling back to Gemini', () => {
+  it('keeps the current Bilibili part in the canonical video identity', () => {
     const url = 'https://www.bilibili.com/video/BV1xy4y1y7FJ/?p=2';
+    expect(identifyVideo(url)).toEqual({
+      platform: 'bilibili', part: 2, url: 'https://www.bilibili.com/video/BV1xy4y1y7FJ?p=2',
+    });
+    expect(isSummarizableWebpageUrl(url)).toBe(false);
+  });
+
+  it('blocks an ambiguous part from becoming the default part or a Gemini request', () => {
+    const url = 'https://www.bilibili.com/video/BV1xy4y1y7FJ/?p=1&p=2';
     expect(identifyVideo(url)).toMatchObject({ platform: 'bilibili', url: null });
     expect(isSummarizableWebpageUrl(url)).toBe(false);
   });
@@ -28,5 +36,11 @@ describe('playback page identity', () => {
     expect(identifyVideo('https://www.bilibili.com/')).toBeNull();
     expect(identifyVideo('https://www.bilibili.com.example/video/BV1xy4y1y7FJ')).toBeNull();
     expect(identifyVideo('https://www.bilibili.com/video/BV1xy4y1y7FJ/extra')).toBeNull();
+  });
+
+  it('allows the homepage affordance on bare and www Bilibili hosts', () => {
+    expect(isBilibiliHome('https://www.bilibili.com/?feed=1')).toBe(true);
+    expect(isBilibiliHome('https://bilibili.com/')).toBe(true);
+    expect(isBilibiliHome('https://www.bilibili.com/video/BV1xy4y1y7FJ')).toBe(false);
   });
 });

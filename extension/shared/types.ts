@@ -34,6 +34,7 @@ export interface ActiveTabResult {
   tabId?: number;
   url: string | null;
   video: VideoTarget | null;
+  isBilibiliHome: boolean;
   isSummarizableWebpage: boolean;
   title?: string;
   pageText?: string;

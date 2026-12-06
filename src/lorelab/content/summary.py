@@ -414,6 +414,7 @@ def prepare_summary(
     save: bool = False,
     provider: str = "auto",
     max_cost: float = 0,
+    expected_source_id: str | None = None,
 ) -> CommandResult:
     from soota.config import StorageConfig
     from soota.models import TranscriptMode
@@ -424,6 +425,11 @@ def prepare_summary(
     root = workspace.resolve_workspace()
     folder = resolve_source_folder(input, root)
     if folder is None:
+        if expected_source_id is not None:
+            from soota.routing import recognize
+
+            if recognize(input).cache_identity != expected_source_id:
+                raise InputError("当前链接与指定的来源身份不一致，未开始采集。")
         ingest_settings = settings
         if root is not None:
             source_root = workspace.layout(root)["source"]
@@ -449,6 +455,8 @@ def prepare_summary(
         folder = Path(acquisition.data["manifest"]).parent.resolve()
 
     bundle, source_path, format, fingerprint, legacy_fp = _source_descriptors(folder)
+    if expected_source_id is not None and bundle.source.cache_identity != expected_source_id:
+        raise InputError("采集结果与指定的来源身份不一致，未创建总结请求。")
     extraction = _extract(bundle, source_path, format)
     if extraction.get("scope") == "preview":
         raise SourceError("来源仅取得分享简介或预览卡片（scope=preview），未创建全文总结请求；请补齐全文原件。")

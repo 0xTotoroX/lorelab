@@ -227,8 +227,19 @@ def _yt_video(video_id: str, url: str) -> SourceRef:
     )
 
 
+def _bilibili_video(url: str, identity: str, pages: list[str]) -> SourceRef:
+    part = pages[0] if pages else "1"
+    if len(pages) > 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", part):
+        raise InputError("B 站分 P 必须是一个有效正整数。")
+    suffix = f"?p={part}" if part != "1" else ""
+    return SourceRef(
+        platform="bilibili", kind="video", id=identity, url=url,
+        canonical_url=f"https://www.bilibili.com/video/{identity}{suffix}",
+    )
+
+
 def _bilibili(url: str, parsed: object, host: str, path: str) -> SourceRef:
-    query = parse_qs(getattr(parsed, "query", "") or "")
+    query = parse_qs(getattr(parsed, "query", "") or "", keep_blank_values=True)
     parts = [p for p in path.split("/") if p]
 
     if host in _B23_HOSTS:
@@ -256,35 +267,15 @@ def _bilibili(url: str, parsed: object, host: str, path: str) -> SourceRef:
         token = parts[1].split("?")[0]
         bv = _BV.search(token)
         if bv:
-            bvid = bv.group(0)
-            return SourceRef(
-                platform="bilibili",
-                kind="video",
-                id=bvid,
-                url=url,
-                canonical_url=f"https://www.bilibili.com/video/{bvid}",
-            )
+            return _bilibili_video(url, bv[0], query.get("p", []))
         av = _AV.match(token)
         if av:
-            aid = av.group(1)
-            return SourceRef(
-                platform="bilibili",
-                kind="video",
-                id=f"av{aid}",
-                url=url,
-                canonical_url=f"https://www.bilibili.com/video/av{aid}",
-            )
+            return _bilibili_video(url, f"av{av[1]}", query.get("p", []))
 
     bvid_q = (query.get("bvid") or [None])[0]
     if bvid_q and _BV.search(bvid_q):
         bvid = _BV.search(bvid_q).group(0)  # type: ignore[union-attr]
-        return SourceRef(
-            platform="bilibili",
-            kind="video",
-            id=bvid,
-            url=url,
-            canonical_url=f"https://www.bilibili.com/video/{bvid}",
-        )
+        return _bilibili_video(url, bvid, query.get("p", []))
 
     raise SourceError(
         "无法从 Bilibili URL 提取稳定 ID。",
