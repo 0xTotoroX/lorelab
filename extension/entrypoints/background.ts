@@ -1,7 +1,7 @@
 /**
- * [INPUT]: Gemini 提示词、YouTube URL 规范化和本机消息会话
- * [OUTPUT]: 注册 MV3 Service Worker（sidePanel 行为配置、双模式 YouTube 与网页任务调度、Alt+Shift+Y 快捷键）
- * [POS]: extension/entrypoints 的后台调度中心，连接 youtube.content、commands 与 sidepanel
+ * [INPUT]: Gemini 提示词、视频识别与本机消息会话
+ * [OUTPUT]: 视频与网页总结调度、侧栏绑定和快捷键
+ * [POS]: extension/entrypoints 的后台调度中心，连接 video.content、commands 与 sidepanel
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
@@ -19,7 +19,7 @@ import {
   type SummarizeJob,
   type YouTubeSummaryMode,
 } from '../shared/types';
-import { normalizeYouTubeUrl } from '../shared/youtube';
+import { identifyVideo } from '../shared/video';
 
 const MAX_WEBPAGE_CAPTURE_CHARS = 8_000;
 
@@ -73,37 +73,35 @@ async function dispatchJob(job: SummarizeJob): Promise<SummarizeJob> {
   return job;
 }
 
-async function queueSummarizeJob(
-  rawUrl: string,
-  title?: string,
-  requestedMode?: YouTubeSummaryMode,
-  tab?: chrome.tabs.Tab,
-): Promise<LocalSummaryStart> {
-  const normalizedYouTubeUrl = normalizeYouTubeUrl(rawUrl);
-  if (normalizedYouTubeUrl) {
-    const mode = requestedMode ?? (await getStoredYouTubeMode());
-    const cleanTitle = title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
-    if (mode === 'lorelab-local') {
-      return startLocalSummary(normalizedYouTubeUrl, tab);
+async function queueSummarizeJob(tab: chrome.tabs.Tab): Promise<LocalSummaryStart> {
+  const rawUrl = tab.url ?? '';
+  const video = identifyVideo(rawUrl);
+  if (video) {
+    if (video.url === null) return { ok: false, message: video.reason };
+    if (video.platform === 'bilibili' || (await getStoredYouTubeMode()) === 'lorelab-local') {
+      return startLocalSummary(video.url, tab);
     }
 
+    const cleanTitle = tab.title?.replace(/\s*-\s*YouTube$/, '').trim() || undefined;
     await dispatchJob({
       id: crypto.randomUUID(),
-      url: normalizedYouTubeUrl,
+      tabId: tab.id,
+      url: video.url,
       title: cleanTitle,
-      prompt: buildYouTubeSummaryPrompt(normalizedYouTubeUrl, cleanTitle),
+      prompt: buildYouTubeSummaryPrompt(video.url, cleanTitle),
       targetKind: 'youtube',
-      mode,
+      mode: 'gemini',
       createdAt: Date.now(),
     });
     return { ok: true };
   }
 
   if (isSummarizableWebpageUrl(rawUrl)) {
-    const cleanTitle = title?.trim() || undefined;
-    const pageText = await captureTabText(tab?.id);
+    const cleanTitle = tab.title?.trim() || undefined;
+    const pageText = await captureTabText(tab.id);
     await dispatchJob({
       id: crypto.randomUUID(),
+      tabId: tab.id,
       url: rawUrl,
       title: cleanTitle,
       prompt: buildWebpageSummaryPrompt(rawUrl, cleanTitle, pageText),
@@ -133,7 +131,7 @@ export default defineBackground(() => {
         return false;
       }
 
-      if (message.type === 'REGISTER_YOUTUBE_PANEL') {
+      if (message.type === 'REGISTER_VIDEO_PANEL') {
         const tabId = sender.tab?.id;
         if (tabId === undefined) return false;
         void chrome.sidePanel.setOptions({ tabId, path: `sidepanel.html?tabId=${tabId}` })
@@ -142,25 +140,23 @@ export default defineBackground(() => {
         return true;
       }
 
-      if (message.type === 'YOUTUBE_SUMMARIZE_REQUEST') {
+      if (message.type === 'VIDEO_SUMMARIZE_REQUEST' && sender.tab?.url && identifyVideo(sender.tab.url)) {
         // 必须在任何 await 前同步调用 open，以保留用户手势令牌
         openSidePanelSync(sender.tab);
-        void queueSummarizeJob(
-          message.url,
-          message.title,
-          message.mode,
-          sender.tab,
-        ).then(sendResponse).catch(() => sendResponse({ ok: false }));
+        void queueSummarizeJob(sender.tab).then(sendResponse).catch(() => sendResponse({ ok: false }));
         return true;
       }
 
       const fromSidePanel = sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
       if (message.type === 'START_LOCAL_SUMMARY' && fromSidePanel) {
         void chrome.tabs.get(message.tabId).then((tab) => {
-          const url = tab.url && normalizeYouTubeUrl(tab.url);
-          sendResponse(url ? startLocalSummary(url, tab) : {
-            ok: false, message: '请打开要总结的 YouTube 视频。',
-          });
+          const video = tab.url ? identifyVideo(tab.url) : null;
+          if (video?.url) {
+            sendResponse(startLocalSummary(video.url, tab));
+          } else {
+            const message = video?.url === null ? video.reason : '请打开要总结的视频。';
+            sendResponse({ ok: false, message });
+          }
         }).catch(() => sendResponse({ ok: false, message: '无法读取当前视频，请重试。' }));
         return true;
       }
@@ -170,29 +166,19 @@ export default defineBackground(() => {
           ? chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab)
           : chrome.tabs.get(message.tabId);
         void activeTab.then(async (active) => {
-            const rawUrl = active?.url ?? null;
-            const normalizedYouTubeUrl = rawUrl
-              ? normalizeYouTubeUrl(rawUrl)
-              : null;
-            const isYouTube = normalizedYouTubeUrl !== null;
-            const isSummarizableWebpage =
-              !isYouTube && rawUrl !== null && isSummarizableWebpageUrl(rawUrl);
-
-            const pageText = isSummarizableWebpage
-              ? await captureTabText(active?.id)
-              : undefined;
-
-            const result: ActiveTabResult = {
-              tabId: active?.id,
-              url: rawUrl,
-              normalizedYouTubeUrl,
-              isYouTube,
-              isSummarizableWebpage,
-              title: active?.title,
-              pageText,
-            };
-            sendResponse(result);
-          }).catch(() => sendResponse(undefined));
+          const rawUrl = active?.url ?? null;
+          const video = rawUrl ? identifyVideo(rawUrl) : null;
+          const isSummarizableWebpage = rawUrl !== null && !video && isSummarizableWebpageUrl(rawUrl);
+          const result: ActiveTabResult = {
+            tabId: active?.id,
+            url: rawUrl,
+            video,
+            isSummarizableWebpage,
+            title: active?.title,
+            pageText: isSummarizableWebpage ? await captureTabText(active?.id) : undefined,
+          };
+          sendResponse(result);
+        }).catch(() => sendResponse(undefined));
         return true;
       }
 
@@ -208,7 +194,7 @@ export default defineBackground(() => {
     // 同步触发侧边栏打开，随后将当前 YouTube 视频或普通网页写入任务队列
     openSidePanelSync(tab);
     if (tab?.url) {
-      void queueSummarizeJob(tab.url, tab.title, undefined, tab).catch(() => {});
+      void queueSummarizeJob(tab).catch(() => {});
     }
   });
 });

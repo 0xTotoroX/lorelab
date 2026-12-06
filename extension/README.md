@@ -1,12 +1,12 @@
 # LoreLab 浏览器扩展
 
-Ego Lite / Chrome 侧边栏扩展。YouTube 视频提供 **本地** 和 **Gemini** 两种总结模式；普通网页使用 Gemini。
+Ego Lite / Chrome 侧边栏扩展。YouTube 视频提供 **本地** 和 **Gemini** 两种总结模式，B 站普通视频使用本地模式，普通网页使用 Gemini。
 
 ## 核心功能
 
 - **本地模式**。侧栏通过 Chromium 原生消息调用本机 LoreLab，零付费采集额度下取得字幕，交给本机已登录的 Codex CLI 按《单篇内容总结》生成内容，经 LoreLab 校验后直接显示在侧栏。Codex 会向其模型服务发送本次标题、字幕和总结规则。使用已有字幕轨，无可用字幕时显示采集错误。来源文件沿用 LoreLab 原有存放规则，总结展示在当前浏览器会话内。
 - **Gemini 模式**。侧栏中使用浏览器已登录的 Google 账号。自动发送失败时复制提示词，供手动发送。网页内的 Gemini 标签页保持独立。
-- **一键入口**。YouTube 播放页和信息流卡片上的「LoreLab 总结」、侧栏的「总结视频」及快捷键 `Alt+Shift+Y` 使用已选择的模式。
+- **一键入口**。YouTube 和 B 站的普通播放页操作栏各有一个煤球图标。点图标、侧栏的「总结视频」或快捷键 `Alt+Shift+Y`，处理当前播放页的视频。B 站分 P 视频使用默认第 1 P，其他分 P 会提示切回第 1 P。
 
 ## 开发与构建命令
 
@@ -39,9 +39,11 @@ npm run dev
      --extension-id YOUR_EXTENSION_ID
    ```
 
-5. 打开一条 YouTube 视频，点浏览器工具栏的 LoreLab 图标，在侧栏切到「本地」。以后点击「LoreLab 总结」或「总结视频」，侧栏会依次显示采集、总结和校验结果。
+5. 打开 YouTube 视频后，可在侧栏切到「本地」。B 站打开视频即可使用本地模式。在播放页点煤球图标或在侧栏点「总结视频」，侧栏会显示采集、总结与校验状态。
 
-升级开发版时重新构建，在 `chrome://extensions/` 重新加载扩展，再刷新 YouTube 标签页。扩展 ID、源码位置或 CLI 安装路径变化后重新登记。快捷键可在 `chrome://extensions/shortcuts` 修改。
+升级开发版时重新构建，在 `chrome://extensions/` 重新加载扩展，再刷新已打开的视频站标签页。扩展 ID、源码位置或 CLI 安装路径变化后重新登记。快捷键可在 `chrome://extensions/shortcuts` 修改。
+
+B 站需要登录才能获取的字幕走 Soota 的已有 OpenCLI 浏览器连接。若浏览器已登录而 Soota 仍提示字幕需要登录，先运行 `lorelab tool soota -- runtime connect --json`，等 `extension_connected` 为 `true` 后重试。
 
 浏览器启动的进程如果读不到 Soota 原来配置的代理节点，可先核验现有本机代理的实际监听地址，存入临时环境变量，再给登记命令加 `--capture-proxy-env VARIABLE`。该地址只用于这个桥接进程，保存在用户可读的启动文件里，Soota 的常规设置仍由其自身管理。
 

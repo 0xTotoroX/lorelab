@@ -2,12 +2,13 @@
 
 > L2 | 父级: ../AGENTS.md
 
-WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展源码，纯黑白极简设计，在原生侧边栏内嵌 `gemini.google.com`，提供 YouTube 双模式（Gemini 原版 / LoreLab 本地）与普通网页一键总结及快捷键呼出能力；独立维护 npm lockfile，不并入 Python CLI / Skill 安装或组件同步链路。
+WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTube 双模式、B 站本地字幕总结及普通网页 Gemini 总结。独立维护 npm lockfile，不并入 Python CLI / Skill 安装或组件同步链路。
 
 ## 成员清单
 
 - `shared/types.ts`: 跨上下文消息协议、双模式枚举、任务数据结构与域名/存储键常量
 - `shared/youtube.ts`: YouTube 视频链接识别与标准 watch URL 规范化工具
+- `shared/video.ts`: 视频站识别、来源规范化与 B 站分 P 边界
 - `shared/prompt.ts`: Gemini 视频及普通网页总结构建器
 - `shared/local-summary.ts`: 受管原生消息连接、任务防重和侧栏会话状态
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
@@ -17,12 +18,12 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展源码，纯�
 - `entrypoints/sidepanel/main.ts`: 侧边栏控制器，管理当前标签页、模式、本地结果和 Gemini 握手发送
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 仅在侧边栏内嵌 iframe 生效的 Gemini 内容脚本，严格跳过顶层标签页
-- `entrypoints/youtube.content.ts`: YouTube 播放页与信息流卡片的 `LoreLab 总结` 纯黑白小煤球按钮注入器（纯 DOM API 创建，禁用 `innerHTML`）
+- `entrypoints/video.content.ts`: 两站当前播放页唯一的煤球按钮与标签页侧栏登记
 - `public/rules.json`: MV3 `declarativeNetRequest` 静态规则，仅对 `sub_frame` 移除 `gemini.google.com` 防嵌入响应头
 - `public/icon/{16,32,48,128}.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球多尺寸 PNG 图标（无白底框）
 - `public/icon/soot-mark.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球 `128×128` 标识（用于侧边栏顶栏与 YouTube 按钮）
 - `native/install.py`: 在用户选定浏览器登记固定扩展 ID 的原生消息主机
-- `native/host.py`: 接收单条 YouTube 视频，编排 LoreLab 采集、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
+- `native/host.py`: 验证 YouTube 或 B 站视频身份，编排 LoreLab 采集、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
 - `native/public_captions.py`: 可选的 yt-dlp 公开字幕入口，使用原参数和出口，关闭浏览器 Cookie 库读取
 - `tests/`: URL、Gemini 提示词和 DOM 适配，以及本地总结安全渲染的 Vitest 检查
 - `package.json` / `package-lock.json`: 扩展子包 npm 依赖与版本锁

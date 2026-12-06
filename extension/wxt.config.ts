@@ -35,8 +35,8 @@ export default defineConfig({
     },
     web_accessible_resources: [
       {
-        resources: ['icon/soot-mark.png', 'icon/32.png'],
-        matches: ['https://*.youtube.com/*'],
+        resources: ['icon/soot-mark.png'],
+        matches: ['https://www.youtube.com/*', 'https://www.bilibili.com/*', 'https://m.bilibili.com/*'],
       },
     ],
     commands: {
@@ -45,7 +45,7 @@ export default defineConfig({
           default: 'Alt+Shift+Y',
           mac: 'Alt+Shift+Y',
         },
-        description: '在 LoreLab 侧边栏总结当前 YouTube 视频或网页',
+        description: '在 LoreLab 侧边栏总结当前视频或网页',
       },
     },
   },
