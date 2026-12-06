@@ -34,6 +34,7 @@ it('adds one Bilibili button without modifying the player or its episode list', 
     const buttons = document.querySelectorAll('button[data-lorelab-video-summary]');
     expect(buttons).toHaveLength(1);
     expect(buttons[0].parentElement).toBe(document.body);
+    expect(buttons[0].hasAttribute('data-lorelab-player-entry')).toBe(true);
   } finally {
     invalidate.mock.calls[0]?.[0]();
   }
