@@ -1,7 +1,7 @@
 {
   "name": "cubox-cli",
-  "version": "1.0.10+lorehub.1",
-  "description": "LoreHub-maintained Cubox CLI, built from bundled Go source",
+  "version": "1.2.0",
+  "description": "LoreLab-maintained Cubox CLI, built from bundled Go source",
   "private": true,
   "bin": {
     "cubox-cli": "scripts/run.js"

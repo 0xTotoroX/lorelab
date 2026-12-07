@@ -31,7 +31,7 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "cubox-cli",
-	Short: "LoreHub-maintained Cubox CLI for humans and AI Agents",
+	Short: "LoreLab-maintained Cubox CLI for humans and AI Agents",
 	Long: `cubox-cli — manage your Cubox bookmarks from the terminal.
 
 Supports listing groups (folders), tags, filtering cards, and reading
@@ -74,6 +74,7 @@ func prepareUpdateNotice() {
 	}
 
 	notifier = update.Default(Version)
+	notifier.SkipUpstream = true
 	state := notifier.Lookup()
 	updateInfo = state.Info
 	if !state.NeedsRefresh {

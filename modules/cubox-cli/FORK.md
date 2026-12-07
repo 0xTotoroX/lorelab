@@ -4,6 +4,14 @@ This is a fork of [OLCUBO/cubox-cli](https://github.com/OLCUBO/cubox-cli) that *
 
 这是官方 cubox-cli 的 fork：在官方能力之外，解锁了 **web/app 组的全部接口**——收藏夹写操作、批量卡片操作、回收站、标注管理、阅读清单、导入/导出任务、账号信息与 AI 功能。
 
+## 发布与上游同步 / Releases and upstream changes
+
+正式版使用 `vX.Y.Z` 标签，并将 `package.json` 版本与 LoreLab 的组件锁对齐。先修改和测试 LoreLab 中的组件源码，再由 LoreLab 同步本仓库的 `main`。GitHub Release 指向验收通过的同步提交。独立安装的更新从本 fork 的 [Releases](https://github.com/0xTotoroX/cubox-cli/releases) 获取，随 LoreLab 安装的版本跟随 LoreLab 更新。
+
+从 `OLCUBO/cubox-cli` 获取代码时，在审查分支执行 `git fetch upstream --no-tags`，按分支或提交合入需要的改动，并在变更说明记录上游提交。验证后将改动带回 LoreLab 主源。需要参考上游标签时，先用 `git ls-remote --tags upstream` 查出当前对象，再按提交或独立引用查看。
+
+Stable releases use `vX.Y.Z` in this fork. Match `package.json` to the LoreLab component lock, then tag the verified commit exported from LoreLab. Fetch upstream code with `git fetch upstream --no-tags` on a review branch and record the upstream commit separately. Standalone installations update from this fork's Releases. Bundled installations update with LoreLab.
+
 ```
 # Folder management (web/app group)
 cubox-cli folder delete --id ID[,ID2,...] [--dry-run] [--hard]
