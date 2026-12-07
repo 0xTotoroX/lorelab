@@ -12,6 +12,7 @@ type NativeEvent =
 
 export interface LocalSummaryRequest {
   title?: string;
+  pageTabId?: number;
   listing?: { tabId: number; pageUrl: string };
 }
 
@@ -21,12 +22,14 @@ export type LocalSummaryState = NativeEvent & LocalSummaryRequest & {
 
 export type LocalSummaryStart = { ok: true } | { ok: false; message: string };
 
-let running: Pick<LocalSummaryRequest, 'listing'> & { url: string } | undefined;
+let running: Pick<LocalSummaryRequest, 'listing' | 'pageTabId'> & { url: string } | undefined;
 let storageWrites: Promise<void> = Promise.resolve();
 
 export function getLocalSummaryForTab(state?: LocalSummaryState, tab?: ActiveTabResult): LocalSummaryState | undefined {
   if (!state || !tab) return undefined;
   if (tab.video?.url === state.url) return state;
+  if (tab.isSummarizableWebpage && tab.url === state.url && tab.tabId !== undefined &&
+      state.pageTabId === tab.tabId) return state;
   if (tab.listingPlatform && state.listing?.tabId === tab.tabId && state.listing?.pageUrl === tab.url) return state;
   return undefined;
 }
@@ -48,13 +51,18 @@ function isNativeEvent(value: unknown): value is NativeEvent {
   }
 }
 
-export function startLocalSummary(url: string, request: LocalSummaryRequest = {}): LocalSummaryStart {
+export function startLocalSummary(
+  url: string,
+  request: LocalSummaryRequest = {},
+  pageText?: string,
+): LocalSummaryStart {
   if (running) {
-    const sameTarget = running.url === url && running.listing?.tabId === request.listing?.tabId &&
+    const sameTarget = running.url === url && running.pageTabId === request.pageTabId &&
+      running.listing?.tabId === request.listing?.tabId &&
       running.listing?.pageUrl === request.listing?.pageUrl;
-    return sameTarget ? { ok: true } : { ok: false, message: '当前有视频正在总结，请稍后再试。' };
+    return sameTarget ? { ok: true } : { ok: false, message: '已有总结正在进行，请稍后再试。' };
   }
-  running = { url, listing: request.listing };
+  running = { url, listing: request.listing, pageTabId: request.pageTabId };
   let completed = false;
 
   const publish = (event: NativeEvent) => {
@@ -89,7 +97,8 @@ export function startLocalSummary(url: string, request: LocalSummaryRequest = {}
         : 'LoreLab 本地连接中断，请重试。';
       finish({ phase: 'error', message });
     });
-    port.postMessage({ url });
+    // 网页正文只交给原生主机，状态广播保留标题和来源标识。
+    port.postMessage(pageText === undefined ? { url } : { url, title: request.title, text: pageText });
   } catch {
     finish({ phase: 'error', message: '无法启动 LoreLab 本地连接，请检查扩展安装。' });
   }

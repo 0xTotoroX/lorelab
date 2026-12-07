@@ -11,12 +11,13 @@ export const GEMINI_ORIGIN = 'https://gemini.google.com';
 export const GEMINI_APP_URL = 'https://gemini.google.com/app';
 export const PENDING_JOB_STORAGE_KEY = 'pendingSummarizeJob';
 export const PENDING_JOB_MAX_AGE_MS = 60_000;
+export const WEBPAGE_MODE_STORAGE_KEY = 'lorelabWebpageSummaryMode';
 export const YOUTUBE_MODE_STORAGE_KEY = 'lorelabYoutubeSummaryMode';
 
 export const HOST_MESSAGE_SOURCE = 'gemini-sidepanel-host';
 export const FRAME_MESSAGE_SOURCE = 'gemini-sidepanel-frame';
 
-export type YouTubeSummaryMode = 'gemini' | 'lorelab-local';
+export type SummaryMode = 'gemini' | 'lorelab-local';
 export type SummaryTargetKind = 'youtube' | 'webpage';
 
 export interface SummarizeJob {
@@ -27,7 +28,7 @@ export interface SummarizeJob {
   title?: string;
   prompt: string;
   targetKind: SummaryTargetKind;
-  mode: YouTubeSummaryMode;
+  mode: SummaryMode;
   createdAt: number;
 }
 
@@ -43,7 +44,7 @@ export interface ActiveTabResult {
 
 export type SummaryDispatchResult =
   | { ok: true; job?: SummarizeJob }
-  | { ok: false; message: string };
+  | { ok: false; message: string; needsPageAccess?: boolean };
 
 export type RuntimeMessage =
   | {
@@ -75,7 +76,8 @@ export type RuntimeMessage =
   | {
       type: 'SUMMARIZE_CURRENT';
       tabId?: number;
-      mode?: YouTubeSummaryMode;
+      mode?: SummaryMode;
+      pageUrl?: string;
       video?: {
         url: string;
         title?: string;
@@ -84,6 +86,11 @@ export type RuntimeMessage =
     };
 
 export type HostToFrameMessage =
+  | {
+      source: typeof HOST_MESSAGE_SOURCE;
+      type: 'HOST_SET_THEME';
+      dark: boolean;
+    }
   | {
       source: typeof HOST_MESSAGE_SOURCE;
       type: 'HOST_PING_READY';

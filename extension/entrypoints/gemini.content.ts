@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 注册仅在扩展内嵌 Gemini iframe 中生效的内容脚本
+ * [OUTPUT]: 在扩展内嵌 Gemini 中同步主题、写入并发送提示词
  * [POS]: extension/entrypoints 的 iframe 桥接执行器，严格跳过顶层 gemini.google.com 标签页
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -28,6 +28,15 @@ export default defineContentScript({
     }
 
     const expectedOrigin = new URL(chrome.runtime.getURL('')).origin;
+
+    // Gemini 在应用加载和切换会话时可能重新应用账号主题。只同步已握手的嵌入页。
+    let dark = false;
+    const applyTheme = () => {
+      document.body.classList.toggle('dark-theme', dark);
+      document.body.classList.toggle('light-theme', !dark);
+      document.documentElement.style.colorScheme = dark ? 'only dark' : 'only light';
+    };
+    const themeObserver = new MutationObserver(applyTheme);
 
     const replyToHost = (msg: FrameToHostMessage) => {
       window.parent.postMessage(msg, expectedOrigin);
@@ -75,6 +84,13 @@ export default defineContentScript({
 
       const data = event.data as Partial<HostToFrameMessage> | null;
       if (!data || data.source !== HOST_MESSAGE_SOURCE) {
+        return;
+      }
+
+      if (data.type === 'HOST_SET_THEME' && typeof data.dark === 'boolean') {
+        dark = data.dark;
+        applyTheme();
+        themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         return;
       }
 

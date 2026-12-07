@@ -9,14 +9,14 @@
   <body>
     <main id="summary-pane" aria-label="总结" hidden>
       <section class="source">
-        <div class="mark" aria-hidden="true"><img src="/icon/soot-mark.png" alt="" /></div>
+        <div class="mark" aria-hidden="true"><img src="/icon/soot-mark.png" alt="" draggable="false" /></div>
         <h1 id="source-title" dir="auto"></h1>
         <p id="source-detail"></p>
         <p id="local-status" role="status" aria-live="polite" hidden></p>
       </section>
-      <article id="local-result" class="summary-prose" aria-label="视频总结" hidden></article>
+      <article id="local-result" class="summary-prose" aria-label="来源总结" hidden></article>
       <a id="local-source" target="_blank" rel="noopener noreferrer" hidden>
-        查看原视频
+        <span id="local-source-label">查看原视频</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
       </a>
     </main>
@@ -27,6 +27,7 @@
 
     <div id="status-bar" role="status" aria-live="polite" hidden>
       <span id="status-text"></span>
+      <button id="grant-site" type="button" hidden>允许本站</button>
       <button id="status-close-btn" type="button" aria-label="关闭提示">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
@@ -41,8 +42,7 @@
         </button>
         <button id="engine-local" class="engine-option" type="button" role="menuitemradio" aria-checked="false">
           <svg class="engine-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
-          <span class="engine-name">本地 Codex</span>
-          <span id="engine-local-note" class="engine-note" hidden></span>
+          <span class="engine-name">LoreLab</span>
         </button>
       </div>
 
@@ -79,8 +79,8 @@
           </div>
         </div>
 
-        <button id="dock-trigger" type="button" aria-expanded="false" aria-label="展开 LoreLab 操作" title="LoreLab 操作">
-          <img src="/icon/soot-mark.png" alt="" />
+        <button id="dock-trigger" type="button" aria-expanded="false" aria-label="展开 LoreLab 操作" title="拖动小煤球，靠近边缘可吸附">
+          <img src="/icon/soot-mark.png" alt="" draggable="false" />
         </button>
       </div>
     </aside>

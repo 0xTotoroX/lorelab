@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import panel from '../entrypoints/sidepanel/index.html?raw';
 import { LOCAL_SUMMARY_STORAGE_KEY } from '../shared/local-summary';
-import { YOUTUBE_MODE_STORAGE_KEY, type ActiveTabResult } from '../shared/types';
+import { WEBPAGE_MODE_STORAGE_KEY, YOUTUBE_MODE_STORAGE_KEY, type ActiveTabResult } from '../shared/types';
 
 const style = readFileSync(resolve(process.cwd(), 'entrypoints/sidepanel/style.css'), 'utf8');
 
@@ -102,7 +102,7 @@ it('expands the floating soot dock on hover, switches available engines via arro
   localOption.click();
   expect(menu.hidden).toBe(true);
   expect(localOption.getAttribute('aria-checked')).toBe('true');
-  expect(element('source-detail').textContent).toBe('YouTube · 本地');
+  expect(element('source-detail').textContent).toBe('YouTube · LoreLab');
   expect(storageLocalSet).toHaveBeenCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'lorelab-local' });
 
   toggle.click();
@@ -149,7 +149,7 @@ it('shows only available engines per site and dispatches summarize requests thro
   const localOption = element('engine-local') as HTMLButtonElement;
   expect(geminiOption.disabled).toBe(false);
   expect(geminiOption.getAttribute('aria-checked')).toBe('true');
-  expect(localOption.disabled).toBe(true);
+  expect(localOption.disabled).toBe(false);
 
   const frame = element('gemini-frame') as HTMLIFrameElement;
   const assign = vi.spyOn(frame, 'src', 'set');
@@ -194,10 +194,15 @@ it('shows only available engines per site and dispatches summarize requests thro
   expect(sendMessage).toHaveBeenLastCalledWith({
     type: 'SUMMARIZE_CURRENT',
     tabId: 8,
-    mode: undefined,
+    mode: 'gemini',
+    pageUrl: tab.url,
     video: undefined,
   });
   expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app');
+  expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'HOST_SET_THEME', dark: expect.any(Boolean) }),
+    'https://gemini.google.com',
+  );
   expect(postMessage).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'HOST_INJECT_AND_SEND', jobId: 'job-1', prompt: '总结提示词' }),
     'https://gemini.google.com',
@@ -225,4 +230,30 @@ it('shows just one title for a completed local summary and clears it on part cha
   await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
   expect(element('action-label').textContent).toBe('总结第 3 P');
   expect(element('local-source').hidden).toBe(true);
+});
+
+it('remembers the LoreLab webpage choice separately and only shows results for this tab and URL', async () => {
+  const url = 'https://example.org/article';
+  const tab = {
+    tabId: 4, url, title: '文章', isSummarizableWebpage: true, listingPlatform: null, video: null,
+  };
+  const { sendMessage, storageLocalSet, update } = await mount(tab, {
+    [LOCAL_SUMMARY_STORAGE_KEY]: { url, pageTabId: 4, phase: 'complete', title: '文章', markdown: '网页总结' },
+  });
+  expect(element('local-result').hidden).toBe(true);
+  element('engine-local').click();
+  expect(storageLocalSet).toHaveBeenCalledWith({ [WEBPAGE_MODE_STORAGE_KEY]: 'lorelab-local' });
+  expect(element('source-detail').textContent).toBe('example.org · LoreLab');
+  expect(element('local-result').textContent?.trim()).toBe('网页总结');
+  expect(element('local-source').textContent).toContain('查看原网页');
+  expect(element('gemini-frame').hasAttribute('src')).toBe(false);
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  sendMessage.mockResolvedValueOnce({ ok: true });
+  element('summarize-btn').click();
+  expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+    type: 'SUMMARIZE_CURRENT', mode: 'lorelab-local', pageUrl: url, tabId: 4,
+  }));
+  sendMessage.mockResolvedValue({ ...tab, url: url + '/other' });
+  update(4, { url: url + '/other' });
+  await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
 });

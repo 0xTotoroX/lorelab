@@ -28,7 +28,7 @@ it('opens the panel on a video listing without capturing the feed as a webpage',
   expect(open).toHaveBeenCalledTimes(2);
   expect(executeScript).not.toHaveBeenCalled();
   shortcut('summarize-current-video', { id: 10, url: 'https://example.org/article' });
-  expect(executeScript).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(executeScript).toHaveBeenCalledTimes(1));
 });
 
 it('routes SUMMARIZE_CURRENT from sidepanel through background and returns Gemini job directly', async () => {
@@ -68,4 +68,48 @@ it('routes SUMMARIZE_CURRENT from sidepanel through background and returns Gemin
   expect(response.job?.targetKind).toBe('webpage');
   expect(response.job?.mode).toBe('gemini');
   expect(response.job?.prompt).toContain('文章正文内容');
+});
+
+it('sends the full webpage to LoreLab on shortcut without caching its text or falling back to Gemini', async () => {
+  const url = 'https://example.org/article';
+  const tab = { id: 7, url, title: '文章' };
+  const fullText = '正文'.repeat(5000) + '最后一行';
+  const addListener = vi.fn();
+  const set = vi.fn().mockResolvedValue(undefined);
+  const postMessage = vi.fn();
+  const sendMessage = vi.fn().mockResolvedValue(undefined);
+  const executeScript = vi.fn()
+    .mockResolvedValueOnce([{ result: '字'.repeat(70000) }])
+    .mockResolvedValueOnce([{ result: fullText }]);
+  vi.stubGlobal('defineBackground', (start: () => void) => start());
+  vi.stubGlobal('chrome', {
+    commands: { onCommand: { addListener } },
+    runtime: {
+      onInstalled: { addListener: vi.fn() },
+      onMessage: { addListener: vi.fn() },
+      sendMessage,
+      connectNative: () => ({
+        onMessage: { addListener: vi.fn() }, onDisconnect: { addListener: vi.fn() }, postMessage,
+      }),
+    },
+    storage: {
+      local: { get: async () => ({ lorelabWebpageSummaryMode: 'lorelab-local' }) },
+      session: { set },
+    },
+    sidePanel: { open: vi.fn().mockResolvedValue(undefined), setPanelBehavior: vi.fn().mockResolvedValue(undefined) },
+    scripting: { executeScript },
+  });
+  await import('../entrypoints/background');
+  const shortcut = addListener.mock.calls[0][0];
+  shortcut('summarize-current-video', tab);
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'SUMMARY_ERROR_NOTICE', message: expect.stringContaining('200 KB'),
+  })));
+  expect(postMessage).not.toHaveBeenCalled();
+  shortcut('summarize-current-video', tab);
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith({ url, title: '文章', text: fullText }));
+  expect(set).toHaveBeenCalledWith({
+    lorelabLocalSummary: { url, title: '文章', pageTabId: 7, phase: 'collecting' },
+  });
+  expect(sendMessage).toHaveBeenCalledTimes(1);
 });
