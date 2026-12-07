@@ -39,22 +39,13 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
     dock.style.top = inset + Math.max(0, y) + 'px';
     if (dock.dataset.expanded !== 'true') return;
 
-    // 贴边时向内展开。自由停放、左右都放不下时，改用上方或下方。
-    const right = x + size + gap;
-    const left = x - bar.offsetWidth - gap;
-    const below = y < (height - size) / 2;
-    const stacked = left < 0 && right + bar.offsetWidth > width;
-    const barX = stacked
-      ? clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth)
-      : left >= 0 ? left : right;
-    // 纵向堆叠时，滚动面板内的控件，给小煤球留出独立的点击区域。
-    const stackedSpace = below ? height - y - size - gap : y - gap;
-    bar.style.maxHeight = stacked ? Math.max(0, stackedSpace) + 'px' : '';
-    const barHeight = bar.offsetHeight;
-    const targetY = stacked
-      ? below ? y + size + gap : y - barHeight - gap
-      : y - toggle.offsetTop;
-    const barY = clamp(targetY, height - barHeight);
+    const barX = clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth);
+    const above = y - gap;
+    const below = height - y - size - gap;
+    // 用收起引擎列表时的高度选方向，避免点击切换时整列跳到另一侧。
+    const placeAbove = above >= toggle.offsetTop + toggle.offsetHeight || above >= below;
+    bar.style.maxHeight = Math.max(0, placeAbove ? above : below) + 'px';
+    const barY = placeAbove ? above - bar.offsetHeight : y + size + gap;
     bar.style.left = barX - x + 'px';
     bar.style.top = barY - y + 'px';
     bar.style.transformOrigin = (x + size / 2 - barX) + 'px ' + (y + size / 2 - barY) + 'px';
