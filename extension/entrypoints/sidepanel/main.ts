@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
- * [OUTPUT]: 无固定顶栏的总结/对话双视图、可拖动小煤球和引擎图标切换
+ * [OUTPUT]: 侧栏总结与 Gemini 对话，领取当前网页的用户操作
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,6 +18,8 @@ import {
   HOST_MESSAGE_SOURCE,
   PENDING_JOB_MAX_AGE_MS,
   PENDING_JOB_STORAGE_KEY,
+  pageActionKey,
+  type PendingPageAction,
   WEBPAGE_MODE_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
   type ActiveTabResult,
@@ -28,33 +30,19 @@ import {
   type SummaryDispatchResult,
   type SummaryMode,
 } from '../../shared/types';
-import { initDockPosition } from './dock-position';
 import { renderSummaryMarkdown } from './summary-markdown';
 
 type StatusKind = 'info' | 'success' | 'error';
 
-interface EngineAvailability {
-  active: SummaryMode | null;
-  preferenceKey?: string;
-}
-
 const READY_TIMEOUT_MS = 15_000;
 const SEND_TIMEOUT_MS = 18_000;
-const DOCK_COLLAPSE_DELAY_MS = 140;
 const GEMINI_ACCOUNT_SESSION_KEY = 'gemini-browser-app-url';
 const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
-const engineToggleBtn = document.getElementById('engine-toggle-btn') as HTMLButtonElement;
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
-const dockChatActions = document.getElementById('dock-chat-actions') as HTMLElement;
-const dockSummaryActions = document.getElementById('dock-summary-actions') as HTMLElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
-const chatView = document.getElementById('chat-view') as HTMLButtonElement;
-const floatingDock = document.getElementById('floating-dock') as HTMLElement;
-const dockBar = document.getElementById('dock-bar') as HTMLDivElement;
-const dockTrigger = document.getElementById('dock-trigger') as HTMLButtonElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const statusText = document.getElementById('status-text') as HTMLSpanElement;
 const grantSite = document.getElementById('grant-site') as HTMLButtonElement;
@@ -74,16 +62,12 @@ const modes: Record<string, SummaryMode> = {
   [WEBPAGE_MODE_STORAGE_KEY]: 'gemini',
 };
 let statusHideTimer: ReturnType<typeof setTimeout> | null = null;
-let dockCollapseTimer: ReturnType<typeof setTimeout> | null = null;
 let activeTab: ActiveTabResult | undefined;
 let localSummary: LocalSummaryState | undefined;
 let refreshingTab = 0;
 let startingSummary = false;
+let canStartSummary = false;
 let renderedMarkdown = '';
-let dockHovered = false;
-let dockPinned = false;
-let dockKeyboardFocus = false;
-let lastInputWasKeyboard = false;
 const handledJobIds = new Set<string>();
 const jobQueue: SummarizeJob[] = [];
 let drainingQueue = false;
@@ -98,13 +82,6 @@ function clearStatusTimer(): void {
   if (statusHideTimer !== null) {
     clearTimeout(statusHideTimer);
     statusHideTimer = null;
-  }
-}
-
-function clearDockCollapseTimer(): void {
-  if (dockCollapseTimer !== null) {
-    clearTimeout(dockCollapseTimer);
-    dockCollapseTimer = null;
   }
 }
 
@@ -128,18 +105,11 @@ function showStatus(
   }
 }
 
-function getEngineAvailability(tab?: ActiveTabResult): EngineAvailability {
+function selectedMode(tab?: ActiveTabResult): SummaryMode | undefined {
   const platform = tab?.video?.platform ?? tab?.listingPlatform;
-  if (platform === 'youtube') {
-    return { active: modes[YOUTUBE_MODE_STORAGE_KEY], preferenceKey: YOUTUBE_MODE_STORAGE_KEY };
-  }
-  if (platform === 'bilibili') {
-    return { active: 'lorelab-local' };
-  }
-  if (tab?.isSummarizableWebpage) {
-    return { active: modes[WEBPAGE_MODE_STORAGE_KEY], preferenceKey: WEBPAGE_MODE_STORAGE_KEY };
-  }
-  return { active: null };
+  if (platform === 'youtube') return modes[YOUTUBE_MODE_STORAGE_KEY];
+  if (platform === 'bilibili') return 'lorelab-local';
+  if (tab?.isSummarizableWebpage) return modes[WEBPAGE_MODE_STORAGE_KEY];
 }
 
 function engineLabel(mode: SummaryMode | null): string {
@@ -148,37 +118,9 @@ function engineLabel(mode: SummaryMode | null): string {
   return '无可用引擎';
 }
 
-const placeDock = initDockPosition(floatingDock, collapseDockImmediately);
-
-function syncDock(): void {
-  const expanded = dockHovered || dockPinned || dockKeyboardFocus;
-  floatingDock.dataset.expanded = String(expanded);
-  dockTrigger.setAttribute('aria-expanded', String(expanded));
-  if (!expanded && dockBar.contains(document.activeElement)) {
-    dockTrigger.focus({ preventScroll: true });
-  }
-  dockBar.inert = !expanded;
-  placeDock(!geminiPane.hidden);
-}
-
-function collapseDockImmediately(): void {
-  clearDockCollapseTimer();
-  dockHovered = false;
-  dockPinned = false;
-  dockKeyboardFocus = false;
-  syncDock();
-}
-
 function showChat(open: boolean): void {
-  const changed = open === geminiPane.hidden;
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
-  dockSummaryActions.hidden = open;
-  dockChatActions.hidden = !open;
-  if (changed) {
-    placeDock(open);
-    watchChatPointer();
-  }
 }
 
 function geminiAppUrl(url: string | undefined): string | undefined {
@@ -227,35 +169,15 @@ async function loadGeminiFrame(action: 'open' | 'new' | 'summarize'): Promise<vo
   geminiFrame = next;
 }
 
-function updateEngineControl({ active, preferenceKey }: EngineAvailability, busy: boolean): void {
-  engineToggleBtn.hidden = !active;
-  engineToggleBtn.disabled = !preferenceKey || busy;
-  engineToggleBtn.dataset.engine = active ?? '';
-  const current = active === 'lorelab-local' ? 'Soota' : 'Gemini';
-  const next = active === 'lorelab-local' ? 'Gemini' : 'Soota';
-  engineToggleBtn.setAttribute('aria-label', engineToggleBtn.disabled
-    ? `当前引擎 ${current}`
-    : `当前引擎 ${current}，切换到 ${next}`);
-}
-
-function updateSummaryTrigger(label: string, disabled: boolean): void {
-  dockTrigger.setAttribute('aria-label', label);
-  dockTrigger.setAttribute('aria-disabled', String(disabled));
-}
-
 function refreshPanel(): void {
   if (!activeTab) {
-    updateEngineControl({ active: null }, false);
-    updateSummaryTrigger('正在识别当前页面', true);
-    floatingDock.dataset.busy = 'false';
-    syncDock();
     return;
   }
 
   const { video, listingPlatform: listing, isSummarizableWebpage } = activeTab;
   const platform = video?.platform ?? listing;
-  const availability = getEngineAvailability(activeTab);
-  const local = availability.active === 'lorelab-local';
+  const mode = selectedMode(activeTab);
+  const local = mode === 'lorelab-local';
   const state = local ? getLocalSummaryForTab(localSummary, activeTab) : undefined;
   const target = listing && state ? identifyVideo(state.url) : video;
   const part = target?.platform === 'bilibili' && target.url ? target.part : 1;
@@ -268,15 +190,7 @@ function refreshPanel(): void {
   const busy = startingSummary || running || drainingQueue;
 
   showChat(!geminiPane.hidden);
-  floatingDock.dataset.busy = String(busy);
-  updateEngineControl(availability, busy);
-
-  const action = complete ? '重新总结' : part > 1 ? `总结第 ${part} P` : '总结';
-  const unavailable = blocked ||
-    (listingNeedsPick ? '请点击视频封面左上角的小煤球总结' : undefined) ||
-    (unsupported ? '当前页面无法总结' : undefined) ||
-    (busy ? '正在总结' : undefined);
-  updateSummaryTrigger(unavailable || `使用 ${engineLabel(availability.active)} ${action}`, Boolean(unavailable));
+  canStartSummary = !blocked && !listingNeedsPick && !unsupported && !busy;
   newChatBtn.disabled = drainingQueue;
 
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
@@ -300,7 +214,7 @@ function refreshPanel(): void {
           ? new URL(activeTab.url).hostname
           : '';
   sourceTitle.textContent = title || site;
-  const provider = availability.active ? engineLabel(availability.active) : '';
+  const provider = mode ? engineLabel(mode) : '';
   sourceDetail.textContent = [site, part > 1 ? `第 ${part} P` : '', provider]
     .filter(Boolean)
     .join(' · ');
@@ -327,22 +241,6 @@ function refreshPanel(): void {
     localSource.href = state.url;
   }
 
-  syncDock();
-}
-
-async function toggleSummaryMode(): Promise<void> {
-  const { active, preferenceKey } = getEngineAvailability(activeTab);
-  if (engineToggleBtn.disabled || !preferenceKey) return;
-  const mode = active === 'gemini' ? 'lorelab-local' : 'gemini';
-  modes[preferenceKey] = mode;
-  hideStatus();
-  refreshPanel();
-  await chrome?.storage?.local
-    ?.set({ [preferenceKey]: mode })
-    .catch(() => {});
-  if (typeof chrome?.runtime?.sendMessage === 'function') {
-    void refreshActiveTabContext();
-  }
 }
 
 async function refreshActiveTabContext(): Promise<void> {
@@ -366,6 +264,7 @@ async function refreshActiveTabContext(): Promise<void> {
       }
       activeTab = res;
       refreshPanel();
+      void checkPageAction(res);
       return;
     }
   } catch {
@@ -385,12 +284,6 @@ function syncFrameTheme(): void {
   } satisfies HostToFrameMessage);
 }
 colorPreference.addEventListener('change', syncFrameTheme);
-
-function watchChatPointer(): void {
-  if (dockHovered && !geminiPane.hidden) {
-    framePort?.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_WATCH_POINTER' } satisfies HostToFrameMessage);
-  }
-}
 
 function waitForFrameReady(timeoutMs = READY_TIMEOUT_MS): Promise<boolean> {
   if (framePort) return Promise.resolve(true);
@@ -523,10 +416,6 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   port.onmessage = (reply: MessageEvent<unknown>) => {
     const result = reply.data as Partial<FrameToHostMessage> | null;
     if (port !== framePort || result?.source !== FRAME_MESSAGE_SOURCE) return;
-    if (result.type === 'FRAME_POINTER_ENTER' && !geminiPane.hidden && dockHovered) {
-      scheduleDockCollapse();
-      return;
-    }
     if (result.type !== 'FRAME_SEND_RESULT' || typeof result.jobId !== 'string' || typeof result.ok !== 'boolean') return;
     const waiter = sendWaiters.get(result.jobId);
     if (waiter) {
@@ -535,93 +424,42 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
     }
   };
   syncFrameTheme();
-  watchChatPointer();
   for (const resolve of readyWaiters) resolve();
   readyWaiters.clear();
 });
 
-// 悬浮靠近展开 / 移开收起 / 键盘与触屏交互
-window.addEventListener('keydown', (event) => {
-  lastInputWasKeyboard = true;
-  if (event.key === 'Escape' && floatingDock.dataset.expanded === 'true') {
-    collapseDockImmediately();
-    dockTrigger.focus();
-  }
-});
-
-window.addEventListener('pointerdown', (event) => {
-  lastInputWasKeyboard = false;
-  dockKeyboardFocus = false;
-  if (!floatingDock.contains(event.target as Node | null)) {
-    collapseDockImmediately();
-  }
-});
-
-function hoverDock(): void {
-  if (floatingDock.dataset.dragging) return;
-  if (dockHovered && dockCollapseTimer === null) return;
-  clearDockCollapseTimer();
-  dockHovered = true;
-  watchChatPointer();
-  syncDock();
-}
-
-function scheduleDockCollapse(): void {
-  clearDockCollapseTimer();
-  dockCollapseTimer = setTimeout(() => {
-    dockCollapseTimer = null;
-    dockHovered = false;
-    dockPinned = false;
-    syncDock();
-  }, DOCK_COLLAPSE_DELAY_MS);
-}
-
-floatingDock.addEventListener('mouseenter', hoverDock);
-floatingDock.addEventListener('mousemove', hoverDock);
-floatingDock.addEventListener('mouseleave', scheduleDockCollapse);
-
-floatingDock.addEventListener('focusin', (event) => {
-  if (lastInputWasKeyboard && event.target !== dockTrigger) {
-    clearDockCollapseTimer();
-    dockKeyboardFocus = true;
-    syncDock();
-  }
-});
-
-floatingDock.addEventListener('focusout', (event) => {
-  if (!floatingDock.contains(event.relatedTarget as Node | null)) {
-    dockKeyboardFocus = false;
-    dockPinned = false;
-    syncDock();
-  }
-});
-
-dockTrigger.addEventListener('keydown', (event) => {
-  if (event.key === 'Tab' && !event.shiftKey) {
-    dockKeyboardFocus = true;
-    syncDock();
-  }
-});
-
-dockTrigger.addEventListener('contextmenu', (event) => {
-  event.preventDefault();
-  clearDockCollapseTimer();
-  dockPinned = true;
-  syncDock();
-});
-
-engineToggleBtn.addEventListener('click', () => void toggleSummaryMode());
-
 summaryView.addEventListener('click', () => {
   showChat(false);
-  if (lastInputWasKeyboard) chatView.focus();
+  hideStatus();
+  sourceTitle.focus();
 });
 
-chatView.addEventListener('click', () => {
-  showChat(true);
-  if (!drainingQueue) void loadGeminiFrame('open');
-  if (lastInputWasKeyboard) summaryView.focus();
-});
+async function handlePageAction(tab: ActiveTabResult, pending?: PendingPageAction): Promise<void> {
+  if (tab.tabId === undefined || !pending?.id || pending.url !== tab.url) return;
+  if (pending.panelPath && chrome.runtime.getURL(pending.panelPath) !== location.href) return;
+  const action = (await chrome.runtime.sendMessage({
+    type: 'CLAIM_PAGE_PANEL_ACTION', tabId: tab.tabId, id: pending.id,
+  } satisfies RuntimeMessage).catch(() => undefined)) as PendingPageAction | undefined;
+  if (!action || activeTab?.tabId !== tab.tabId || activeTab?.url !== action.url) return;
+
+  if (action.action === 'chat') {
+    showChat(true);
+    if (!drainingQueue) void loadGeminiFrame('open');
+    return;
+  }
+  showChat(false);
+  refreshPanel();
+  await startSummary();
+}
+
+async function checkPageAction(tab: ActiveTabResult): Promise<void> {
+  if (tab.tabId === undefined) return;
+  const key = pageActionKey(tab.tabId);
+  const stored = await chrome.storage.session.get(key).catch(() => undefined);
+  if (activeTab?.tabId === tab.tabId && activeTab?.url === tab.url) {
+    await handlePageAction(tab, stored?.[key] as PendingPageAction | undefined);
+  }
+}
 
 statusCloseBtn.addEventListener('click', hideStatus);
 
@@ -632,7 +470,7 @@ grantSite.addEventListener('click', async () => {
   const allowed = await chrome.permissions.request({ origins: [protocol + '//' + hostname + '/*'] })
     .catch(() => false);
   if (activeTab?.tabId !== tabId || activeTab?.url !== url) return;
-  if (allowed && getEngineAvailability(activeTab).active === 'lorelab-local') {
+  if (allowed && selectedMode(activeTab) === 'lorelab-local') {
     void startSummary();
   } else {
     hideStatus();
@@ -640,21 +478,20 @@ grantSite.addEventListener('click', async () => {
 });
 
 async function startSummary(): Promise<void> {
-  if (dockTrigger.getAttribute('aria-disabled') === 'true') return;
-  collapseDockImmediately();
+  if (!canStartSummary) return;
   startingSummary = true;
-  hideStatus();
+  showStatus('正在准备总结…', 'info');
   refreshPanel();
   try {
-    const availability = getEngineAvailability(activeTab);
+    const mode = selectedMode(activeTab);
     const listingState =
-      activeTab?.listingPlatform && availability.active === 'lorelab-local'
+      activeTab?.listingPlatform && mode === 'lorelab-local'
         ? getLocalSummaryForTab(localSummary, activeTab)
         : undefined;
     const result = (await chrome.runtime.sendMessage({
       type: 'SUMMARIZE_CURRENT',
       tabId: panelTabId ?? activeTab?.tabId,
-      mode: availability.active ?? undefined,
+      mode,
       pageUrl: activeTab?.isSummarizableWebpage ? activeTab.url ?? undefined : undefined,
       video: listingState
         ? { url: listingState.url, title: listingState.title, listing: listingState.listing }
@@ -671,6 +508,7 @@ async function startSummary(): Promise<void> {
       return;
     }
     showChat(false);
+    hideStatus();
   } catch {
     showStatus('无法读取当前标签页信息，请重试', 'error');
   } finally {
@@ -678,8 +516,6 @@ async function startSummary(): Promise<void> {
     refreshPanel();
   }
 }
-
-dockTrigger.addEventListener('click', () => void startSummary());
 
 newChatBtn.addEventListener('click', () => {
   hideStatus();
@@ -702,6 +538,10 @@ chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {
 
 chrome?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName === 'session') {
+    if (activeTab?.tabId !== undefined) {
+      const pending = changes[pageActionKey(activeTab.tabId)]?.newValue as PendingPageAction | undefined;
+      if (pending) void handlePageAction(activeTab, pending);
+    }
     if (LOCAL_SUMMARY_STORAGE_KEY in changes) {
       localSummary = changes[LOCAL_SUMMARY_STORAGE_KEY].newValue as LocalSummaryState | undefined;
       if (getLocalSummaryForTab(localSummary, activeTab)?.phase === 'collecting') showChat(false);

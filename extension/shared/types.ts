@@ -13,12 +13,25 @@ export const PENDING_JOB_STORAGE_KEY = 'pendingSummarizeJob';
 export const PENDING_JOB_MAX_AGE_MS = 60_000;
 export const WEBPAGE_MODE_STORAGE_KEY = 'lorelabWebpageSummaryMode';
 export const YOUTUBE_MODE_STORAGE_KEY = 'lorelabYoutubeSummaryMode';
+export const SUMMARY_MODE_KEYS = [YOUTUBE_MODE_STORAGE_KEY, WEBPAGE_MODE_STORAGE_KEY];
+
+export const pageActionKey = (tabId: number) => `lorelabPageAction:${tabId}`;
+export const dockSiteKey = (origin: string) => `lorelabDockHidden:${origin}`;
 
 export const HOST_MESSAGE_SOURCE = 'gemini-sidepanel-host';
 export const FRAME_MESSAGE_SOURCE = 'gemini-sidepanel-frame';
 
 export type SummaryMode = 'gemini' | 'lorelab-local';
 export type SummaryTargetKind = 'youtube' | 'webpage';
+export type PagePanelAction = 'summarize' | 'chat';
+
+export interface PendingPageAction {
+  id: string;
+  action: PagePanelAction;
+  url: string;
+  panelPath?: string;
+  createdAt: number;
+}
 
 export interface SummarizeJob {
   id: string;
@@ -65,6 +78,20 @@ export type RuntimeMessage =
       type: 'REGISTER_VIDEO_PANEL';
     }
   | {
+      type: 'PAGE_PANEL_ACTION';
+      action: PagePanelAction;
+    }
+  | {
+      type: 'CLAIM_PAGE_PANEL_ACTION';
+      tabId: number;
+      id: string;
+    }
+  | {
+      type: 'CAPTURE_PAGE_TEXT';
+      url: string;
+      limit: number;
+    }
+  | {
       type: 'GET_ACTIVE_TAB';
       captureText?: boolean;
       tabId?: number;
@@ -88,10 +115,6 @@ export type RuntimeMessage =
 export type HostToFrameMessage =
   | {
       source: typeof HOST_MESSAGE_SOURCE;
-      type: 'HOST_WATCH_POINTER';
-    }
-  | {
-      source: typeof HOST_MESSAGE_SOURCE;
       type: 'HOST_SET_THEME';
       dark: boolean;
     }
@@ -105,7 +128,7 @@ export type HostToFrameMessage =
 export type FrameToHostMessage =
   | {
       source: typeof FRAME_MESSAGE_SOURCE;
-      type: 'FRAME_READY' | 'FRAME_POINTER_ENTER';
+      type: 'FRAME_READY';
     }
   | {
       source: typeof FRAME_MESSAGE_SOURCE;

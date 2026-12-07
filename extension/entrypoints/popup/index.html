@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="color-scheme" content="light dark"/>
+    <link rel="stylesheet" href="./style.css"/>
+    <title>LoreLab 设置</title>
+  </head>
+  <body>
+    <header><img src="/icon/soot-mark.png" alt=""/><h1>LoreLab</h1></header>
+    <main>
+      <label class="setting">
+        <span>在此网站显示煤球 <small id="site"></small></span>
+        <input id="show-dock" type="checkbox" role="switch" disabled/>
+      </label>
+      <div class="engines" aria-label="默认总结引擎">
+        <label class="setting">
+          <span>网页总结</span>
+          <select id="webpage-mode" disabled><option value="gemini">Gemini</option><option value="lorelab-local">Soota</option></select>
+        </label>
+        <label class="setting">
+          <span>YouTube 总结</span>
+          <select id="youtube-mode" disabled><option value="gemini">Gemini</option><option value="lorelab-local">Soota</option></select>
+        </label>
+      </div>
+      <button id="open-panel" type="button" disabled>打开侧栏</button>
+      <p id="notice" role="status" hidden></p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

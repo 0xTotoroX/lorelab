@@ -1,0 +1,194 @@
+/* Styles live inside the webpage dock shadow root. */
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  overflow: clip;
+  pointer-events: none;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+#floating-dock {
+  --paper: #fafaf8;
+  --ink: #222321;
+  --focus: #346bb0;
+  --rule: #dedfda;
+  --dock-surface: #fafaf8e6;
+  --dock-hover: #eeeee9;
+  --dock-shadow: 0 2px 10px #12171e18;
+}
+@media (prefers-color-scheme: dark) {
+  #floating-dock {
+    --paper: #262728;
+    --ink: #f1f1ee;
+    --focus: #9bc6ff;
+    --rule: #3b3c3e;
+    --dock-surface: #2c2d2feb;
+    --dock-hover: #414244;
+    --dock-shadow: 0 2px 10px #0006;
+  }
+  #dock-trigger img, .engine-mark--soota { filter: drop-shadow(0 1px 6px #ffffff4d); }
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled { cursor: default; opacity: .56; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+svg {
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.dock-action, #dock-notice {
+  border: 1px solid var(--rule);
+  background: var(--dock-surface);
+  backdrop-filter: blur(16px);
+  color: var(--ink);
+  box-shadow: var(--dock-shadow);
+}
+#dock-notice {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + 8px);
+  width: max-content;
+  max-width: min(240px, calc(100vw - 32px));
+  padding: 8px 12px;
+  border-radius: 12px;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+#floating-dock[data-edge="left"] #dock-notice { inset-inline: 0 auto; }
+#floating-dock[data-edge="top"] #dock-notice { inset-block: calc(100% + 8px) auto; }
+
+/* 以小煤球为拖动手柄，展开时保留锚点。 */
+#floating-dock {
+  --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
+  --dock-icon-size: calc(var(--dock-button-size) / 2);
+  --dock-peek-offset: calc(50% + var(--dock-edge-inset));
+  position: absolute;
+  pointer-events: auto;
+  bottom: 16px;
+  right: 0;
+  width: var(--dock-button-size);
+  height: var(--dock-button-size);
+  user-select: none;
+  transition: translate 160ms ease-out, opacity 160ms ease-out, filter 160ms ease-out;
+}
+#floating-dock::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
+#floating-dock[data-edge]::before { border-radius: 0; }
+#floating-dock[data-edge="left"] { --dock-peek-x: calc(-1 * var(--dock-peek-offset)); }
+#floating-dock[data-edge="right"] { --dock-peek-x: var(--dock-peek-offset); }
+#floating-dock[data-edge="top"] { --dock-peek-y: calc(-1 * var(--dock-peek-offset)); }
+#floating-dock[data-edge="bottom"] { --dock-peek-y: var(--dock-peek-offset); }
+#floating-dock[data-edge][data-expanded="false"]:not([data-dragging], :active, :has(:focus-visible)) {
+  translate: var(--dock-peek-x, 0px) var(--dock-peek-y, 0px);
+  opacity: .62;
+  filter: saturate(.55);
+}
+.dock-pill { position: relative; height: 100%; }
+#dock-trigger,
+.dock-action {
+  width: var(--dock-button-size);
+  height: var(--dock-button-size);
+  min-width: 0;
+  min-height: 0;
+  border-radius: 50%;
+  padding: 0;
+}
+#dock-trigger {
+  --dock-icon-size: var(--dock-button-size);
+  flex: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: transform 150ms ease-out;
+}
+#dock-trigger:hover:not(:disabled),
+#dock-trigger:active:not(:disabled) { background: transparent; }
+#dock-trigger img,
+.dock-action > :is(svg, img) {
+  width: var(--dock-icon-size);
+  height: var(--dock-icon-size);
+  flex: none;
+  pointer-events: none;
+}
+#floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
+#floating-dock[data-dragging], #floating-dock[data-dragging] .dock-bar { transition: none; }
+
+.dock-bar {
+  position: absolute;
+  display: flex;
+  isolation: isolate;
+  width: var(--dock-button-size);
+  max-height: calc(100dvh - 12px);
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: center;
+  transform: scale(.82);
+  transition: opacity 140ms, transform 230ms cubic-bezier(.2,.82,.24,1), visibility 0s 200ms;
+}
+#floating-dock[data-expanded="true"] .dock-bar {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+.dock-commands { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dock-commands {
+  width: calc(100% + 20px);
+  margin: -6px -10px;
+  padding: 6px 10px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.dock-commands > * { flex: none; }
+.dock-commands :focus-visible { outline-offset: -2px; }
+.dock-action .engine-mark { display: none; }
+#engine-toggle-btn[data-engine="gemini"] .engine-mark--gemini,
+#engine-toggle-btn[data-engine="lorelab-local"] .engine-mark--soota { display: block; }
+.engine-mark--gemini { fill: url(#gemini-mark-color); stroke: none; }
+.dock-action:hover:not(:disabled) {
+  background: var(--dock-hover);
+  color: var(--ink);
+}
+.dock-pill button:active:not(:disabled) { transform: scale(.96); opacity: 1; }
+
+.dock-bar::before {
+  z-index: -1;
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .dock-action, #dock-notice {
+    background: var(--paper);
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-bar, #floating-dock, #dock-trigger { transition: none; }
+  .dock-pill button:active:not(:disabled) { transform: none; }
+}

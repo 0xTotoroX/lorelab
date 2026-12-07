@@ -8,10 +8,8 @@
   --error: #a42d26;
   --focus: #346bb0;
   --dock-surface: color-mix(in srgb, var(--paper) 90%, transparent);
-  --dock-hover: color-mix(in srgb, var(--paper) 82%, var(--ink) 9%);
   --dock-shadow: 0 2px 10px #12171e18;
   --gutter: clamp(16px, 6vw, 28px);
-  --dock-clearance: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -25,12 +23,9 @@
     --error: #ffaaa2;
     --focus: #9bc6ff;
     --dock-surface: color-mix(in srgb, var(--wash) 92%, transparent);
-    --dock-hover: color-mix(in srgb, var(--wash) 82%, var(--ink) 12%);
     --dock-shadow: 0 2px 10px #0006;
   }
-  .mark img,
-  .engine-mark--soota,
-  #dock-trigger img {
+  .mark img {
     filter: drop-shadow(0 1px 6px #ffffff36);
   }
 }
@@ -91,7 +86,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   display: flex;
   flex-direction: column;
   overflow: auto;
-  padding: 20px var(--gutter) var(--dock-clearance);
+  padding: 20px var(--gutter) 28px;
 }
 
 .source, .summary-prose {
@@ -127,8 +122,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 [data-phase="collecting"] .mark img,
 [data-phase="summarizing"] .mark img,
-[data-phase="validating"] .mark img,
-#floating-dock[data-busy="true"] #dock-trigger img {
+[data-phase="validating"] .mark img {
   animation: thinking 1.6s ease-in-out infinite;
 }
 
@@ -168,7 +162,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 #local-source { flex: none; align-self: center; text-decoration: none; margin-top: 12px; }
 
 /* 浮层沿用侧栏底色，轻微模糊滚动经过的文字。 */
-#status-bar, .dock-action {
+#status-bar {
   background: var(--dock-surface);
   backdrop-filter: blur(16px);
   border: 1px solid var(--rule);
@@ -178,7 +172,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 #status-bar {
   position: fixed;
-  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  bottom: 16px;
   right: 16px;
   z-index: 22;
   display: flex;
@@ -194,126 +188,21 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 #grant-site { flex: none; color: var(--ink); background: var(--wash); }
 #status-close-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; flex: none; }
 
-/* 以小煤球为拖动手柄，展开时保留锚点。 */
-#floating-dock {
-  --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
-  --dock-icon-size: calc(var(--dock-button-size) / 2);
-  --dock-peek-offset: calc(50% + var(--dock-edge-inset));
-  position: fixed;
-  bottom: 16px;
-  right: 16px;
-  width: var(--dock-button-size);
-  height: var(--dock-button-size);
-  z-index: 20;
-  user-select: none;
-  transition: translate 160ms ease-out, opacity 160ms ease-out, filter 160ms ease-out;
-}
-#floating-dock::before {
-  content: "";
-  position: absolute;
-  inset: -8px;
-  border-radius: 50%;
-}
-#floating-dock[data-edge]::before { border-radius: 0; }
-#floating-dock[data-edge="left"] { --dock-peek-x: calc(-1 * var(--dock-peek-offset)); }
-#floating-dock[data-edge="right"] { --dock-peek-x: var(--dock-peek-offset); }
-#floating-dock[data-edge="top"] { --dock-peek-y: calc(-1 * var(--dock-peek-offset)); }
-#floating-dock[data-edge="bottom"] { --dock-peek-y: var(--dock-peek-offset); }
-#floating-dock[data-edge][data-expanded="false"]:not([data-dragging], :active, :has(:focus-visible)) {
-  translate: var(--dock-peek-x, 0px) var(--dock-peek-y, 0px);
-  opacity: .62;
-  filter: saturate(.55);
-}
-.dock-pill { position: relative; height: 100%; }
-#dock-trigger,
-.dock-action {
-  width: var(--dock-button-size);
-  height: var(--dock-button-size);
-  min-width: 0;
-  min-height: 0;
-  border-radius: 50%;
-  padding: 0;
-}
-#dock-trigger {
-  --dock-icon-size: var(--dock-button-size);
-  flex: none;
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  cursor: grab;
-  touch-action: none;
-  transition: transform 150ms ease-out;
-}
-#dock-trigger:hover:not(:disabled),
-#dock-trigger:active:not(:disabled) { background: transparent; }
-#dock-trigger img,
-.dock-action > :is(svg, img) {
-  width: var(--dock-icon-size);
-  height: var(--dock-icon-size);
-  flex: none;
-  pointer-events: none;
-}
-#floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
-#floating-dock[data-dragging], #floating-dock[data-dragging] .dock-bar { transition: none; }
-/* 跨进程的 Gemini iframe 会在快速拖动时接走指针。 */
-body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-events: none; }
-
-.dock-bar {
-  position: absolute;
+#gemini-pane { display: flex; flex-direction: column; }
+#gemini-frame { flex: 1; height: auto; min-height: 0; }
+#chat-controls {
   display: flex;
-  isolation: isolate;
-  width: var(--dock-button-size);
-  max-height: calc(100dvh - 12px);
-  visibility: hidden;
-  pointer-events: none;
-  opacity: 0;
-  transform-origin: center;
-  transform: scale(.82);
-  transition: opacity 140ms, transform 230ms cubic-bezier(.2,.82,.24,1), visibility 0s 200ms;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px var(--gutter) 8px;
 }
-#floating-dock[data-expanded="true"] .dock-bar {
-  visibility: visible;
-  pointer-events: auto;
-  opacity: 1;
-  transform: none;
-  transition-delay: 0s;
-}
-.dock-commands,
-.dock-view-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.dock-commands {
-  width: calc(100% + 20px);
-  margin: -6px -10px;
-  padding: 6px 10px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.dock-commands > * { flex: none; }
-.dock-commands :focus-visible { outline-offset: -2px; }
-.dock-action .engine-mark { display: none; }
-#engine-toggle-btn[data-engine="gemini"] .engine-mark--gemini,
-#engine-toggle-btn[data-engine="lorelab-local"] .engine-mark--soota { display: block; }
-.engine-mark--gemini { fill: url(#gemini-mark-color); stroke: none; }
-.dock-action:hover:not(:disabled) {
-  background: var(--dock-hover);
-  color: var(--ink);
-}
-.dock-pill button:active:not(:disabled) { transform: scale(.96); opacity: 1; }
+#chat-controls button { min-height: 32px; }
+#source-title:focus { outline: none; }
 
-.dock-bar::before {
-  z-index: -1;
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  #status-bar, .dock-action {
-    --dock-surface: var(--paper);
-    backdrop-filter: none;
-    box-shadow: none;
-  }
+  #status-bar { background: var(--paper); backdrop-filter: none; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  button, #local-source, .dock-bar, #floating-dock, #dock-trigger { transition: none; }
-  .mark img, #floating-dock #dock-trigger img { animation: none; }
-  .dock-pill button:active:not(:disabled) { transform: none; }
+  button, #local-source { transition: none; }
+  .mark img { animation: none; }
 }

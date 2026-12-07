@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Gemini 提示词、视频识别与本机消息会话
- * [OUTPUT]: 视频与网页双引擎总结调度、侧栏绑定和快捷键，列表页由封面按钮指定视频
+ * [OUTPUT]: 视频和网页总结调度、网页操作与侧栏绑定、快捷键
  * [POS]: extension/entrypoints 的后台调度中心，连接 video.content、commands 与 sidepanel
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -11,11 +11,15 @@ import {
   isSummarizableWebpageUrl,
 } from '../shared/prompt';
 import { startLocalSummary, type LocalSummaryRequest } from '../shared/local-summary';
+import { readPageText } from '../shared/page-text';
 import {
   PENDING_JOB_STORAGE_KEY,
+  PENDING_JOB_MAX_AGE_MS,
   WEBPAGE_MODE_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
+  pageActionKey,
   type ActiveTabResult,
+  type PendingPageAction,
   type RuntimeMessage,
   type SummarizeJob,
   type SummaryDispatchResult,
@@ -24,6 +28,24 @@ import {
 import { getVideoListingPlatform, identifyVideo, type VideoPlatform } from '../shared/video';
 
 const MAX_WEBPAGE_CAPTURE_CHARS = 8_000;
+const pageActionWrites = new Map<number, Promise<unknown>>();
+
+function updatePageAction<T>(tabId: number, update: () => Promise<T>): Promise<T> {
+  const next = (pageActionWrites.get(tabId) ?? Promise.resolve()).catch(() => {}).then(update);
+  pageActionWrites.set(tabId, next);
+  return next.finally(() => {
+    if (pageActionWrites.get(tabId) === next) pageActionWrites.delete(tabId);
+  });
+}
+
+async function claimPageAction(tabId: number, id: string, panelUrl?: string): Promise<PendingPageAction | undefined> {
+  const key = pageActionKey(tabId);
+  const stored = await chrome.storage.session.get(key);
+  const pending = stored[key] as PendingPageAction | undefined;
+  if (pending?.id !== id || (pending.panelPath && chrome.runtime.getURL(pending.panelPath) !== panelUrl)) return;
+  await chrome.storage.session.remove(key);
+  if (Date.now() - pending.createdAt <= PENDING_JOB_MAX_AGE_MS) return pending;
+}
 
 function openSidePanelSync(tab?: chrome.tabs.Tab): void {
   if (tab?.id !== undefined) {
@@ -47,24 +69,24 @@ async function getStoredMode(key: string): Promise<SummaryMode> {
 
 const MAX_LOCAL_BYTES = 200_000;
 
-async function captureTabText(tabId?: number, pageUrl?: string): Promise<string | undefined> {
-  if (tabId === undefined) {
-    return undefined;
-  }
+async function captureTabText(tabId: number | undefined, url: string, fullPage = false): Promise<string | undefined> {
+  if (tabId === undefined) return;
+  // 多读一个字符以识别超长正文，避免把截断的文章当作全文。
+  const limit = fullPage ? MAX_LOCAL_BYTES + 1 : MAX_WEBPAGE_CAPTURE_CHARS;
+  const response = await chrome.tabs?.sendMessage?.(tabId, { type: 'CAPTURE_PAGE_TEXT', url, limit } satisfies RuntimeMessage,
+    { frameId: 0 }).catch(() => undefined) as { text?: string } | undefined;
+  if (response) return response.text;
+
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId },
-      func: (limit: number, expectedUrl: string) => {
-        if (expectedUrl && location.href !== expectedUrl) return undefined;
-        return document.body?.innerText?.trim().slice(0, limit) || undefined;
-      },
-      // 多读一个字符以识别超长正文，避免把截断的文章当作全文。
-      args: [pageUrl ? MAX_LOCAL_BYTES + 1 : MAX_WEBPAGE_CAPTURE_CHARS, pageUrl ?? ''],
+      func: readPageText,
+      args: [limit, url],
     });
     const text = results[0]?.result;
     return typeof text === 'string' && text.length > 0 ? text : undefined;
   } catch (error) {
-    if (pageUrl) throw error;
+    if (fullPage) throw error;
     return undefined;
   }
 }
@@ -143,7 +165,7 @@ async function queueSummarizeJob(
     if (mode === 'lorelab-local') {
       let text: string | undefined;
       try {
-        text = await captureTabText(tab.id, rawUrl);
+        text = await captureTabText(tab.id, rawUrl, true);
       } catch {
         return { ok: false, needsPageAccess: true, message: '请允许读取本站正文，或按 Alt+Shift+Y 单次总结。' };
       }
@@ -157,7 +179,7 @@ async function queueSummarizeJob(
         title: cleanTitle || new URL(rawUrl).hostname, pageTabId: tab.id,
       }, text);
     }
-    const pageText = await captureTabText(tab.id);
+    const pageText = await captureTabText(tab.id, rawUrl);
     const job: SummarizeJob = {
       id: crypto.randomUUID(),
       tabId: tab.id,
@@ -187,7 +209,7 @@ function resolveTab(tabId?: number): Promise<chrome.tabs.Tab | undefined> {
 export default defineBackground(() => {
   const configureSidePanelBehavior = () => {
     void chrome.sidePanel
-      .setPanelBehavior({ openPanelOnActionClick: true })
+      .setPanelBehavior({ openPanelOnActionClick: false })
       .catch(() => {});
   };
 
@@ -202,10 +224,31 @@ export default defineBackground(() => {
 
       if (message.type === 'REGISTER_VIDEO_PANEL') {
         const tabId = sender.tab?.id;
-        if (tabId === undefined) return false;
+        if (tabId === undefined || sender.frameId !== 0) return false;
         void chrome.sidePanel.setOptions({ tabId, path: `sidepanel.html?tabId=${tabId}` })
           .then(() => sendResponse({ ok: true }))
           .catch(() => sendResponse({ ok: false }));
+        return true;
+      }
+
+      if (message.type === 'PAGE_PANEL_ACTION') {
+        const tabId = sender.tab?.id;
+        const url = sender.url;
+        if (sender.frameId !== 0 || tabId === undefined || !url ||
+            (!identifyVideo(url) && !isSummarizableWebpageUrl(url)) ||
+            (message.action !== 'chat' && message.action !== 'summarize')) return false;
+
+        // 直接响应网页按钮的用户手势，侧栏就绪后再领取动作。
+        const opened = chrome.sidePanel.open({ tabId });
+        void opened.then(() => updatePageAction(tabId, async () => {
+          const options = await chrome.sidePanel.getOptions({ tabId });
+          const pending: PendingPageAction = {
+            id: crypto.randomUUID(), action: message.action, url,
+            panelPath: options.path, createdAt: Date.now(),
+          };
+          await chrome.storage.session.set({ [pageActionKey(tabId)]: pending });
+        })).then(() => sendResponse({ ok: true }))
+          .catch(() => sendResponse({ ok: false, message: '无法打开 LoreLab 侧栏。' }));
         return true;
       }
 
@@ -236,6 +279,11 @@ export default defineBackground(() => {
       }
 
       const fromSidePanel = sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
+      if (message.type === 'CLAIM_PAGE_PANEL_ACTION' && fromSidePanel) {
+        void updatePageAction(message.tabId, () => claimPageAction(message.tabId, message.id, sender.url))
+          .then(sendResponse, () => sendResponse(undefined));
+        return true;
+      }
       if (message.type === 'START_LOCAL_SUMMARY' && fromSidePanel) {
         void chrome.tabs.get(message.tabId)
           .then((tab) => queueSummarizeJob(tab, { modeOverride: 'lorelab-local', directReturn: true }))
@@ -305,7 +353,7 @@ export default defineBackground(() => {
             listingPlatform,
             isSummarizableWebpage,
             title: active?.title,
-            pageText: isSummarizableWebpage && message.captureText ? await captureTabText(active?.id) : undefined,
+            pageText: isSummarizableWebpage && message.captureText ? await captureTabText(active?.id, rawUrl) : undefined,
           };
           sendResponse(result);
         }).catch(() => sendResponse(undefined));
