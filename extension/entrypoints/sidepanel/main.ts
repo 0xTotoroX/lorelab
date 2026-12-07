@@ -45,7 +45,6 @@ const DOCK_COLLAPSE_DELAY_MS = 140;
 const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
-const summarizeBtn = document.getElementById('summarize-btn') as HTMLButtonElement;
 const engineToggleBtn = document.getElementById('engine-toggle-btn') as HTMLButtonElement;
 const engineMenu = document.getElementById('engine-menu') as HTMLDivElement;
 const engineGeminiBtn = document.getElementById('engine-gemini') as HTMLButtonElement;
@@ -67,7 +66,7 @@ const geminiPane = document.getElementById('gemini-pane') as HTMLElement;
 const summaryPane = document.getElementById('summary-pane') as HTMLElement;
 const sourceTitle = document.getElementById('source-title') as HTMLElement;
 const sourceDetail = document.getElementById('source-detail') as HTMLElement;
-const actionLabel = document.getElementById('action-label') as HTMLElement;
+const providerLabel = document.getElementById('provider-label') as HTMLElement;
 const localStatus = document.getElementById('local-status') as HTMLParagraphElement;
 const localResult = document.getElementById('local-result') as HTMLElement;
 const localSource = document.getElementById('local-source') as HTMLAnchorElement;
@@ -161,7 +160,6 @@ function syncDock(): void {
   const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
   floatingDock.dataset.expanded = String(expanded);
   dockTrigger.setAttribute('aria-expanded', String(expanded));
-  dockTrigger.tabIndex = expanded ? -1 : 0;
   if (!expanded && (dockBar.contains(document.activeElement) || engineMenu.contains(document.activeElement))) {
     dockTrigger.focus({ preventScroll: true });
   }
@@ -207,6 +205,7 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
   const label = hasAnyEngine
     ? `切换可用引擎（当前：${engineLabel(availability.active)}）`
     : '当前页面无可用引擎';
+  providerLabel.textContent = hasAnyEngine ? engineLabel(availability.active) : '总结引擎';
   engineToggleBtn.title = label;
   engineToggleBtn.setAttribute('aria-label', label);
 
@@ -223,10 +222,16 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
   }
 }
 
+function updateSummaryTrigger(label: string, disabled: boolean): void {
+  dockTrigger.setAttribute('aria-label', label);
+  dockTrigger.setAttribute('aria-disabled', String(disabled));
+  dockTrigger.title = label;
+}
+
 function refreshPanel(): void {
   if (!activeTab) {
     updateEngineControls({ gemini: false, local: false, active: null }, false);
-    summarizeBtn.disabled = true;
+    updateSummaryTrigger('正在识别当前页面', true);
     floatingDock.dataset.busy = 'false';
     syncDock();
     return;
@@ -251,25 +256,13 @@ function refreshPanel(): void {
   floatingDock.dataset.busy = String(busy);
   updateEngineControls(availability, busy);
 
-  summarizeBtn.disabled = Boolean(
-    listingNeedsPick || blocked || unsupported || busy,
-  );
-  if (listingNeedsPick) {
-    summarizeBtn.title = '请将鼠标移到视频封面，点击左上角小煤球总结';
-  } else if (blocked) {
-    summarizeBtn.title = blocked;
-  } else if (unsupported) {
-    summarizeBtn.title = '当前页面无法总结';
-  } else {
-    summarizeBtn.title = `使用 ${engineLabel(availability.active)} 总结`;
-  }
+  const action = complete ? '重新总结' : part > 1 ? `总结第 ${part} P` : '总结';
+  const unavailable = blocked ||
+    (listingNeedsPick ? '请点击视频封面左上角的小煤球总结' : undefined) ||
+    (unsupported ? '当前页面无法总结' : undefined) ||
+    (busy ? '正在总结' : undefined);
+  updateSummaryTrigger(unavailable || `使用 ${engineLabel(availability.active)} ${action}`, Boolean(unavailable));
   newChatBtn.disabled = drainingQueue;
-
-  actionLabel.textContent = complete
-    ? '重新总结'
-    : part > 1
-      ? `总结第 ${part} P`
-      : '总结';
 
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
   localStatus.hidden = !blocked && (!phase || complete);
@@ -595,14 +588,18 @@ floatingDock.addEventListener('focusout', (event) => {
   }
 });
 
-dockTrigger.addEventListener('click', (event) => {
+dockTrigger.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && !event.shiftKey) {
+    dockKeyboardFocus = true;
+    syncDock();
+  }
+});
+
+dockTrigger.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
   clearDockCollapseTimer();
   dockPinned = true;
   syncDock();
-  if (event.detail === 0) {
-    const buttons = Array.from(dockBar.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-    buttons.find((button) => !button.closest('[hidden]'))?.focus();
-  }
 });
 
 engineToggleBtn.addEventListener('click', (event) => {
@@ -651,14 +648,15 @@ grantSite.addEventListener('click', async () => {
     .catch(() => false);
   if (activeTab?.tabId !== tabId || activeTab?.url !== url) return;
   if (allowed && getEngineAvailability(activeTab).active === 'lorelab-local') {
-    summarizeBtn.click();
+    void startSummary();
   } else {
     hideStatus();
   }
 });
 
-summarizeBtn.addEventListener('click', async () => {
-  closeEngineMenu();
+async function startSummary(): Promise<void> {
+  if (dockTrigger.getAttribute('aria-disabled') === 'true') return;
+  collapseDockImmediately();
   startingSummary = true;
   hideStatus();
   refreshPanel();
@@ -694,7 +692,9 @@ summarizeBtn.addEventListener('click', async () => {
     startingSummary = false;
     refreshPanel();
   }
-});
+}
+
+dockTrigger.addEventListener('click', () => void startSummary());
 
 newChatBtn.addEventListener('click', () => {
   closeEngineMenu();
