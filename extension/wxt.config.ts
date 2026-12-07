@@ -4,7 +4,7 @@ export default defineConfig({
   manifest: {
     name: 'LoreLab',
     description: 'LoreLab 浏览器扩展：侧边栏 Gemini 网页/视频总结与本地 LoreLab 协作',
-    version: '0.1.0',
+    version: '0.2.0',
     permissions: [
       'sidePanel',
       'declarativeNetRequest',

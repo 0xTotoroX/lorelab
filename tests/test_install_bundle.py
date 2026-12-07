@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from lorelab import __version__
 from test_install import PACKAGING, common, fixture_source, installer, put
 
 spec = importlib.util.spec_from_file_location("lorelab_builder", PACKAGING / "build_release.py")
@@ -80,7 +81,7 @@ class BundleTests(unittest.TestCase):
     def test_product_wheel_has_lorelab_entry_local_soota_and_markdown_parser(self):
         metadata = tomllib.loads((PACKAGING.parent / "pyproject.toml").read_text())
         self.assertEqual(metadata["project"]["name"], "lorelab")
-        self.assertEqual(metadata["project"]["version"], "0.1.0")
+        self.assertEqual(metadata["project"]["version"], __version__)
         self.assertEqual(metadata["project"]["dependencies"],
                          ["soota>=0.1.0", "markdown-it-py>=3,<5", "tomlkit>=0.13,<1", "pyyaml>=6,<7",
                           "opencc==1.4.2"])
