@@ -235,6 +235,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   padding: 0;
 }
 #dock-trigger {
+  --dock-icon-size: var(--dock-button-size);
   flex: none;
   position: absolute;
   right: 0;
