@@ -100,7 +100,13 @@ def main():
     content.write_text("保存原文：工具经验测试，不做语义改写。\n", encoding="utf-8")
     run("ingest", [soota, "ingest", content, "--want", "context", "--max-cost", "0", "--json"])
     config = home / ".config/lorelab/config.json"
-    retained = [p for p in home.rglob("*") if p.is_file() and not p.is_relative_to(prefix)
+    # Windows can rewrite the PowerShell profile cache or remove WinINet files
+    # during repeat setup, independently of the files managed by LoreLab.
+    windows_state = home / "AppData/Local/Microsoft/Windows"
+    powershell_cache = windows_state / "PowerShell/StartupProfileData-NonInteractive"
+    wininet_cache = windows_state / "INetCache"
+    retained = [p for p in home.rglob("*") if p != powershell_cache and not p.is_relative_to(wininet_cache)
+                and p.is_file() and not p.is_relative_to(prefix)
                 and not any(part in {".cache", "Caches", "__pycache__"} for part in p.parts)
                 and not p.is_relative_to(home / ".agents") and not p.is_relative_to(home / ".local/bin")]
     # Go 的本地构建计数会随编译变化，不属于 CLI 配置、任务或内容产物。
@@ -108,10 +114,6 @@ def main():
                        home / "roaming/go/telemetry", home / "local/go/telemetry", home / ".config/go/telemetry"]
     counters = [p for p in retained if any(p.is_relative_to(folder) for folder in telemetry_roots)]
     retained = [p for p in retained if p not in counters]
-    # Windows PowerShell rewrites this startup profiling cache when a new shell runs.
-    # It is not a LoreLab configuration, task or source artifact.
-    powershell_cache = home / "AppData/Local/Microsoft/Windows/PowerShell/StartupProfileData-NonInteractive"
-    retained = [p for p in retained if p != powershell_cache]
     assert config in retained
 
     def snapshot(files=retained):
