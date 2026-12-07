@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 悬浮操作区、当前视图及侧栏可用尺寸
- * [OUTPUT]: 小煤球拖动、四边吸附、视图位置记忆和竖排操作区避让
+ * [OUTPUT]: 小煤球拖动、四边吸附、视图位置记忆和按钮列避让
  * [POS]: sidepanel 的悬浮布局，展开与键盘状态由 main 管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -22,7 +22,7 @@ function fraction(offset: number, range: number, snap: boolean): number {
 export function initDockPosition(dock: HTMLElement, collapse: () => void) {
   const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
-  const toggle = dock.querySelector<HTMLElement>('#engine-toggle-btn')!;
+  const commands = bar.querySelector<HTMLElement>('.dock-commands')!;
   const saved: Record<string, Point> = {};
   let key = summaryKey;
   let drag: { id: number; start: Point; origin: Point } | undefined;
@@ -42,8 +42,7 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
     const barX = clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth);
     const above = y - gap;
     const below = height - y - size - gap;
-    // 用收起引擎列表时的高度选方向，避免点击切换时整列跳到另一侧。
-    const placeAbove = above >= toggle.offsetTop + toggle.offsetHeight || above >= below;
+    const placeAbove = above >= commands.scrollHeight || above >= below;
     bar.style.maxHeight = Math.max(0, placeAbove ? above : below) + 'px';
     const barY = placeAbove ? above - bar.offsetHeight : y + size + gap;
     bar.style.left = barX - x + 'px';
