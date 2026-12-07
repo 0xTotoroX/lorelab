@@ -279,30 +279,15 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   font-size: .6875rem;
   line-height: 1.15;
 }
-.dock-action svg { width: 16px; height: 16px; }
-#engine-toggle-btn {
-  gap: 1px;
-  padding-bottom: 6px;
-  font-size: .625rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-#engine-toggle-btn > svg:first-child { width: 14px; height: 14px; }
-.dock-provider-title,
-#engine-toggle-btn[aria-expanded="true"] #provider-label { display: none; }
-#engine-toggle-btn[aria-expanded="true"] .dock-provider-title { display: inline; }
-#engine-toggle-btn .dock-provider-chevron {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: 4px;
-  width: 8px;
-  height: 8px;
+.dock-action svg { width: 20px; height: 20px; }
+.dock-action .dock-provider-chevron {
+  width: 10px;
+  height: 10px;
   opacity: .72;
-  transform: translateX(-50%);
   transition: transform 160ms ease;
 }
 #engine-toggle-btn[aria-expanded="true"] .dock-provider-chevron {
-  transform: translateX(-50%) rotate(180deg);
+  transform: rotate(180deg);
 }
 .dock-action:hover:not(:disabled),
 .engine-option:hover:not(:disabled),

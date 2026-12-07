@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
- * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球悬浮控制区
+ * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球图标操作区
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -67,7 +67,6 @@ const geminiPane = document.getElementById('gemini-pane') as HTMLElement;
 const summaryPane = document.getElementById('summary-pane') as HTMLElement;
 const sourceTitle = document.getElementById('source-title') as HTMLElement;
 const sourceDetail = document.getElementById('source-detail') as HTMLElement;
-const providerLabel = document.getElementById('provider-label') as HTMLElement;
 const localStatus = document.getElementById('local-status') as HTMLParagraphElement;
 const localResult = document.getElementById('local-result') as HTMLElement;
 const localSource = document.getElementById('local-source') as HTMLAnchorElement;
@@ -251,8 +250,6 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
   const label = hasAnyEngine
     ? `切换可用引擎（当前：${engineLabel(availability.active)}）`
     : '当前页面无可用引擎';
-  providerLabel.textContent = hasAnyEngine ? engineLabel(availability.active) : '总结引擎';
-  engineToggleBtn.title = label;
   engineToggleBtn.setAttribute('aria-label', label);
 
   engineGeminiBtn.disabled = !availability.gemini;
@@ -271,7 +268,6 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
 function updateSummaryTrigger(label: string, disabled: boolean): void {
   dockTrigger.setAttribute('aria-label', label);
   dockTrigger.setAttribute('aria-disabled', String(disabled));
-  dockTrigger.title = label;
 }
 
 function refreshPanel(): void {

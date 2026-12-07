@@ -65,6 +65,11 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   expect(chatActions.nextElementSibling).toBe(element('chat-view'));
   expect(actions?.lastElementChild).toBe(element('engine-menu'));
   expect(element('engine-menu').previousElementSibling).toBe(element('engine-toggle-btn'));
+  for (const button of element('floating-dock').querySelectorAll('#dock-trigger, .dock-action')) {
+    expect(button.textContent?.trim()).toBe('');
+    expect(button.hasAttribute('title')).toBe(false);
+    expect(button.getAttribute('aria-label')).toBeTruthy();
+  }
   expect(element('gemini-pane').children).toHaveLength(1);
   expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
   expect(chatActions.hidden).toBe(true);
@@ -152,7 +157,7 @@ it('expands the floating soot dock on hover, switches available engines from the
   expect(localOption.getAttribute('aria-checked')).toBe('true');
   expect(element('source-detail').textContent).toBe('YouTube · LoreLab');
   expect(storageLocalSet).toHaveBeenCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'lorelab-local' });
-  expect(element('provider-label').textContent).toBe('LoreLab');
+  expect(toggle.getAttribute('aria-label')).toContain('LoreLab');
   expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SUMMARIZE_CURRENT' }));
 
   toggle.focus();
@@ -296,7 +301,7 @@ it('shows just one title for a completed local summary and clears it on part cha
   sendMessage.mockResolvedValue({ ...tab, url: next, video: { platform: 'bilibili', url: next, part: 3 } });
   update(2, { url: next });
   await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
-  expect(element('dock-trigger').title).toBe('使用 LoreLab 总结第 3 P');
+  expect(element('dock-trigger').getAttribute('aria-label')).toBe('使用 LoreLab 总结第 3 P');
   expect(element('local-source').hidden).toBe(true);
 });
 
