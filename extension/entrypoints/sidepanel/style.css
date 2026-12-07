@@ -198,6 +198,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 #floating-dock {
   --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
   --dock-icon-size: calc(var(--dock-button-size) / 2);
+  --dock-peek-offset: calc(50% + var(--dock-edge-inset));
   position: fixed;
   bottom: 16px;
   right: 16px;
@@ -205,12 +206,23 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   height: var(--dock-button-size);
   z-index: 20;
   user-select: none;
+  transition: translate 160ms ease-out, opacity 160ms ease-out, filter 160ms ease-out;
 }
 #floating-dock::before {
   content: "";
   position: absolute;
   inset: -8px;
   border-radius: 50%;
+}
+#floating-dock[data-edge]::before { border-radius: 0; }
+#floating-dock[data-edge="left"] { --dock-peek-x: calc(-1 * var(--dock-peek-offset)); }
+#floating-dock[data-edge="right"] { --dock-peek-x: var(--dock-peek-offset); }
+#floating-dock[data-edge="top"] { --dock-peek-y: calc(-1 * var(--dock-peek-offset)); }
+#floating-dock[data-edge="bottom"] { --dock-peek-y: var(--dock-peek-offset); }
+#floating-dock[data-edge][data-expanded="false"]:not([data-dragging], :active, :has(:focus-visible)) {
+  translate: var(--dock-peek-x, 0px) var(--dock-peek-y, 0px);
+  opacity: .62;
+  filter: saturate(.55);
 }
 .dock-pill { position: relative; height: 100%; }
 #dock-trigger,
@@ -241,7 +253,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   pointer-events: none;
 }
 #floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
-#floating-dock[data-dragging] .dock-bar { transition: none; }
+#floating-dock[data-dragging], #floating-dock[data-dragging] .dock-bar { transition: none; }
 /* 跨进程的 Gemini iframe 会在快速拖动时接走指针。 */
 body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-events: none; }
 
@@ -300,7 +312,7 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  button, #local-source, .dock-bar, #dock-trigger { transition: none; }
+  button, #local-source, .dock-bar, #floating-dock, #dock-trigger { transition: none; }
   .mark img, #floating-dock #dock-trigger img { animation: none; }
   .dock-pill button:active:not(:disabled) { transform: none; }
 }
