@@ -201,6 +201,12 @@ cubox-cli folder list -o text
 
 **JSON output fields:** `id`, `nested_name`, `name`, `parent_id`, `uncategorized`
 
+### Protected folders
+
+Resolve the exact path with `folder list`. Run `folder protect --id FOLDER_ID` for each root, `folder protected` to inspect coverage, and `folder unprotect --id FOLDER_ID` to remove one explicit rule. Rules live under `~/.config/cubox-cli/protected-folders/`, scoped to the local user, server and account. IDs survive moves and renames. Independent child rules survive parent rule removal.
+
+Before organizing, exclude cards whose `folder.id` appears in `folder_ids` (explicit `roots` plus all current descendants). Resolve any `missing_ids` before writing. Search, reads and previews stay available. The CLI rejects mixed direct mutations before writing and skips protected cards during topic application with status `protected`. For an explicitly authorized manual change, supported commands accept a one-time `--allow-protected`. This policy applies to this CLI on this machine. Other clients operate independently.
+
 ### `cubox-cli tag list`
 
 List all tags.

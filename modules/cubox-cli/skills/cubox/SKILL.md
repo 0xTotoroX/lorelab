@@ -38,6 +38,14 @@ cubox-cli folder list
 
 Returns: `[{ "id", "nested_name", "name", "parent_id", "uncategorized" }]`
 
+### Protected folders
+
+Use `folder list` to confirm the exact path and ID. On user request, run `folder protect --id ID` or `folder unprotect --id ID` and read back `folder protected`. Rules are local to this CLI installation's user and account. Each root follows its ID across renames and moves. A separately protected child stays protected after removing a parent rule.
+
+Before organizing, moving, re-tagging, deduplicating or cleaning up a library, run `folder protected`. Compare each card's `folder.id` with `folder_ids` (roots plus current descendants). Exclude matches from write batches and topic plans. Keep matches in searches, reading, summaries and extractions. When gathering a topic into a folder, report matching protected originals separately with their Cubox links. Keep them in place and avoid duplicate saves. Stop writes on unresolved `missing_ids` or uncertain membership.
+
+Mixed direct writes are refused before mutation. Applied topic classification skips protected cards with status `protected`. A dry run remains a read-only preview. Use `--allow-protected` only for a specific manual change the user explicitly authorized inside a protected folder. Never use it for automatic processing or as a retry. Keep existing deletion preview and authorization requirements.
+
 ### List Tags
 
 ```bash

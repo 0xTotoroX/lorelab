@@ -72,6 +72,30 @@ func testStore() *fakeStore {
 	}
 }
 
+type protectedStore struct {
+	*fakeStore
+	protectOnRead int
+}
+
+func (s *protectedStore) GetCardDetail(id string) (*client.CardDetail, error) {
+	s.protectOnRead--
+	if s.protectOnRead == 0 {
+		return nil, ErrProtected
+	}
+	return s.fakeStore.GetCardDetail(id)
+}
+
+func TestProtectedCardSkippedBeforeModelOrWrite(t *testing.T) {
+	for _, read := range []int{1, 2} {
+		store := &protectedStore{testStore(), read}
+		model := &fakeClassifier{decision: Decision{Sufficient: true, TopicIDs: []string{"mcp"}}}
+		result, err := Process(context.Background(), store, model, "card-1", true)
+		if err != nil || result.Status != "protected" || store.addCalls != 0 || model.calls != read-1 {
+			t.Fatalf("read %d: %+v, %v", read, result, err)
+		}
+	}
+}
+
 func TestProcessPreviewKeepsModelPriorityWithoutWriting(t *testing.T) {
 	store := testStore()
 	model := &fakeClassifier{decision: Decision{

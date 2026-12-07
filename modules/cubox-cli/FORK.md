@@ -68,7 +68,7 @@ cubox-cli export mail --email ADDR --card ID[,ID2,...]   # async export via emai
 
 # Import (official task pipeline)
 cubox-cli import bookmarks --file bookmarks.html   # upload (HTML; folder tree preserved)
-cubox-cli import progress      # poll the import task
+cubox-cli import progress --task-id TASK_ID    # poll the returned taskId
 
 # Account
 cubox-cli account apikey       # API extension key(s)

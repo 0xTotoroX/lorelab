@@ -693,8 +693,7 @@ func (c *Client) WebInsightMoreQAs(cardID string) (json.RawMessage, error) {
 // ---- Import (web group) ----
 
 // WebBookmarkImport uploads a bookmarks export file (HTML/Netscape) through
-// the official import task pipeline. Experimental: the multipart file field
-// name is inferred from the app ("uploadFile").
+// the official import task pipeline. Large trees can take over 30s to submit.
 func (c *Client) WebBookmarkImport(filePath string) (json.RawMessage, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
@@ -718,12 +717,18 @@ func (c *Client) WebBookmarkImport(filePath string) (json.RawMessage, error) {
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.Header.Set("User-Agent", webUserAgent)
-	return c.doRequestAuth(req, true)
+	slow := *c.httpClient
+	slow.Timeout = 5 * time.Minute
+	return c.doRequestWithClient(req, true, &slow)
 }
 
-// WebImportProgress returns the progress of the latest import task.
-func (c *Client) WebImportProgress() (json.RawMessage, error) {
-	return c.WebGetRaw("/c/api/importTask/progress")
+// WebImportProgress accepts the task ID returned by WebBookmarkImport.
+func (c *Client) WebImportProgress(taskID string) (json.RawMessage, error) {
+	path := "/c/api/importTask/progress"
+	if taskID != "" {
+		path += "?taskId=" + url.QueryEscape(taskID)
+	}
+	return c.WebGetRaw(path)
 }
 
 // ---- Marks (highlights, web group) ----

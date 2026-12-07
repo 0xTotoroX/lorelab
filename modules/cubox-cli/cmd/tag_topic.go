@@ -38,6 +38,39 @@ func init() {
 	tagCmd.AddCommand(tagTopicCmd)
 }
 
+type guardedTopicStore struct {
+	*client.Client
+	cmd    *cobra.Command
+	server string
+}
+
+// Process reads once before classification and again immediately before writing.
+func (s guardedTopicStore) GetCardDetail(id string) (*client.CardDetail, error) {
+	card, err := s.Client.GetCardDetail(id)
+	if err != nil {
+		return nil, err
+	}
+	p, err := writeProtection(s.cmd, s.Client, s.server)
+	if err != nil || p == nil {
+		return card, err
+	}
+	if card.ID != id || card.Folder == nil {
+		return nil, fmt.Errorf("cannot verify folder for card %s", id)
+	}
+	if p.covered[card.Folder.ID] {
+		return nil, topic.ErrProtected
+	}
+	return card, p.checkCard(id, card.Folder)
+}
+
+func topicStore(cmd *cobra.Command, cfg *config.Config, apply bool) topic.Store {
+	c := client.New(cfg.BaseURL(), cfg.Token)
+	if apply {
+		return guardedTopicStore{c, cmd, cfg.Server}
+	}
+	return c
+}
+
 func runTagTopic(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -47,7 +80,7 @@ func runTagTopic(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	store := client.New(cfg.BaseURL(), cfg.Token)
+	store := topicStore(cmd, cfg, topicApply)
 	result, err := topic.Process(cmd.Context(), store, classifier, topicCardID, topicApply)
 	if err != nil {
 		return err

@@ -175,6 +175,20 @@ cubox-cli folder list -o text
 
 **JSON 输出字段：** `id`, `nested_name`, `name`, `parent_id`, `uncategorized`
 
+### 受保护文件夹
+
+用 `folder list` 核对完整路径和 ID。可为多个文件夹分别启用保护。
+
+```bash
+cubox-cli folder protect --id FOLDER_ID
+cubox-cli folder protected
+cubox-cli folder unprotect --id FOLDER_ID
+```
+
+规则按服务器和账号保存在本机 `~/.config/cubox-cli/protected-folders/`，按 ID 跟随改名和移动。查询结果中 `roots` 是直接设置的文件夹，`folder_ids` 包含所有现有子孙目录。每次整理前重新读取，按卡片的 `folder.id` 筛选可写项。取消父目录的保护后，单独设置的子目录仍然受保护。出现 `missing_ids` 时先核对原目录和账户，确认目录已删除后可按原 ID 解除失效规则。
+
+搜索、详情、提取和预览照常可用。卡片更新、移动、标签、删除、归档及影响整棵目录的操作会先检查归属，混合批次遇到受保护项整批拒绝。主题写入逐张跳过并返回 `protected`。明确指定的手动修改可给对应命令加一次 `--allow-protected`。保护由本机 CLI 执行，Cubox 客户端和其他设备仍按各自设置操作。
+
 ### `cubox-cli tag list`
 
 列出所有标签。
