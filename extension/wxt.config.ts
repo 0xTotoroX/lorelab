@@ -15,6 +15,7 @@ export default defineConfig({
       'nativeMessaging',
     ],
     host_permissions: ['https://gemini.google.com/*'],
+    optional_host_permissions: ['http://*/*', 'https://*/*'],
     declarative_net_request: {
       rule_resources: [
         {

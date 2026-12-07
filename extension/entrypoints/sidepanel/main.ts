@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台任务调度、本地总结状态、当前标签页与内嵌 Gemini 会话
- * [OUTPUT]: 无固定顶栏的总结/对话双视图与右下角小煤球悬浮控制区
+ * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球悬浮控制区
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,6 +18,7 @@ import {
   HOST_MESSAGE_SOURCE,
   PENDING_JOB_MAX_AGE_MS,
   PENDING_JOB_STORAGE_KEY,
+  WEBPAGE_MODE_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
   type ActiveTabResult,
   type FrameToHostMessage,
@@ -25,8 +26,9 @@ import {
   type RuntimeMessage,
   type SummarizeJob,
   type SummaryDispatchResult,
-  type YouTubeSummaryMode,
+  type SummaryMode,
 } from '../../shared/types';
+import { initDockPosition } from './dock-position';
 import { renderSummaryMarkdown } from './summary-markdown';
 
 type StatusKind = 'info' | 'success' | 'error';
@@ -34,7 +36,7 @@ type StatusKind = 'info' | 'success' | 'error';
 interface EngineAvailability {
   gemini: boolean;
   local: boolean;
-  active: YouTubeSummaryMode | null;
+  active: SummaryMode | null;
 }
 
 const READY_TIMEOUT_MS = 15_000;
@@ -49,7 +51,7 @@ const engineMenu = document.getElementById('engine-menu') as HTMLDivElement;
 const engineGeminiBtn = document.getElementById('engine-gemini') as HTMLButtonElement;
 const engineLocalBtn = document.getElementById('engine-local') as HTMLButtonElement;
 const engineGeminiNote = document.getElementById('engine-gemini-note') as HTMLSpanElement;
-const engineLocalNote = document.getElementById('engine-local-note') as HTMLSpanElement;
+const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
 const chatView = document.getElementById('chat-view') as HTMLButtonElement;
@@ -58,6 +60,7 @@ const dockBar = document.getElementById('dock-bar') as HTMLDivElement;
 const dockTrigger = document.getElementById('dock-trigger') as HTMLButtonElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const statusText = document.getElementById('status-text') as HTMLSpanElement;
+const grantSite = document.getElementById('grant-site') as HTMLButtonElement;
 const statusCloseBtn = document.getElementById('status-close-btn') as HTMLButtonElement;
 const geminiPane = document.getElementById('gemini-pane') as HTMLElement;
 const summaryPane = document.getElementById('summary-pane') as HTMLElement;
@@ -70,7 +73,10 @@ const localSource = document.getElementById('local-source') as HTMLAnchorElement
 const geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
 
 let frameReady = false;
-let currentMode: YouTubeSummaryMode = 'gemini';
+const modes: Record<string, SummaryMode> = {
+  [YOUTUBE_MODE_STORAGE_KEY]: 'gemini',
+  [WEBPAGE_MODE_STORAGE_KEY]: 'gemini',
+};
 let statusHideTimer: ReturnType<typeof setTimeout> | null = null;
 let dockCollapseTimer: ReturnType<typeof setTimeout> | null = null;
 let activeTab: ActiveTabResult | undefined;
@@ -118,6 +124,7 @@ function showStatus(
   autoHideMs?: number,
 ): void {
   clearStatusTimer();
+  grantSite.hidden = true;
   statusBar.dataset.kind = kind;
   statusText.textContent = message;
   statusBar.hidden = false;
@@ -130,22 +137,24 @@ function getEngineAvailability(tab?: ActiveTabResult): EngineAvailability {
   if (!tab) return { gemini: false, local: false, active: null };
   const platform = tab.video?.platform ?? tab.listingPlatform;
   if (platform === 'youtube') {
-    return { gemini: true, local: true, active: currentMode };
+    return { gemini: true, local: true, active: modes[YOUTUBE_MODE_STORAGE_KEY] };
   }
   if (platform === 'bilibili') {
     return { gemini: false, local: true, active: 'lorelab-local' };
   }
   if (tab.isSummarizableWebpage) {
-    return { gemini: true, local: false, active: 'gemini' };
+    return { gemini: true, local: true, active: modes[WEBPAGE_MODE_STORAGE_KEY] };
   }
   return { gemini: false, local: false, active: null };
 }
 
-function engineLabel(mode: YouTubeSummaryMode | null): string {
-  if (mode === 'lorelab-local') return '本地';
+function engineLabel(mode: SummaryMode | null): string {
+  if (mode === 'lorelab-local') return 'LoreLab';
   if (mode === 'gemini') return 'Gemini';
   return '无可用引擎';
 }
+
+const placeDock = initDockPosition(floatingDock, collapseDockImmediately);
 
 function syncDock(): void {
   const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
@@ -159,6 +168,7 @@ function syncDock(): void {
   }
   engineMenu.hidden = !engineMenuOpen;
   engineToggleBtn.setAttribute('aria-expanded', String(engineMenuOpen));
+  placeDock(!geminiPane.hidden);
 }
 
 function closeEngineMenu(): void {
@@ -178,6 +188,7 @@ function collapseDockImmediately(): void {
 }
 
 function showChat(open: boolean): void {
+  const changed = open === geminiPane.hidden;
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
   chatView.hidden = open;
@@ -185,6 +196,7 @@ function showChat(open: boolean): void {
   newChatBtn.hidden = !open;
   summaryView.setAttribute('aria-pressed', String(!open));
   chatView.setAttribute('aria-pressed', String(open));
+  if (changed) placeDock(open);
   if (open && !geminiFrame.hasAttribute('src')) geminiFrame.src = GEMINI_APP_URL;
 }
 
@@ -204,8 +216,6 @@ function updateEngineControls(availability: EngineAvailability, busy: boolean): 
 
   engineLocalBtn.disabled = !availability.local;
   engineLocalBtn.setAttribute('aria-checked', String(availability.active === 'lorelab-local'));
-  engineLocalNote.hidden = availability.local;
-  engineLocalNote.textContent = availability.local ? '' : '仅视频';
 
   if (engineToggleBtn.disabled && engineMenuOpen) {
     engineMenuOpen = false;
@@ -263,7 +273,7 @@ function refreshPanel(): void {
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
   localStatus.hidden = !blocked && (!phase || complete);
   const messages = {
-    collecting: part > 1 ? `正在采集第 ${part} P 字幕…` : '正在采集视频字幕…',
+    collecting: isSummarizableWebpage ? '正在提取网页正文…' : part > 1 ? `正在采集第 ${part} P 字幕…` : '正在采集视频字幕…',
     summarizing: '正在生成总结…',
     validating: '正在核对总结…',
   };
@@ -304,19 +314,22 @@ function refreshPanel(): void {
       renderedMarkdown = body;
       summaryPane.scrollTop = 0;
     }
+    localSourceLabel.textContent = isSummarizableWebpage ? '查看原网页' : '查看原视频';
     localSource.href = state.url;
   }
 
   syncDock();
 }
 
-async function setYouTubeMode(mode: YouTubeSummaryMode): Promise<void> {
-  currentMode = mode;
+async function setSummaryMode(mode: SummaryMode): Promise<void> {
+  const key = activeTab?.isSummarizableWebpage ? WEBPAGE_MODE_STORAGE_KEY : YOUTUBE_MODE_STORAGE_KEY;
   closeEngineMenu();
+  if (activeTab?.video?.platform === 'bilibili' || activeTab?.listingPlatform === 'bilibili') return;
+  modes[key] = mode;
   hideStatus();
   refreshPanel();
   await chrome?.storage?.local
-    ?.set({ [YOUTUBE_MODE_STORAGE_KEY]: mode })
+    ?.set({ [key]: mode })
     .catch(() => {});
   if (typeof chrome?.runtime?.sendMessage === 'function') {
     void refreshActiveTabContext();
@@ -363,8 +376,17 @@ function postToFrame(msg: HostToFrameMessage): void {
   }
 }
 
+const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+function syncFrameTheme(): void {
+  if (frameReady) {
+    postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_SET_THEME', dark: colorPreference.matches });
+  }
+}
+colorPreference.addEventListener('change', syncFrameTheme);
+
 function markFrameReady(): void {
   frameReady = true;
+  syncFrameTheme();
   for (const resolve of readyWaiters) {
     resolve();
   }
@@ -570,6 +592,7 @@ window.addEventListener('pointerdown', (event) => {
 });
 
 floatingDock.addEventListener('mouseenter', () => {
+  if (floatingDock.dataset.dragging) return;
   clearDockCollapseTimer();
   dockHovered = true;
   syncDock();
@@ -633,25 +656,8 @@ engineMenu.addEventListener('keydown', (event) => {
   if (!next.disabled) next.focus();
 });
 
-engineGeminiBtn.addEventListener('click', () => {
-  if (engineGeminiBtn.disabled) return;
-  const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
-  if (platform === 'youtube') {
-    void setYouTubeMode('gemini');
-    return;
-  }
-  closeEngineMenu();
-});
-
-engineLocalBtn.addEventListener('click', () => {
-  if (engineLocalBtn.disabled) return;
-  const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
-  if (platform === 'youtube') {
-    void setYouTubeMode('lorelab-local');
-    return;
-  }
-  closeEngineMenu();
-});
+engineGeminiBtn.addEventListener('click', () => void setSummaryMode('gemini'));
+engineLocalBtn.addEventListener('click', () => void setSummaryMode('lorelab-local'));
 
 summaryView.addEventListener('click', () => {
   closeEngineMenu();
@@ -667,6 +673,20 @@ chatView.addEventListener('click', () => {
 
 statusCloseBtn.addEventListener('click', hideStatus);
 
+grantSite.addEventListener('click', async () => {
+  if (!activeTab?.isSummarizableWebpage || !activeTab.url) return;
+  const { tabId, url } = activeTab;
+  const { protocol, hostname } = new URL(url);
+  const allowed = await chrome.permissions.request({ origins: [protocol + '//' + hostname + '/*'] })
+    .catch(() => false);
+  if (activeTab?.tabId !== tabId || activeTab?.url !== url) return;
+  if (allowed && getEngineAvailability(activeTab).active === 'lorelab-local') {
+    summarizeBtn.click();
+  } else {
+    hideStatus();
+  }
+});
+
 summarizeBtn.addEventListener('click', async () => {
   closeEngineMenu();
   startingSummary = true;
@@ -678,11 +698,11 @@ summarizeBtn.addEventListener('click', async () => {
       activeTab?.listingPlatform && availability.active === 'lorelab-local'
         ? getLocalSummaryForTab(localSummary, activeTab)
         : undefined;
-    const platform = activeTab?.video?.platform ?? activeTab?.listingPlatform;
     const result = (await chrome.runtime.sendMessage({
       type: 'SUMMARIZE_CURRENT',
       tabId: panelTabId ?? activeTab?.tabId,
-      mode: platform === 'youtube' ? currentMode : undefined,
+      mode: availability.active ?? undefined,
+      pageUrl: activeTab?.isSummarizableWebpage ? activeTab.url ?? undefined : undefined,
       video: listingState
         ? { url: listingState.url, title: listingState.title, listing: listingState.listing }
         : undefined,
@@ -690,6 +710,7 @@ summarizeBtn.addEventListener('click', async () => {
 
     if (!result?.ok) {
       showStatus(result?.message ?? '无法开始总结，请重试。', 'error');
+      grantSite.hidden = !result?.needsPageAccess;
       return;
     }
     if (result.job) {
@@ -745,11 +766,11 @@ chrome?.storage?.onChanged?.addListener((changes, areaName) => {
   }
 
   if (areaName === 'local') {
-    const modeEntry = changes[YOUTUBE_MODE_STORAGE_KEY];
-    if (modeEntry?.newValue !== undefined) {
-      currentMode = modeEntry.newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
-      refreshPanel();
-      void refreshActiveTabContext();
+    for (const key of Object.keys(modes)) {
+      if (key in changes) {
+        modes[key] = changes[key].newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
+        refreshPanel();
+      }
     }
   }
 });
@@ -768,10 +789,11 @@ chrome?.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
 
 if (chrome?.storage?.local) {
   void chrome.storage.local
-    .get(YOUTUBE_MODE_STORAGE_KEY)
+    .get(Object.keys(modes))
     .then((stored) => {
-      const saved = stored[YOUTUBE_MODE_STORAGE_KEY];
-      currentMode = saved === 'lorelab-local' ? 'lorelab-local' : 'gemini';
+      for (const key of Object.keys(modes)) {
+        modes[key] = stored[key] === 'lorelab-local' ? 'lorelab-local' : 'gemini';
+      }
       refreshPanel();
       void refreshActiveTabContext();
     })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Gemini 提示词、视频识别与本机消息会话
- * [OUTPUT]: 视频与网页总结调度、侧栏绑定和快捷键，列表页由封面按钮指定视频
+ * [OUTPUT]: 视频与网页双引擎总结调度、侧栏绑定和快捷键，列表页由封面按钮指定视频
  * [POS]: extension/entrypoints 的后台调度中心，连接 video.content、commands 与 sidepanel
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -13,12 +13,13 @@ import {
 import { startLocalSummary, type LocalSummaryRequest } from '../shared/local-summary';
 import {
   PENDING_JOB_STORAGE_KEY,
+  WEBPAGE_MODE_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
   type ActiveTabResult,
   type RuntimeMessage,
   type SummarizeJob,
   type SummaryDispatchResult,
-  type YouTubeSummaryMode,
+  type SummaryMode,
 } from '../shared/types';
 import { getVideoListingPlatform, identifyVideo, type VideoPlatform } from '../shared/video';
 
@@ -34,30 +35,36 @@ function openSidePanelSync(tab?: chrome.tabs.Tab): void {
   }
 }
 
-async function getStoredYouTubeMode(): Promise<YouTubeSummaryMode> {
+async function getStoredMode(key: string): Promise<SummaryMode> {
   try {
-    const stored = await chrome.storage.local.get(YOUTUBE_MODE_STORAGE_KEY);
-    const val = stored[YOUTUBE_MODE_STORAGE_KEY];
+    const stored = await chrome.storage.local.get(key);
+    const val = stored[key];
     return val === 'lorelab-local' ? 'lorelab-local' : 'gemini';
   } catch {
     return 'gemini';
   }
 }
 
-async function captureTabText(tabId?: number): Promise<string | undefined> {
+const MAX_LOCAL_BYTES = 200_000;
+
+async function captureTabText(tabId?: number, pageUrl?: string): Promise<string | undefined> {
   if (tabId === undefined) {
     return undefined;
   }
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId },
-      func: (limit: number) =>
-        document.body?.innerText?.trim().slice(0, limit) || undefined,
-      args: [MAX_WEBPAGE_CAPTURE_CHARS],
+      func: (limit: number, expectedUrl: string) => {
+        if (expectedUrl && location.href !== expectedUrl) return undefined;
+        return document.body?.innerText?.trim().slice(0, limit) || undefined;
+      },
+      // 多读一个字符以识别超长正文，避免把截断的文章当作全文。
+      args: [pageUrl ? MAX_LOCAL_BYTES + 1 : MAX_WEBPAGE_CAPTURE_CHARS, pageUrl ?? ''],
     });
     const text = results[0]?.result;
     return typeof text === 'string' && text.length > 0 ? text : undefined;
-  } catch {
+  } catch (error) {
+    if (pageUrl) throw error;
     return undefined;
   }
 }
@@ -90,9 +97,9 @@ async function queueVideoSummary(
   video: { platform: VideoPlatform; url: string },
   tabId: number | undefined,
   request: LocalSummaryRequest,
-  options: { modeOverride?: YouTubeSummaryMode; directReturn?: boolean } = {},
+  options: { modeOverride?: SummaryMode; directReturn?: boolean } = {},
 ): Promise<SummaryDispatchResult> {
-  const youtubeMode = options.modeOverride ?? (await getStoredYouTubeMode());
+  const youtubeMode = options.modeOverride ?? (await getStoredMode(YOUTUBE_MODE_STORAGE_KEY));
   if (video.platform === 'bilibili' || youtubeMode === 'lorelab-local') {
     return startLocalSummary(video.url, request);
   }
@@ -115,7 +122,7 @@ async function queueVideoSummary(
 
 async function queueSummarizeJob(
   tab: chrome.tabs.Tab,
-  options: { modeOverride?: YouTubeSummaryMode; directReturn?: boolean } = {},
+  options: { modeOverride?: SummaryMode; directReturn?: boolean } = {},
 ): Promise<SummaryDispatchResult> {
   const rawUrl = tab.url ?? '';
   if (getVideoListingPlatform(rawUrl)) {
@@ -132,6 +139,24 @@ async function queueSummarizeJob(
 
   if (isSummarizableWebpageUrl(rawUrl)) {
     const cleanTitle = tab.title?.trim() || undefined;
+    const mode = options.modeOverride ?? await getStoredMode(WEBPAGE_MODE_STORAGE_KEY);
+    if (mode === 'lorelab-local') {
+      let text: string | undefined;
+      try {
+        text = await captureTabText(tab.id, rawUrl);
+      } catch {
+        return { ok: false, needsPageAccess: true, message: '请允许读取本站正文，或按 Alt+Shift+Y 单次总结。' };
+      }
+      if (tab.id === undefined || !text) {
+        return { ok: false, message: '未读到网页正文。请确认页面已加载，按 Alt+Shift+Y 重试。' };
+      }
+      if (new TextEncoder().encode(text).length > MAX_LOCAL_BYTES) {
+        return { ok: false, message: '网页正文超过 LoreLab 单次总结上限（200 KB）。' };
+      }
+      return startLocalSummary(rawUrl, {
+        title: cleanTitle || new URL(rawUrl).hostname, pageTabId: tab.id,
+      }, text);
+    }
     const pageText = await captureTabText(tab.id);
     const job: SummarizeJob = {
       id: crypto.randomUUID(),
@@ -212,15 +237,10 @@ export default defineBackground(() => {
 
       const fromSidePanel = sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
       if (message.type === 'START_LOCAL_SUMMARY' && fromSidePanel) {
-        void chrome.tabs.get(message.tabId).then((tab) => {
-          const video = tab.url ? identifyVideo(tab.url) : null;
-          if (video?.url) {
-            sendResponse(startLocalSummary(video.url, { title: tab.title }));
-          } else {
-            const msg = video?.url === null ? video.reason : '请打开要总结的视频。';
-            sendResponse({ ok: false, message: msg });
-          }
-        }).catch(() => sendResponse({ ok: false, message: '无法读取当前视频，请重试。' }));
+        void chrome.tabs.get(message.tabId)
+          .then((tab) => queueSummarizeJob(tab, { modeOverride: 'lorelab-local', directReturn: true }))
+          .then(sendResponse)
+          .catch(() => sendResponse({ ok: false, message: '无法读取当前页面，请重试。' }));
         return true;
       }
 
@@ -257,6 +277,10 @@ export default defineBackground(() => {
             }
             if (!tab) {
               sendResponse({ ok: false, message: '无法读取当前标签页信息，请重试。' } satisfies SummaryDispatchResult);
+              return;
+            }
+            if (message.pageUrl && message.pageUrl !== tab.url) {
+              sendResponse({ ok: false, message: '当前网页已切换，请重新总结。' });
               return;
             }
             const result = await queueSummarizeJob(tab, { modeOverride, directReturn: true });

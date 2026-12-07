@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: only light;
   --paper: #fafaf8;
   --ink: #222321;
   --muted: #646661;
@@ -15,6 +15,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    color-scheme: only dark;
     --paper: #1d1e1f;
     --ink: #f1f1ee;
     --muted: #b4b5b3;
@@ -175,7 +176,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   position: fixed;
   bottom: calc(70px + env(safe-area-inset-bottom, 0px));
   right: 16px;
-  z-index: 18;
+  z-index: 22;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -186,18 +187,26 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   line-height: 1.45;
 }
 #status-bar[data-kind="error"] { color: var(--error); }
+#grant-site { flex: none; color: var(--ink); background: var(--wash); }
 #status-close-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; flex: none; }
 
-/* 操作区保持右下角锚点。透明边距扩大靠近范围，展开后按钮之间也能连续移动。 */
+/* 以小煤球为拖动手柄，展开时保留锚点。 */
 #floating-dock {
   position: fixed;
-  bottom: env(safe-area-inset-bottom, 0px);
-  right: 0;
+  bottom: 16px;
+  right: 16px;
+  width: 42px;
+  height: 42px;
   z-index: 20;
-  padding: 16px;
+  user-select: none;
 }
-
-.dock-pill { position: relative; height: 42px; min-width: 42px; }
+#floating-dock::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
+.dock-pill { position: relative; height: 100%; }
 #dock-trigger, .dock-action, #new-chat-btn {
   width: 42px;
   height: 42px;
@@ -209,14 +218,21 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   position: absolute;
   right: 0;
   bottom: 0;
-  transition: opacity 120ms, transform 180ms ease-out;
+  cursor: grab;
+  touch-action: none;
+  transition: transform 150ms ease-out, background-color 150ms;
 }
-#dock-trigger img { width: 26px; height: 26px; }
+#dock-trigger img { width: 26px; height: 26px; pointer-events: none; }
+#floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
+#floating-dock[data-dragging] .dock-bar { transition: none; }
+/* 跨进程的 Gemini iframe 会在快速拖动时接走指针。 */
+body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-events: none; }
 
 .dock-bar {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  isolation: isolate;
+  width: max-content;
+  max-width: calc(100vw - 12px);
   visibility: hidden;
   pointer-events: none;
   opacity: 0;
@@ -225,19 +241,12 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   transition: opacity 140ms, transform 230ms cubic-bezier(.2,.82,.24,1), visibility 0s 200ms;
 }
 #floating-dock[data-expanded="true"] .dock-bar {
-  position: relative;
   visibility: visible;
   pointer-events: auto;
   opacity: 1;
   transform: none;
   transition-delay: 0s;
 }
-#floating-dock[data-expanded="true"] #dock-trigger {
-  opacity: 0;
-  transform: scale(.7);
-  pointer-events: none;
-}
-
 .dock-bar-inner, .split-summary { display: flex; align-items: center; white-space: nowrap; }
 .dock-bar-inner { gap: 8px; }
 .dock-action svg, #new-chat-btn svg { width: 20px; height: 20px; }
@@ -282,9 +291,8 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 #engine-menu {
   position: absolute;
-  bottom: calc(100% - 8px);
-  right: 66px;
-  width: min(186px, 100vw - 80px);
+  width: min(172px, 100vw - 12px);
+  overflow-y: auto;
   padding: 5px;
   border-radius: 18px;
   transform-origin: 78% bottom;
@@ -293,12 +301,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 @keyframes reveal {
   from { opacity: 0; transform: scale(.94) translateY(4px); }
 }
-#engine-menu::after {
+.dock-bar::before {
+  z-index: -1;
   content: "";
   position: absolute;
-  inset: 100% 0 auto;
-  height: 10px;
+  inset: -8px;
 }
+#engine-menu[data-below="true"] { transform-origin: center top; }
 .engine-option {
   width: 100%;
   white-space: nowrap;
@@ -315,11 +324,11 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 .engine-option:disabled .engine-check { display: none; }
 
 @media (max-width: 295px) {
-  #floating-dock { padding-inline: 10px; }
   .dock-bar-inner { gap: 5px; }
   #summarize-btn { padding-inline: 10px; }
   #summarize-btn svg { display: none; }
-  #engine-menu { right: 12px; width: min(180px, 100vw - 24px); }
+  #action-label { overflow: hidden; text-overflow: ellipsis; }
+  #summarize-btn { min-width: 0; }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   #status-bar, #engine-menu, .dock-action, #new-chat-btn, #dock-trigger {
