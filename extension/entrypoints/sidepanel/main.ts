@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
- * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球图标操作区
+ * [OUTPUT]: 无固定顶栏的总结/对话双视图、可拖动小煤球和引擎图标切换
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -34,9 +34,8 @@ import { renderSummaryMarkdown } from './summary-markdown';
 type StatusKind = 'info' | 'success' | 'error';
 
 interface EngineAvailability {
-  gemini: boolean;
-  local: boolean;
   active: SummaryMode | null;
+  preferenceKey?: string;
 }
 
 const READY_TIMEOUT_MS = 15_000;
@@ -47,10 +46,6 @@ const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
 const engineToggleBtn = document.getElementById('engine-toggle-btn') as HTMLButtonElement;
-const engineMenu = document.getElementById('engine-menu') as HTMLDivElement;
-const engineGeminiBtn = document.getElementById('engine-gemini') as HTMLButtonElement;
-const engineLocalBtn = document.getElementById('engine-local') as HTMLButtonElement;
-const engineGeminiNote = document.getElementById('engine-gemini-note') as HTMLSpanElement;
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
 const dockChatActions = document.getElementById('dock-chat-actions') as HTMLElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
@@ -87,7 +82,6 @@ let renderedMarkdown = '';
 let dockHovered = false;
 let dockPinned = false;
 let dockKeyboardFocus = false;
-let engineMenuOpen = false;
 let lastInputWasKeyboard = false;
 const handledJobIds = new Set<string>();
 const jobQueue: SummarizeJob[] = [];
@@ -134,18 +128,17 @@ function showStatus(
 }
 
 function getEngineAvailability(tab?: ActiveTabResult): EngineAvailability {
-  if (!tab) return { gemini: false, local: false, active: null };
-  const platform = tab.video?.platform ?? tab.listingPlatform;
+  const platform = tab?.video?.platform ?? tab?.listingPlatform;
   if (platform === 'youtube') {
-    return { gemini: true, local: true, active: modes[YOUTUBE_MODE_STORAGE_KEY] };
+    return { active: modes[YOUTUBE_MODE_STORAGE_KEY], preferenceKey: YOUTUBE_MODE_STORAGE_KEY };
   }
   if (platform === 'bilibili') {
-    return { gemini: false, local: true, active: 'lorelab-local' };
+    return { active: 'lorelab-local' };
   }
-  if (tab.isSummarizableWebpage) {
-    return { gemini: true, local: true, active: modes[WEBPAGE_MODE_STORAGE_KEY] };
+  if (tab?.isSummarizableWebpage) {
+    return { active: modes[WEBPAGE_MODE_STORAGE_KEY], preferenceKey: WEBPAGE_MODE_STORAGE_KEY };
   }
-  return { gemini: false, local: false, active: null };
+  return { active: null };
 }
 
 function engineLabel(mode: SummaryMode | null): string {
@@ -157,23 +150,14 @@ function engineLabel(mode: SummaryMode | null): string {
 const placeDock = initDockPosition(floatingDock, collapseDockImmediately);
 
 function syncDock(): void {
-  const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
+  const expanded = dockHovered || dockPinned || dockKeyboardFocus;
   floatingDock.dataset.expanded = String(expanded);
   dockTrigger.setAttribute('aria-expanded', String(expanded));
   if (!expanded && dockBar.contains(document.activeElement)) {
     dockTrigger.focus({ preventScroll: true });
   }
   dockBar.inert = !expanded;
-  engineMenu.hidden = !engineMenuOpen;
-  engineToggleBtn.setAttribute('aria-expanded', String(engineMenuOpen));
   placeDock(!geminiPane.hidden);
-}
-
-function closeEngineMenu(): void {
-  if (!engineMenuOpen) return;
-  if (engineMenu.contains(document.activeElement)) engineToggleBtn.focus();
-  engineMenuOpen = false;
-  syncDock();
 }
 
 function collapseDockImmediately(): void {
@@ -181,7 +165,6 @@ function collapseDockImmediately(): void {
   dockHovered = false;
   dockPinned = false;
   dockKeyboardFocus = false;
-  engineMenuOpen = false;
   syncDock();
 }
 
@@ -244,25 +227,15 @@ async function loadGeminiFrame(action: 'open' | 'new' | 'summarize'): Promise<vo
   geminiFrame = next;
 }
 
-function updateEngineControls(availability: EngineAvailability, busy: boolean): void {
-  const hasAnyEngine = availability.gemini || availability.local;
-  engineToggleBtn.disabled = !hasAnyEngine || busy;
-  const label = hasAnyEngine
-    ? `切换可用引擎（当前：${engineLabel(availability.active)}）`
-    : '当前页面无可用引擎';
-  engineToggleBtn.setAttribute('aria-label', label);
-
-  engineGeminiBtn.disabled = !availability.gemini;
-  engineGeminiBtn.setAttribute('aria-checked', String(availability.active === 'gemini'));
-  engineGeminiNote.hidden = availability.gemini;
-  engineGeminiNote.textContent = availability.gemini ? '' : '本站不可用';
-
-  engineLocalBtn.disabled = !availability.local;
-  engineLocalBtn.setAttribute('aria-checked', String(availability.active === 'lorelab-local'));
-
-  if (engineToggleBtn.disabled && engineMenuOpen) {
-    engineMenuOpen = false;
-  }
+function updateEngineControl({ active, preferenceKey }: EngineAvailability, busy: boolean): void {
+  engineToggleBtn.hidden = !active;
+  engineToggleBtn.disabled = !preferenceKey || busy;
+  engineToggleBtn.dataset.engine = active ?? '';
+  const current = active === 'lorelab-local' ? 'Soota' : 'Gemini';
+  const next = active === 'lorelab-local' ? 'Gemini' : 'Soota';
+  engineToggleBtn.setAttribute('aria-label', engineToggleBtn.disabled
+    ? `当前引擎 ${current}`
+    : `当前引擎 ${current}，切换到 ${next}`);
 }
 
 function updateSummaryTrigger(label: string, disabled: boolean): void {
@@ -272,7 +245,7 @@ function updateSummaryTrigger(label: string, disabled: boolean): void {
 
 function refreshPanel(): void {
   if (!activeTab) {
-    updateEngineControls({ gemini: false, local: false, active: null }, false);
+    updateEngineControl({ active: null }, false);
     updateSummaryTrigger('正在识别当前页面', true);
     floatingDock.dataset.busy = 'false';
     syncDock();
@@ -296,7 +269,7 @@ function refreshPanel(): void {
 
   showChat(!geminiPane.hidden);
   floatingDock.dataset.busy = String(busy);
-  updateEngineControls(availability, busy);
+  updateEngineControl(availability, busy);
 
   const action = complete ? '重新总结' : part > 1 ? `总结第 ${part} P` : '总结';
   const unavailable = blocked ||
@@ -357,15 +330,15 @@ function refreshPanel(): void {
   syncDock();
 }
 
-async function setSummaryMode(mode: SummaryMode): Promise<void> {
-  const key = activeTab?.isSummarizableWebpage ? WEBPAGE_MODE_STORAGE_KEY : YOUTUBE_MODE_STORAGE_KEY;
-  closeEngineMenu();
-  if (activeTab?.video?.platform === 'bilibili' || activeTab?.listingPlatform === 'bilibili') return;
-  modes[key] = mode;
+async function toggleSummaryMode(): Promise<void> {
+  const { active, preferenceKey } = getEngineAvailability(activeTab);
+  if (engineToggleBtn.disabled || !preferenceKey) return;
+  const mode = active === 'gemini' ? 'lorelab-local' : 'gemini';
+  modes[preferenceKey] = mode;
   hideStatus();
   refreshPanel();
   await chrome?.storage?.local
-    ?.set({ [key]: mode })
+    ?.set({ [preferenceKey]: mode })
     .catch(() => {});
   if (typeof chrome?.runtime?.sendMessage === 'function') {
     void refreshActiveTabContext();
@@ -389,7 +362,6 @@ async function refreshActiveTabContext(): Promise<void> {
       if (activeTab && (activeTab.tabId !== res.tabId || previousUrl !== (res.video?.url ?? res.url))) {
         showChat(false);
         hideStatus();
-        closeEngineMenu();
         summaryPane.scrollTop = 0;
       }
       activeTab = res;
@@ -571,14 +543,9 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
 // 悬浮靠近展开 / 移开收起 / 键盘与触屏交互
 window.addEventListener('keydown', (event) => {
   lastInputWasKeyboard = true;
-  if (event.key === 'Escape') {
-    if (engineMenuOpen) {
-      closeEngineMenu();
-      engineToggleBtn.focus();
-    } else if (floatingDock.dataset.expanded === 'true') {
-      collapseDockImmediately();
-      dockTrigger.focus();
-    }
+  if (event.key === 'Escape' && floatingDock.dataset.expanded === 'true') {
+    collapseDockImmediately();
+    dockTrigger.focus();
   }
 });
 
@@ -605,7 +572,6 @@ function scheduleDockCollapse(): void {
     dockCollapseTimer = null;
     dockHovered = false;
     dockPinned = false;
-    if (!dockKeyboardFocus) engineMenuOpen = false;
     syncDock();
   }, DOCK_COLLAPSE_DELAY_MS);
 }
@@ -626,7 +592,6 @@ floatingDock.addEventListener('focusout', (event) => {
   if (!floatingDock.contains(event.relatedTarget as Node | null)) {
     dockKeyboardFocus = false;
     dockPinned = false;
-    engineMenuOpen = false;
     syncDock();
   }
 });
@@ -645,41 +610,14 @@ dockTrigger.addEventListener('contextmenu', (event) => {
   syncDock();
 });
 
-engineToggleBtn.addEventListener('click', (event) => {
-  if (engineToggleBtn.disabled) return;
-  clearDockCollapseTimer();
-  engineMenuOpen = !engineMenuOpen;
-  syncDock();
-  if (!engineMenuOpen) return;
-  if (event.detail === 0) {
-    engineMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-  } else {
-    engineMenu.scrollIntoView({ block: 'nearest' });
-  }
-});
-
-engineMenu.addEventListener('keydown', (event) => {
-  if (event.key === 'Tab') {
-    closeEngineMenu();
-    return;
-  }
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-  event.preventDefault();
-  const next = event.target === engineLocalBtn ? engineGeminiBtn : engineLocalBtn;
-  if (!next.disabled) next.focus();
-});
-
-engineGeminiBtn.addEventListener('click', () => void setSummaryMode('gemini'));
-engineLocalBtn.addEventListener('click', () => void setSummaryMode('lorelab-local'));
+engineToggleBtn.addEventListener('click', () => void toggleSummaryMode());
 
 summaryView.addEventListener('click', () => {
-  closeEngineMenu();
   showChat(false);
   if (lastInputWasKeyboard) chatView.focus();
 });
 
 chatView.addEventListener('click', () => {
-  closeEngineMenu();
   showChat(true);
   if (!drainingQueue) void loadGeminiFrame('open');
   if (lastInputWasKeyboard) summaryView.focus();
@@ -744,7 +682,6 @@ async function startSummary(): Promise<void> {
 dockTrigger.addEventListener('click', () => void startSummary());
 
 newChatBtn.addEventListener('click', () => {
-  closeEngineMenu();
   hideStatus();
   void loadGeminiFrame('new');
 });

@@ -29,6 +29,7 @@
     --dock-shadow: 0 2px 10px #0006;
   }
   .mark img,
+  .engine-mark--soota,
   #dock-trigger img {
     filter: drop-shadow(0 1px 6px #ffffff36);
   }
@@ -167,7 +168,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 #local-source { flex: none; align-self: center; text-decoration: none; margin-top: 12px; }
 
 /* 浮层沿用侧栏底色，轻微模糊滚动经过的文字。 */
-#status-bar, .dock-action, .engine-option {
+#status-bar, .dock-action {
   background: var(--dock-surface);
   backdrop-filter: blur(16px);
   border: 1px solid var(--rule);
@@ -253,7 +254,6 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   transition-delay: 0s;
 }
 .dock-commands,
-#engine-menu,
 .dock-chat-actions { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .dock-commands {
   width: calc(100% + 20px);
@@ -264,40 +264,27 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 }
 .dock-commands > * { flex: none; }
 .dock-commands :focus-visible { outline-offset: -2px; }
-.dock-action,
-.engine-option {
-  position: relative;
-  flex-direction: column;
+.dock-action {
   width: var(--dock-button-size);
   height: var(--dock-button-size);
   min-width: 0;
   min-height: 0;
   aspect-ratio: 1;
-  gap: 2px;
   padding: 0;
   border-radius: 50%;
-  font-size: .6875rem;
-  line-height: 1.15;
 }
 .dock-action svg { width: 20px; height: 20px; }
-.dock-action .dock-provider-chevron {
-  width: 10px;
-  height: 10px;
-  opacity: .72;
-  transition: transform 160ms ease;
+.dock-action .engine-mark {
+  display: none;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
 }
-#engine-toggle-btn[aria-expanded="true"] .dock-provider-chevron {
-  transform: rotate(180deg);
-}
-.dock-action:hover:not(:disabled),
-.engine-option:hover:not(:disabled),
-#engine-toggle-btn[aria-expanded="true"] {
+#engine-toggle-btn[data-engine="gemini"] .engine-mark--gemini,
+#engine-toggle-btn[data-engine="lorelab-local"] .engine-mark--soota { display: block; }
+.engine-mark--gemini { fill: url(#gemini-mark-color); stroke: none; }
+.dock-action:hover:not(:disabled) {
   background: var(--dock-hover);
-  color: var(--ink);
-}
-.engine-option[aria-checked="true"] {
-  background: var(--dock-hover);
-  border-color: color-mix(in srgb, var(--ink) 26%, var(--rule));
   color: var(--ink);
 }
 .dock-pill button:active:not(:disabled) { transform: scale(.96); opacity: 1; }
@@ -308,40 +295,15 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   position: absolute;
   inset: -8px;
 }
-.engine-option {
-  gap: 1px;
-  font-size: .65625rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.engine-option[aria-checked="true"] { padding-bottom: 5px; }
-.engine-option:disabled { opacity: .62; }
-.engine-name { white-space: nowrap; }
-.engine-check {
-  position: absolute;
-  inset-block-end: 5px;
-  width: 10px;
-  height: 10px;
-  visibility: hidden;
-}
-.engine-option[aria-checked="true"] .engine-check { visibility: visible; }
-.engine-note {
-  font-size: .5625rem;
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.1;
-  color: var(--muted);
-}
-
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  #status-bar, .dock-action, .engine-option {
+  #status-bar, .dock-action {
     --dock-surface: var(--paper);
     backdrop-filter: none;
     box-shadow: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  button, #local-source, .dock-bar, #dock-trigger, .dock-provider-chevron { transition: none; }
+  button, #local-source, .dock-bar, #dock-trigger { transition: none; }
   .mark img, #floating-dock #dock-trigger img { animation: none; }
   .dock-pill button:active:not(:disabled) { transform: none; }
 }
