@@ -54,8 +54,15 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
   expect(document.querySelector('header, .toolbar')).toBeNull();
+  expect(element('chat-controls').contains(element('summary-view'))).toBe(true);
+  expect(element('chat-controls').contains(element('new-chat-btn'))).toBe(true);
+  expect(element('floating-dock').contains(element('summary-view'))).toBe(false);
+  expect(element('floating-dock').contains(element('new-chat-btn'))).toBe(false);
+  expect(element('gemini-pane').firstElementChild).toBe(element('chat-controls'));
   expect(style).toContain('--dock-clearance:');
   expect(style).toContain('padding: 20px var(--gutter) var(--dock-clearance);');
+  expect(style).toContain('--control-surface:');
+  expect(style).not.toMatch(/\.split-summary\s*\{[^}]*background:\s*var\(--ink\)/);
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
@@ -140,6 +147,16 @@ it('keeps keyboard focus on visible controls when the dock and engine menu chang
   press('Escape');
   expect(document.activeElement).toBe(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+  // Keyboard toggle to chat focuses the top back button, and returning refocuses the collapsed trigger
+  const frame = element('gemini-frame') as HTMLIFrameElement;
+  vi.spyOn(frame, 'src', 'set').mockImplementation(() => {});
+  press('Enter');
+  trigger.click();
+  element('chat-view').click();
+  expect(document.activeElement).toBe(element('summary-view'));
+  element('summary-view').click();
+  expect(document.activeElement).toBe(trigger);
 });
 
 it('shows only available engines per site and dispatches summarize requests through background', async () => {

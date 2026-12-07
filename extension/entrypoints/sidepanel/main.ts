@@ -632,7 +632,13 @@ engineLocalBtn.addEventListener('click', () => void setSummaryMode('lorelab-loca
 summaryView.addEventListener('click', () => {
   closeEngineMenu();
   showChat(false);
-  if (lastInputWasKeyboard) chatView.focus();
+  if (lastInputWasKeyboard) {
+    if (floatingDock.dataset.expanded === 'true') {
+      chatView.focus();
+    } else {
+      dockTrigger.focus();
+    }
+  }
 });
 
 chatView.addEventListener('click', () => {
