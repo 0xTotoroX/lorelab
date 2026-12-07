@@ -278,7 +278,7 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   transition-delay: 0s;
 }
 .dock-commands,
-.dock-chat-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dock-view-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dock-commands {
   width: calc(100% + 20px);
   margin: -6px -10px;

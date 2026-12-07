@@ -48,6 +48,7 @@ const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undef
 const engineToggleBtn = document.getElementById('engine-toggle-btn') as HTMLButtonElement;
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
 const dockChatActions = document.getElementById('dock-chat-actions') as HTMLElement;
+const dockSummaryActions = document.getElementById('dock-summary-actions') as HTMLElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
 const chatView = document.getElementById('chat-view') as HTMLButtonElement;
@@ -172,9 +173,8 @@ function showChat(open: boolean): void {
   const changed = open === geminiPane.hidden;
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
-  chatView.hidden = open;
+  dockSummaryActions.hidden = open;
   dockChatActions.hidden = !open;
-  chatView.setAttribute('aria-pressed', String(open));
   if (changed) {
     placeDock(open);
     watchChatPointer();
