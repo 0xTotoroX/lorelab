@@ -26,7 +26,7 @@ export default defineConfig({
       ],
     },
     action: {
-      default_title: '打开 LoreLab 侧边栏',
+      default_title: 'LoreLab 设置',
     },
     icons: {
       16: 'icon/16.png',
@@ -37,10 +37,7 @@ export default defineConfig({
     web_accessible_resources: [
       {
         resources: ['icon/soot-mark.png'],
-        matches: [
-          'https://www.youtube.com/*', 'https://bilibili.com/*',
-          'https://www.bilibili.com/*', 'https://m.bilibili.com/*', 'https://search.bilibili.com/*',
-        ],
+        matches: ['http://*/*', 'https://*/*'],
       },
     ],
     commands: {

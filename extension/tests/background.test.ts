@@ -113,3 +113,50 @@ it('sends the full webpage to LoreLab on shortcut without caching its text or fa
   });
   expect(sendMessage).toHaveBeenCalledTimes(1);
 });
+
+it('opens the correct panel on a webpage click and lets it claim the action once', async () => {
+  const onMessage = vi.fn();
+  const session: Record<string, unknown> = {};
+  const open = vi.fn().mockResolvedValue(undefined);
+  const path = 'sidepanel.html?tabId=14';
+  const panelUrl = `chrome-extension://ext/${path}`;
+  const url = 'https://example.org/article';
+  vi.stubGlobal('defineBackground', (start: () => void) => start());
+  vi.stubGlobal('chrome', {
+    commands: { onCommand: { addListener: vi.fn() } },
+    runtime: {
+      onInstalled: { addListener: vi.fn() },
+      onMessage: { addListener: onMessage },
+      getURL: (value: string) => `chrome-extension://ext/${value}`,
+    },
+    sidePanel: {
+      open,
+      getOptions: async () => ({ path }),
+      setPanelBehavior: vi.fn().mockResolvedValue(undefined),
+    },
+    storage: { session: {
+      get: async () => ({ ...session }),
+      set: async (values: Record<string, unknown>) => { Object.assign(session, values); },
+      remove: async (key: string) => { delete session[key]; },
+    } },
+  });
+  await import('../entrypoints/background');
+  const listener = onMessage.mock.calls[0][0];
+  expect(listener({ type: 'PAGE_PANEL_ACTION', action: 'summarize' }, { frameId: 1, tab: { id: 14 }, url }, vi.fn()))
+    .toBe(false);
+  const click = new Promise((resolve) => {
+    listener({ type: 'PAGE_PANEL_ACTION', action: 'summarize' }, { frameId: 0, tab: { id: 14 }, url }, resolve);
+  });
+  expect(open).toHaveBeenCalledExactlyOnceWith({ tabId: 14 });
+  expect(await click).toEqual({ ok: true });
+
+  const pending = session['lorelabPageAction:14'] as { id: string };
+  const claim = (senderUrl: string) => new Promise((resolve) => listener(
+    { type: 'CLAIM_PAGE_PANEL_ACTION', tabId: 14, id: pending.id }, { url: senderUrl }, resolve,
+  ));
+  expect(await claim('chrome-extension://ext/sidepanel.html?tabId=15')).toBeUndefined();
+  const [first, duplicate] = await Promise.all([claim(panelUrl), claim(panelUrl)]);
+  expect(first).toMatchObject({ action: 'summarize', url, panelPath: path });
+  expect(duplicate).toBeUndefined();
+  expect(session).toEqual({});
+});

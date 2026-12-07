@@ -48,10 +48,6 @@ export default defineContentScript({
       if (ctx.isValid) port1.postMessage(msg);
     };
 
-    const notifyPointerEnter = () => {
-      replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_POINTER_ENTER' });
-    };
-
     const handleInjectAndSend = async (jobId: string, prompt: string) => {
       const editor = await waitForGeminiEditor(document, 10_000);
       if (ctx.isInvalid) return;
@@ -92,12 +88,6 @@ export default defineContentScript({
       if (ctx.isInvalid) return;
       const data = event.data as Partial<HostToFrameMessage> | null;
       if (!data || data.source !== HOST_MESSAGE_SOURCE) {
-        return;
-      }
-
-      // 跨进程移动可能漏发 mouseleave。只在悬浮栏展开时监听下一次移动。
-      if (data.type === 'HOST_WATCH_POINTER') {
-        ctx.addEventListener(window, 'pointermove', notifyPointerEnter, { capture: true, once: true });
         return;
       }
 

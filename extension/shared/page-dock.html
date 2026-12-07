@@ -1,0 +1,29 @@
+<aside id="floating-dock" data-expanded="false" aria-label="LoreLab 悬浮操作">
+  <div class="dock-pill">
+    <button id="dock-trigger" type="button" aria-label="总结当前页" aria-expanded="false" aria-controls="dock-bar">
+      <img data-soot-mark alt="" draggable="false"/>
+    </button>
+    <div id="dock-bar" class="dock-bar" inert>
+      <div class="dock-commands">
+        <button id="chat-view" class="dock-action" type="button" aria-label="打开 Gemini 对话">
+          <svg viewBox="1.5 2 21 21" aria-hidden="true"><path d="M21 14a4 4 0 0 1-4 4h-6l-5.5 3.2V18A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM8 9h8m-8 4h5"/></svg>
+        </button>
+        <button id="engine-toggle-btn" class="dock-action" type="button" aria-label="切换总结引擎">
+          <svg class="engine-mark engine-mark--gemini" viewBox="0 0 24 24" aria-hidden="true">
+            <defs>
+              <linearGradient id="gemini-mark-color" x1="100%" y1="0%" x2="10%" y2="90%">
+                <stop stop-color="#ef674f"/>
+                <stop offset=".38" stop-color="#ec9a3b"/>
+                <stop offset=".64" stop-color="#488df2"/>
+                <stop offset="1" stop-color="#3867e8"/>
+              </linearGradient>
+            </defs>
+            <path d="M12 1C13.1 7.4 16.6 10.9 23 12C16.6 13.1 13.1 16.6 12 23C10.9 16.6 7.4 13.1 1 12C7.4 10.9 10.9 7.4 12 1Z"/>
+          </svg>
+          <img class="engine-mark engine-mark--soota" data-soot-mark alt="" draggable="false"/>
+        </button>
+      </div>
+    </div>
+  </div>
+  <span id="dock-notice" role="status" hidden></span>
+</aside>

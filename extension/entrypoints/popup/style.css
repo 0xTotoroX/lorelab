@@ -1,0 +1,86 @@
+:root {
+  color-scheme: light dark;
+  --paper: #fafaf8;
+  --ink: #222321;
+  --muted: #646661;
+  --line: #dedfda;
+  --field: #fff;
+  --action: #222321;
+  --action-ink: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #202122;
+    --ink: #f1f1ee;
+    --muted: #b6b7b2;
+    --line: #414242;
+    --field: #2a2b2b;
+    --action: #eee;
+    --action-ink: #222321;
+  }
+  header img { filter: drop-shadow(0 0 4px #ffffff55); }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  width: 304px;
+  margin: 0;
+  padding: 17px 18px 18px;
+  color: var(--ink);
+  background: var(--paper);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 13px; }
+header img { width: 23px; height: 23px; }
+h1 { margin: 0; font-size: 17px; font-weight: 650; }
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+}
+.setting > span { min-width: 0; }
+#site { display: block; overflow-wrap: anywhere; color: var(--muted); font: inherit; }
+.engines { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+select, button {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--field);
+  font: inherit;
+  border-radius: 8px;
+  min-height: 32px;
+}
+select { padding: 3px 8px; min-width: 90px; }
+input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  inset: 3px auto 3px 3px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+input[type="checkbox"]:checked { background: var(--action); }
+input[type="checkbox"]:checked::before { left: 17px; background: var(--action-ink); }
+button, select, input { cursor: pointer; }
+button:disabled, select:disabled, input:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+#open-panel {
+  width: 100%;
+  margin-top: 13px;
+  background: var(--action);
+  color: var(--action-ink);
+}
+#notice { margin: 9px 0 0; color: var(--muted); }

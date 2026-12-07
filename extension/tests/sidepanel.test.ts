@@ -1,12 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Window as HappyWindow } from 'happy-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import panel from '../entrypoints/sidepanel/index.html?raw';
 import { LOCAL_SUMMARY_STORAGE_KEY } from '../shared/local-summary';
-import { WEBPAGE_MODE_STORAGE_KEY, YOUTUBE_MODE_STORAGE_KEY, type ActiveTabResult } from '../shared/types';
-
-const style = readFileSync(resolve(process.cwd(), 'entrypoints/sidepanel/style.css'), 'utf8');
+import { pageActionKey, WEBPAGE_MODE_STORAGE_KEY, type ActiveTabResult, type PagePanelAction, type PendingPageAction } from '../shared/types';
 
 const element = (id: string) => document.getElementById(id)!;
 
@@ -18,7 +14,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' | 'lorelab-local' = 'gemini') {
+async function mount(tab: ActiveTabResult, session = {}) {
   const template = document.createElement('template');
   template.innerHTML = panel;
   template.content.querySelectorAll('script, link').forEach((node) => node.remove());
@@ -26,7 +22,7 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
   const sendMessage = vi.fn().mockResolvedValue(tab);
   const updated = vi.fn();
   const queryTabs = vi.fn().mockResolvedValue([]);
-  const storageLocalSet = vi.fn().mockResolvedValue(undefined);
+  const changed = vi.fn();
   vi.stubGlobal('chrome', {
     runtime: {
       sendMessage,
@@ -35,10 +31,8 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
     },
     tabs: { query: queryTabs, onUpdated: { addListener: updated } },
     storage: {
-      local: {
-        get: async () => ({ [YOUTUBE_MODE_STORAGE_KEY]: youtubeMode }),
-        set: storageLocalSet,
-      },
+      onChanged: { addListener: changed },
+      local: { get: async () => ({}) },
       session: {
         get: async () => session,
         set: async (values: object) => { Object.assign(session, values); },
@@ -48,30 +42,24 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
   });
   await import('../entrypoints/sidepanel/main');
   await vi.waitFor(() => expect(element('summary-pane').hidden).toBe(false));
-  return { sendMessage, queryTabs, storageLocalSet, update: updated.mock.calls[0][0] };
+  const storageChanged = changed.mock.calls[0][0];
+  function pageAction(action: PagePanelAction, url = tab.url!, targetTabId = tab.tabId!) {
+    const pending: PendingPageAction = { id: crypto.randomUUID(), action, url, createdAt: Date.now() };
+    storageChanged({ [pageActionKey(targetTabId)]: { newValue: pending } }, 'session');
+    return pending;
+  }
+  return { sendMessage, queryTabs, pageAction, storageChanged, update: updated.mock.calls[0][0] };
 }
 
 it('opens on the current page without a fixed top toolbar and keeps Gemini unloaded until requested', async () => {
-  const { sendMessage } = await mount({
+  const { sendMessage, pageAction } = await mount({
     tabId: 1, url: 'https://example.org/guide', title: '阅读指南',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
   expect(document.querySelector('header, .toolbar')).toBeNull();
-  const actions = element('dock-bar').querySelector('.dock-commands');
-  const visibleActions = () => Array.from(actions!.querySelectorAll('.dock-action'))
-    .filter((button) => !button.closest('[hidden]'))
-    .map((button) => button.id);
-  expect(actions?.querySelector('[role="menu"]')).toBeNull();
-  for (const button of element('floating-dock').querySelectorAll('#dock-trigger, .dock-action')) {
-    expect(button.textContent?.trim()).toBe('');
-    expect(button.hasAttribute('title')).toBe(false);
-    expect(button.getAttribute('aria-label')).toBeTruthy();
-  }
-  expect(element('gemini-pane').children).toHaveLength(1);
+  expect(element('floating-dock')).toBeNull();
   expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
-  expect(visibleActions()).toEqual(['chat-view', 'engine-toggle-btn']);
-  expect(style).toContain('--dock-clearance:');
-  expect(style).toContain('padding: 20px var(--gutter) var(--dock-clearance);');
+  expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
@@ -79,13 +67,14 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   const frame = element('gemini-frame') as HTMLIFrameElement;
   const assign = vi.spyOn(frame, 'src', 'set');
   assign.mockImplementation(() => {});
-  element('chat-view').click();
+  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/guide' });
+  pageAction('chat');
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
   expect(element('gemini-pane').hidden).toBe(false);
-  expect(visibleActions()).toEqual(['summary-view', 'new-chat-btn']);
+  expect(element('chat-controls').closest('[hidden]')).toBeNull();
   element('summary-view').click();
   expect(element('summary-pane').hidden).toBe(false);
-  expect(visibleActions()).toEqual(['chat-view', 'engine-toggle-btn']);
+  expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
 });
 
 it('uses the account from the most recently used Gemini tab and keeps it for new chats', async ({ onTestFinished }) => {
@@ -97,7 +86,7 @@ it('uses the account from the most recently used Gemini tab and keeps it for new
     }),
   };
   onTestFinished(() => { settings.fetch.interceptor = original; });
-  const { queryTabs } = await mount({
+  const { queryTabs, sendMessage, pageAction } = await mount({
     tabId: 8, url: 'https://example.org/post', title: '长文',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
@@ -107,7 +96,8 @@ it('uses the account from the most recently used Gemini tab and keeps it for new
     { url: 'https://gemini.google.com/u/1/app/a-conversation', lastAccessed: 10 },
     { url: 'https://example.org/u/2/app', lastAccessed: 15 },
   ]);
-  element('chat-view').click();
+  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/post' });
+  pageAction('chat');
   await vi.waitFor(() => expect(frame.getAttribute('src')).toBe('https://gemini.google.com/u/1/app'));
   expect(queryTabs).toHaveBeenCalledWith({ url: 'https://gemini.google.com/*' });
 
@@ -119,89 +109,29 @@ it('uses the account from the most recently used Gemini tab and keeps it for new
 
   queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app', lastAccessed: 20 }]);
   element('summary-view').click();
-  element('chat-view').click();
+  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/post' });
+  pageAction('chat');
   await vi.waitFor(() => expect(element('gemini-frame').getAttribute('src')).toBe('https://gemini.google.com/app'));
 });
 
-it('switches engines in both directions with one click and keeps the dock collapsible', async () => {
-  vi.useFakeTimers();
-  const url = 'https://www.youtube.com/watch?v=fNk_zzaMoSs';
-  const { sendMessage, storageLocalSet } = await mount({
-    tabId: 5, url, title: '线性代数 - YouTube',
-    listingPlatform: null, video: { platform: 'youtube', url }, isSummarizableWebpage: false,
+it('ignores page actions for another tab or a page that has since navigated', async () => {
+  const url = 'https://example.org/after';
+  const { sendMessage, pageAction } = await mount({
+    tabId: 5, url, title: '文章', listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
-
-  const dock = element('floating-dock');
-  const toggle = element('engine-toggle-btn') as HTMLButtonElement;
-
-  expect(dock.dataset.expanded).toBe('false');
-  dock.dispatchEvent(new MouseEvent('mouseenter'));
-  expect(dock.dataset.expanded).toBe('true');
-
-  expect(toggle.dataset.engine).toBe('gemini');
-  expect(toggle.disabled).toBe(false);
-  toggle.click();
-  expect(toggle.dataset.engine).toBe('lorelab-local');
-  expect(element('source-detail').textContent).toBe('YouTube · LoreLab');
-  expect(storageLocalSet).toHaveBeenCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'lorelab-local' });
-  expect(toggle.getAttribute('aria-label')).toBe('当前引擎 Soota，切换到 Gemini');
-
-  toggle.focus();
-  toggle.click();
-  expect(toggle.dataset.engine).toBe('gemini');
-  expect(storageLocalSet).toHaveBeenLastCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'gemini' });
-  expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SUMMARIZE_CURRENT' }));
-  dock.dispatchEvent(new MouseEvent('mouseleave'));
-  vi.advanceTimersByTime(200);
-  expect(dock.dataset.expanded).toBe('false');
-  expect(document.activeElement).toBe(element('dock-trigger'));
-  expect(element('dock-bar').inert).toBe(true);
-  expect(element('dock-bar').hasAttribute('aria-hidden')).toBe(false);
+  pageAction('summarize', url, 6);
+  pageAction('chat', 'https://example.org/before');
+  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB']);
+  expect(element('gemini-frame').hasAttribute('src')).toBe(false);
 });
 
-it('keeps keyboard focus on the same button when the engine changes', async () => {
-  await mount({
-    tabId: 5, url: 'https://www.youtube.com/', title: 'YouTube',
-    listingPlatform: 'youtube', video: null, isSummarizableWebpage: false,
-  });
-  const trigger = element('dock-trigger');
-  const toggle = element('engine-toggle-btn');
-  const press = (key: string) =>
-    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-
-  trigger.focus();
-  press('Tab');
-  expect(trigger.getAttribute('aria-expanded')).toBe('true');
-  toggle.focus();
-  toggle.click();
-  expect(document.activeElement).toBe(toggle);
-  expect(toggle.dataset.engine).toBe('lorelab-local');
-  press('Escape');
-  expect(document.activeElement).toBe(trigger);
-  expect(trigger.getAttribute('aria-expanded')).toBe('false');
-
-  // Keyboard navigation stays within the dock when switching views.
-  const frame = element('gemini-frame') as HTMLIFrameElement;
-  vi.spyOn(frame, 'src', 'set').mockImplementation(() => {});
-  press('Tab');
-  element('chat-view').focus();
-  element('chat-view').click();
-  expect(document.activeElement).toBe(element('summary-view'));
-  element('summary-view').click();
-  expect(document.activeElement).toBe(element('chat-view'));
-});
-
-it('shows only available engines per site and dispatches summarize requests through background', async () => {
+it('claims a webpage click and dispatches one summary through the Gemini port', async () => {
   const tab: ActiveTabResult = {
     tabId: 8, url: 'https://example.org/post', title: '长文',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   };
-  const { sendMessage, queryTabs } = await mount(tab);
+  const { sendMessage, pageAction, queryTabs } = await mount(tab);
   queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app?authuser=1&pageId=none' }]);
-
-  const toggle = element('engine-toggle-btn') as HTMLButtonElement;
-  expect(toggle.disabled).toBe(false);
-  expect(toggle.dataset.engine).toBe('gemini');
 
   const frame = element('gemini-frame') as HTMLIFrameElement;
   const assign = vi.spyOn(frame, 'src', 'set');
@@ -222,7 +152,7 @@ it('shows only available engines per site and dispatches summarize requests thro
       origin, source, ports, data: { source: 'gemini-sidepanel-frame', type: 'FRAME_READY' },
     }));
 
-  sendMessage.mockResolvedValueOnce({
+  sendMessage.mockResolvedValueOnce({ action: 'summarize', url: tab.url }).mockResolvedValueOnce({
     ok: true,
     job: {
       id: 'job-1',
@@ -236,7 +166,7 @@ it('shows only available engines per site and dispatches summarize requests thro
     },
   });
 
-  element('dock-trigger').click();
+  pageAction('summarize');
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/u/1/app'));
   expect(child.postMessage).not.toHaveBeenCalled();
   ready('https://example.org', child, [port1]);
@@ -270,24 +200,18 @@ it('shows just one title for a completed local summary and clears it on part cha
     tabId: 2, url, title: '课程', isSummarizableWebpage: false,
     video: { platform: 'bilibili', url, part: 2 }, listingPlatform: null,
   };
-  const { sendMessage, storageLocalSet, update } = await mount(tab, {
+  const { sendMessage, update } = await mount(tab, {
     [LOCAL_SUMMARY_STORAGE_KEY]: { url, phase: 'complete', title: '第二节', markdown: '# 第二节\n\n正文' },
   });
   expect(element('source-title').textContent).toBe('第二节');
   expect(element('source-detail').textContent).toContain('第 2 P');
   expect(element('local-result').textContent?.trim()).toBe('正文');
   expect(element('local-source').getAttribute('href')).toBe(url);
-  const toggle = element('engine-toggle-btn') as HTMLButtonElement;
-  expect(toggle.dataset.engine).toBe('lorelab-local');
-  expect(toggle.disabled).toBe(true);
-  toggle.click();
-  expect(toggle.dataset.engine).toBe('lorelab-local');
-  expect(storageLocalSet).not.toHaveBeenCalled();
   const next = url.replace('p=2', 'p=3');
   sendMessage.mockResolvedValue({ ...tab, url: next, video: { platform: 'bilibili', url: next, part: 3 } });
   update(2, { url: next });
   await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
-  expect(element('dock-trigger').getAttribute('aria-label')).toBe('使用 LoreLab 总结第 3 P');
+  expect(element('source-detail').textContent).toContain('第 3 P');
   expect(element('local-source').hidden).toBe(true);
 });
 
@@ -296,19 +220,18 @@ it('remembers the LoreLab webpage choice separately and only shows results for t
   const tab = {
     tabId: 4, url, title: '文章', isSummarizableWebpage: true, listingPlatform: null, video: null,
   };
-  const { sendMessage, storageLocalSet, update } = await mount(tab, {
+  const { sendMessage, pageAction, storageChanged, update } = await mount(tab, {
     [LOCAL_SUMMARY_STORAGE_KEY]: { url, pageTabId: 4, phase: 'complete', title: '文章', markdown: '网页总结' },
   });
   expect(element('local-result').hidden).toBe(true);
-  element('engine-toggle-btn').click();
-  expect(storageLocalSet).toHaveBeenCalledWith({ [WEBPAGE_MODE_STORAGE_KEY]: 'lorelab-local' });
+  storageChanged({ [WEBPAGE_MODE_STORAGE_KEY]: { newValue: 'lorelab-local' } }, 'local');
   expect(element('source-detail').textContent).toBe('example.org · LoreLab');
   expect(element('local-result').textContent?.trim()).toBe('网页总结');
   expect(element('local-source').textContent).toContain('查看原网页');
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
-  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
-  sendMessage.mockResolvedValueOnce({ ok: true });
-  element('dock-trigger').click();
+  sendMessage.mockResolvedValueOnce({ action: 'summarize', url }).mockResolvedValueOnce({ ok: true });
+  pageAction('summarize');
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3));
   expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
     type: 'SUMMARIZE_CURRENT', mode: 'lorelab-local', pageUrl: url, tabId: 4,
   }));
