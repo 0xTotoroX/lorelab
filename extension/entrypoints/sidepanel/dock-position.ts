@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 悬浮操作区、当前视图及侧栏可用尺寸
- * [OUTPUT]: 小煤球拖动、四边吸附、视图位置记忆和按钮列避让
+ * [OUTPUT]: 小煤球拖动、四边吸附位置、视图位置记忆和按钮列避让
  * [POS]: sidepanel 的悬浮布局，展开与键盘状态由 main 管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -23,6 +23,7 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
   const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
   const commands = bar.querySelector<HTMLElement>('.dock-commands')!;
+  dock.style.setProperty('--dock-edge-inset', `${inset}px`);
   const saved: Record<string, Point> = {};
   let key = summaryKey;
   let drag: { id: number; start: Point; origin: Point } | undefined;
@@ -37,6 +38,12 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
       : key === chatKey ? (height - size) * .58 : height - size - 10;
     dock.style.left = inset + Math.max(0, x) + 'px';
     dock.style.top = inset + Math.max(0, y) + 'px';
+    // 角落只朝一条边收起，保持半颗煤球可见。
+    if (point?.x === 0) dock.dataset.edge = 'left';
+    else if (point?.x === 1) dock.dataset.edge = 'right';
+    else if (point?.y === 0) dock.dataset.edge = 'top';
+    else if (point?.y === 1) dock.dataset.edge = 'bottom';
+    else delete dock.dataset.edge;
     if (dock.dataset.expanded !== 'true') return;
 
     const barX = clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth);
