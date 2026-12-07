@@ -7,10 +7,7 @@
   --rule: #dedfda;
   --error: #a42d26;
   --focus: #346bb0;
-  --control-surface: color-mix(in srgb, var(--paper) 92%, transparent);
-  --control-hover: color-mix(in srgb, var(--paper) 84%, var(--ink) 8%);
-  --control-active: color-mix(in srgb, var(--paper) 78%, var(--ink) 13%);
-  --control-divider: color-mix(in srgb, var(--ink) 16%, transparent);
+  --dock-surface: color-mix(in srgb, var(--paper) 88%, transparent);
   --dock-shadow: 0 2px 9px #12171e14;
   --gutter: clamp(16px, 6vw, 28px);
   --dock-clearance: calc(96px + env(safe-area-inset-bottom, 0px));
@@ -26,11 +23,8 @@
     --rule: #3b3c3e;
     --error: #ffaaa2;
     --focus: #9bc6ff;
-    --control-surface: color-mix(in srgb, var(--wash) 92%, transparent);
-    --control-hover: color-mix(in srgb, var(--wash) 82%, var(--ink) 10%);
-    --control-active: color-mix(in srgb, var(--wash) 76%, var(--ink) 16%);
-    --control-divider: color-mix(in srgb, var(--ink) 20%, transparent);
-    --dock-shadow: 0 2px 10px #0004;
+    --dock-surface: color-mix(in srgb, var(--wash) 90%, transparent);
+    --dock-shadow: 0 2px 9px #0003;
   }
   .mark img,
   #dock-trigger img {
@@ -88,54 +82,6 @@ svg {
 
 main { flex: 1; min-height: 0; }
 iframe { width: 100%; height: 100%; border: 0; display: block; }
-
-#gemini-pane {
-  display: flex;
-  flex-direction: column;
-}
-
-.chat-controls {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--paper);
-  border-bottom: 1px solid var(--rule);
-}
-
-.chat-control-btn {
-  min-height: 32px;
-  padding: 0 11px 0 9px;
-  border-radius: 999px;
-  background: var(--control-surface);
-  border: 1px solid var(--rule);
-  color: var(--ink);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.chat-control-btn:hover:not(:disabled) {
-  background: var(--control-hover);
-  color: var(--ink);
-}
-
-.chat-control-btn:active:not(:disabled) {
-  background: var(--control-active);
-  transform: scale(.97);
-  opacity: 1;
-}
-
-.chat-control-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-#gemini-pane iframe {
-  flex: 1;
-  min-height: 0;
-  height: auto;
-}
 
 #summary-pane {
   display: flex;
@@ -217,9 +163,9 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 .summary-prose th, .summary-prose pre { background: var(--wash); }
 #local-source { flex: none; align-self: center; text-decoration: none; margin-top: 12px; }
 
-/* 浮层沿用侧栏底色，统一跟随浏览器深浅色。 */
+/* 浮层沿用侧栏底色，轻微模糊滚动经过的文字。 */
 #status-bar, #engine-menu, .split-summary, .dock-action, #dock-trigger {
-  background: var(--control-surface);
+  background: var(--dock-surface);
   backdrop-filter: blur(16px);
   border: 1px solid var(--rule);
   box-shadow: var(--dock-shadow);
@@ -284,6 +230,10 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 
 .dock-bar {
   position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   isolation: isolate;
   width: max-content;
   max-width: calc(100vw - 12px);
@@ -301,9 +251,11 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   transform: none;
   transition-delay: 0s;
 }
+.dock-bar[data-align="end"] { align-items: flex-end; }
+.dock-chat-actions { display: flex; gap: 8px; }
 .dock-bar-inner, .split-summary { display: flex; align-items: center; white-space: nowrap; }
 .dock-bar-inner { gap: 8px; }
-.dock-action svg { width: 20px; height: 20px; }
+.dock-action svg svg { width: 20px; height: 20px; }
 .split-summary {
   height: 42px;
   border-radius: 24px;
@@ -324,24 +276,18 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   left: 0;
   height: 19px;
   width: 1px;
-  background: var(--control-divider);
+  background: currentColor;
+  opacity: .2;
 }
 #engine-toggle-btn svg { transition: transform 160ms ease; }
 #engine-toggle-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .split-summary button:hover:not(:disabled) {
-  background: var(--control-hover);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: inherit;
-}
-.split-summary button:active:not(:disabled) {
-  background: var(--control-active);
 }
 .split-summary button:focus-visible { outline-offset: -4px; border-radius: 18px; }
 .dock-action:hover:not(:disabled), #dock-trigger:hover:not(:disabled) {
-  background-color: var(--control-hover);
-  color: var(--ink);
-}
-.dock-action:active:not(:disabled), #dock-trigger:active:not(:disabled) {
-  background-color: var(--control-active);
+  background-color: color-mix(in srgb, var(--dock-surface) 90%, var(--ink));
 }
 .dock-pill button:active:not(:disabled) { transform: scale(.96); opacity: 1; }
 
@@ -373,17 +319,12 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   color: var(--ink);
   justify-content: flex-start;
 }
-.engine-option:hover:not(:disabled) { background: var(--control-hover); color: var(--ink); }
+.engine-option:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .engine-check { margin-left: auto; order: 1; opacity: 0; }
 .engine-option[aria-checked="true"] .engine-check { opacity: 1; }
 .engine-note { margin-left: auto; font-size: .8125rem; }
 .engine-option:disabled .engine-check { display: none; }
 
-@media (max-width: 260px) {
-  .chat-controls { padding: 6px 8px; }
-  .chat-control-label { display: none; }
-  .chat-control-btn { width: 32px; padding: 0; }
-}
 @media (max-width: 295px) {
   .dock-bar-inner { gap: 5px; }
   #summarize-btn { padding-inline: 10px; }
@@ -392,8 +333,8 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   #summarize-btn { min-width: 0; }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  #status-bar, #engine-menu, .split-summary, .dock-action, #dock-trigger, .chat-control-btn {
-    --control-surface: var(--paper);
+  #status-bar, #engine-menu, .split-summary, .dock-action, #dock-trigger {
+    --dock-surface: var(--paper);
     backdrop-filter: none;
     box-shadow: none;
   }
@@ -401,5 +342,5 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 @media (prefers-reduced-motion: reduce) {
   button, #local-source, .dock-bar, #dock-trigger, #engine-toggle-btn svg { transition: none; }
   #engine-menu, .mark img, #floating-dock #dock-trigger img { animation: none; }
-  .dock-pill button:active:not(:disabled), .chat-control-btn:active:not(:disabled) { transform: none; }
+  .dock-pill button:active:not(:disabled) { transform: none; }
 }

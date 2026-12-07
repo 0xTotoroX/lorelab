@@ -54,14 +54,16 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
   expect(document.querySelector('header, .toolbar')).toBeNull();
-  expect(element('chat-controls').contains(element('summary-view'))).toBe(true);
-  expect(element('chat-controls').contains(element('new-chat-btn'))).toBe(true);
-  expect(element('floating-dock').contains(element('summary-view'))).toBe(false);
-  expect(element('floating-dock').contains(element('new-chat-btn'))).toBe(false);
-  expect(element('gemini-pane').firstElementChild).toBe(element('chat-controls'));
+  const chatActions = element('dock-chat-actions');
+  expect(chatActions.contains(element('summary-view'))).toBe(true);
+  expect(chatActions.contains(element('new-chat-btn'))).toBe(true);
+  expect(element('dock-bar').firstElementChild).toBe(chatActions);
+  expect(chatActions.nextElementSibling).toBe(element('summarize-btn').closest('.dock-bar-inner'));
+  expect(element('gemini-pane').children).toHaveLength(1);
+  expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
+  expect(chatActions.hidden).toBe(true);
   expect(style).toContain('--dock-clearance:');
   expect(style).toContain('padding: 20px var(--gutter) var(--dock-clearance);');
-  expect(style).toContain('--control-surface:');
   expect(style).not.toMatch(/\.split-summary\s*\{[^}]*background:\s*var\(--ink\)/);
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
@@ -73,13 +75,12 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   element('chat-view').click();
   expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app');
   expect(element('gemini-pane').hidden).toBe(false);
-  expect(element('new-chat-btn').hidden).toBe(false);
-  expect(element('summary-view').hidden).toBe(false);
+  expect(chatActions.hidden).toBe(false);
   expect(element('chat-view').hidden).toBe(true);
   element('summary-view').click();
   expect(element('summary-pane').hidden).toBe(false);
   expect(element('chat-view').hidden).toBe(false);
-  expect(element('new-chat-btn').hidden).toBe(true);
+  expect(chatActions.hidden).toBe(true);
 });
 
 it('expands the floating soot dock on hover, switches available engines via arrow, and collapses on leave', async () => {
@@ -148,7 +149,7 @@ it('keeps keyboard focus on visible controls when the dock and engine menu chang
   expect(document.activeElement).toBe(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
-  // Keyboard toggle to chat focuses the top back button, and returning refocuses the collapsed trigger
+  // Keyboard navigation stays within the dock when switching views.
   const frame = element('gemini-frame') as HTMLIFrameElement;
   vi.spyOn(frame, 'src', 'set').mockImplementation(() => {});
   press('Enter');
@@ -156,7 +157,7 @@ it('keeps keyboard focus on visible controls when the dock and engine menu chang
   element('chat-view').click();
   expect(document.activeElement).toBe(element('summary-view'));
   element('summary-view').click();
-  expect(document.activeElement).toBe(trigger);
+  expect(document.activeElement).toBe(element('chat-view'));
 });
 
 it('shows only available engines per site and dispatches summarize requests through background', async () => {
