@@ -160,7 +160,7 @@ function syncDock(): void {
   const expanded = dockHovered || dockPinned || dockKeyboardFocus || engineMenuOpen;
   floatingDock.dataset.expanded = String(expanded);
   dockTrigger.setAttribute('aria-expanded', String(expanded));
-  if (!expanded && (dockBar.contains(document.activeElement) || engineMenu.contains(document.activeElement))) {
+  if (!expanded && dockBar.contains(document.activeElement)) {
     dockTrigger.focus({ preventScroll: true });
   }
   dockBar.inert = !expanded;
@@ -607,8 +607,11 @@ engineToggleBtn.addEventListener('click', (event) => {
   clearDockCollapseTimer();
   engineMenuOpen = !engineMenuOpen;
   syncDock();
-  if (engineMenuOpen && event.detail === 0) {
+  if (!engineMenuOpen) return;
+  if (event.detail === 0) {
     engineMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  } else {
+    engineMenu.scrollIntoView({ block: 'nearest' });
   }
 });
 

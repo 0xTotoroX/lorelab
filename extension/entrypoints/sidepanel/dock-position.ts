@@ -22,7 +22,6 @@ function fraction(offset: number, range: number, snap: boolean): number {
 export function initDockPosition(dock: HTMLElement, collapse: () => void) {
   const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
-  const menu = dock.querySelector<HTMLElement>('#engine-menu')!;
   const toggle = dock.querySelector<HTMLElement>('#engine-toggle-btn')!;
   const saved: Record<string, Point> = {};
   let key = summaryKey;
@@ -48,6 +47,9 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
     const barX = stacked
       ? clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth)
       : left >= 0 ? left : right;
+    // 纵向堆叠时，滚动面板内的控件，给小煤球留出独立的点击区域。
+    const stackedSpace = below ? height - y - size - gap : y - gap;
+    bar.style.maxHeight = stacked ? Math.max(0, stackedSpace) + 'px' : '';
     const barHeight = bar.offsetHeight;
     const targetY = stacked
       ? below ? y + size + gap : y - barHeight - gap
@@ -56,18 +58,6 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
     bar.style.left = barX - x + 'px';
     bar.style.top = barY - y + 'px';
     bar.style.transformOrigin = (x + size / 2 - barX) + 'px ' + (y + size / 2 - barY) + 'px';
-    if (menu.hidden) return;
-
-    const center = barX + toggle.offsetLeft + toggle.offsetWidth / 2;
-    menu.style.left = clamp(center - menu.offsetWidth / 2, width - menu.offsetWidth) - x + 'px';
-    const aboveEdge = Math.min(barY, y) - gap;
-    const belowEdge = Math.max(barY + barHeight, y + size) + gap;
-    const spaceBelow = height - belowEdge;
-    // 菜单绕开操作区。上下堆叠时沿操作区方向展开，方便鼠标移入。
-    const menuBelow = stacked ? below : spaceBelow > aboveEdge;
-    menu.style.maxHeight = Math.max(0, menuBelow ? spaceBelow : aboveEdge) + 'px';
-    menu.style.top = (menuBelow ? belowEdge : aboveEdge - menu.offsetHeight) - y + 'px';
-    menu.dataset.below = String(menuBelow);
   }
 
   function position(event: PointerEvent, snap: boolean): Point {

@@ -165,7 +165,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 #local-source { flex: none; align-self: center; text-decoration: none; margin-top: 12px; }
 
 /* 浮层沿用侧栏底色，轻微模糊滚动经过的文字。 */
-#status-bar, #engine-menu, .dock-bar, #dock-trigger {
+#status-bar, .dock-bar, #dock-trigger {
   background: var(--dock-surface);
   backdrop-filter: blur(16px);
   border: 1px solid var(--rule);
@@ -230,11 +230,10 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 .dock-bar {
   position: absolute;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
   isolation: isolate;
   width: min(108px, calc(100vw - 12px));
   border-radius: 20px;
+  max-height: calc(100dvh - 12px);
   padding: 4px;
   visibility: hidden;
   pointer-events: none;
@@ -250,7 +249,15 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   transform: none;
   transition-delay: 0s;
 }
+.dock-commands,
 .dock-chat-actions { display: flex; flex-direction: column; gap: 2px; }
+.dock-commands {
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.dock-commands > * { flex: none; }
+.dock-commands :focus-visible { outline-offset: -2px; }
 .dock-action {
   flex-direction: column;
   min-height: 50px;
@@ -264,12 +271,25 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 .dock-action svg { width: 20px; height: 20px; }
 #engine-toggle-btn {
   position: relative;
-  border-block-start: 1px solid var(--rule);
+  margin-block-start: 3px;
   font-weight: 600;
 }
+#engine-toggle-btn::before {
+  content: "";
+  position: absolute;
+  inset: -3px 7px auto;
+  border-block-start: 1px solid var(--rule);
+}
+#engine-toggle-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.dock-provider-title,
+#engine-toggle-btn[aria-expanded="true"] #provider-label { display: none; }
+#engine-toggle-btn[aria-expanded="true"] .dock-provider-title { display: inline; }
 #engine-toggle-btn .dock-provider-chevron {
   position: absolute;
   inset-inline-end: 7px;
+  inset-block-end: 7px;
   width: 12px;
   height: 12px;
   transition: transform 160ms ease;
@@ -285,16 +305,9 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 .dock-pill button:active:not(:disabled) { transform: scale(.96); opacity: 1; }
 
 #engine-menu {
-  position: absolute;
-  width: min(172px, 100vw - 12px);
-  overflow-y: auto;
-  padding: 5px;
-  border-radius: 18px;
-  transform-origin: 78% bottom;
-  animation: reveal 180ms ease-out;
-}
-@keyframes reveal {
-  from { opacity: 0; transform: scale(.94) translateY(4px); }
+  display: grid;
+  gap: 2px;
+  padding-block: 2px;
 }
 .dock-bar::before {
   z-index: -1;
@@ -302,24 +315,29 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   position: absolute;
   inset: -8px;
 }
-#engine-menu[data-below="true"] { transform-origin: center top; }
 .engine-option {
-  width: 100%;
-  white-space: nowrap;
-  padding: 0 10px;
-  min-height: 36px;
-  border-radius: 13px;
-  color: var(--ink);
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  gap: 1px 4px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  color: inherit;
+  font-size: .75rem;
+  line-height: 1.3;
+  text-align: start;
 }
-.engine-option:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.engine-check { margin-left: auto; order: 1; opacity: 0; }
-.engine-option[aria-checked="true"] .engine-check { opacity: 1; }
-.engine-note { margin-left: auto; font-size: .8125rem; }
-.engine-option:disabled .engine-check { display: none; }
+.engine-name { grid-area: 1 / 1; }
+.engine-check { grid-area: 1 / 2; width: 14px; height: 14px; visibility: hidden; }
+.engine-option[aria-checked="true"] {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-weight: 600;
+}
+.engine-option[aria-checked="true"] .engine-check { visibility: visible; }
+.engine-note { grid-column: 1 / -1; font-size: .6875rem; }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  #status-bar, #engine-menu, .dock-bar, #dock-trigger {
+  #status-bar, .dock-bar, #dock-trigger {
     --dock-surface: var(--paper);
     backdrop-filter: none;
     box-shadow: none;
@@ -327,6 +345,6 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 }
 @media (prefers-reduced-motion: reduce) {
   button, #local-source, .dock-bar, #dock-trigger, .dock-provider-chevron { transition: none; }
-  #engine-menu, .mark img, #floating-dock #dock-trigger img { animation: none; }
+  .mark img, #floating-dock #dock-trigger img { animation: none; }
   .dock-pill button:active:not(:disabled) { transform: none; }
 }

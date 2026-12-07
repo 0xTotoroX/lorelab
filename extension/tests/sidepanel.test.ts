@@ -57,9 +57,11 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   const chatActions = element('dock-chat-actions');
   expect(chatActions.contains(element('summary-view'))).toBe(true);
   expect(chatActions.contains(element('new-chat-btn'))).toBe(true);
-  expect(element('dock-bar').firstElementChild).toBe(chatActions);
+  const actions = element('dock-bar').querySelector('.dock-commands');
+  expect(actions?.firstElementChild).toBe(chatActions);
   expect(chatActions.nextElementSibling).toBe(element('chat-view'));
-  expect(element('dock-bar').lastElementChild).toBe(element('engine-toggle-btn'));
+  expect(actions?.lastElementChild).toBe(element('engine-menu'));
+  expect(element('engine-menu').previousElementSibling).toBe(element('engine-toggle-btn'));
   expect(element('gemini-pane').children).toHaveLength(1);
   expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
   expect(chatActions.hidden).toBe(true);
