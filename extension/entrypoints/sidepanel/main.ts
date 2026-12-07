@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 后台任务调度、本地总结状态、当前标签页与内嵌 Gemini 会话
+ * [INPUT]: 后台任务调度、本地总结状态、当前标签页与内嵌 Gemini 文档的专用消息端口
  * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球悬浮控制区
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -70,9 +70,9 @@ const actionLabel = document.getElementById('action-label') as HTMLElement;
 const localStatus = document.getElementById('local-status') as HTMLParagraphElement;
 const localResult = document.getElementById('local-result') as HTMLElement;
 const localSource = document.getElementById('local-source') as HTMLAnchorElement;
-const geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
+let geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
 
-let frameReady = false;
+let framePort: MessagePort | undefined;
 const modes: Record<string, SummaryMode> = {
   [YOUTUBE_MODE_STORAGE_KEY]: 'gemini',
   [WEBPAGE_MODE_STORAGE_KEY]: 'gemini',
@@ -161,11 +161,10 @@ function syncDock(): void {
   floatingDock.dataset.expanded = String(expanded);
   dockTrigger.setAttribute('aria-expanded', String(expanded));
   dockTrigger.tabIndex = expanded ? -1 : 0;
-  dockBar.inert = !expanded;
-  dockBar.setAttribute('aria-hidden', String(!expanded));
-  if (!expanded) {
-    engineMenuOpen = false;
+  if (!expanded && (dockBar.contains(document.activeElement) || engineMenu.contains(document.activeElement))) {
+    dockTrigger.focus({ preventScroll: true });
   }
+  dockBar.inert = !expanded;
   engineMenu.hidden = !engineMenuOpen;
   engineToggleBtn.setAttribute('aria-expanded', String(engineMenuOpen));
   placeDock(!geminiPane.hidden);
@@ -196,7 +195,10 @@ function showChat(open: boolean): void {
   newChatBtn.hidden = !open;
   summaryView.setAttribute('aria-pressed', String(!open));
   chatView.setAttribute('aria-pressed', String(open));
-  if (changed) placeDock(open);
+  if (changed) {
+    placeDock(open);
+    watchChatPointer();
+  }
   if (open && !geminiFrame.hasAttribute('src')) geminiFrame.src = GEMINI_APP_URL;
 }
 
@@ -368,72 +370,34 @@ async function refreshActiveTabContext(): Promise<void> {
   }
 }
 
-function postToFrame(msg: HostToFrameMessage): void {
-  try {
-    geminiFrame.contentWindow?.postMessage(msg, GEMINI_ORIGIN);
-  } catch {
-    // iframe 尚未切到 Gemini 源时忽略本次探测，等待 load 或下次 ping。
-  }
-}
-
 const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
 function syncFrameTheme(): void {
-  if (frameReady) {
-    postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_SET_THEME', dark: colorPreference.matches });
-  }
+  framePort?.postMessage({
+    source: HOST_MESSAGE_SOURCE,
+    type: 'HOST_SET_THEME',
+    dark: colorPreference.matches,
+  } satisfies HostToFrameMessage);
 }
 colorPreference.addEventListener('change', syncFrameTheme);
 
-function markFrameReady(): void {
-  frameReady = true;
-  syncFrameTheme();
-  for (const resolve of readyWaiters) {
-    resolve();
+function watchChatPointer(): void {
+  if (dockHovered && !geminiPane.hidden) {
+    framePort?.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_WATCH_POINTER' } satisfies HostToFrameMessage);
   }
-  readyWaiters.clear();
 }
 
 function waitForFrameReady(timeoutMs = READY_TIMEOUT_MS): Promise<boolean> {
-  if (frameReady) {
-    return Promise.resolve(true);
-  }
-
+  if (framePort) return Promise.resolve(true);
   return new Promise((resolve) => {
-    let pingTimer: ReturnType<typeof setInterval> | null = null;
-    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const cleanup = () => {
-      if (pingTimer !== null) {
-        clearInterval(pingTimer);
-        pingTimer = null;
-      }
-      if (timeoutTimer !== null) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = null;
-      }
-      readyWaiters.delete(onReady);
-    };
-
     const onReady = () => {
-      cleanup();
+      clearTimeout(timer);
       resolve(true);
     };
-
-    readyWaiters.add(onReady);
-    postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_PING_READY' });
-
-    pingTimer = setInterval(() => {
-      if (frameReady) {
-        onReady();
-        return;
-      }
-      postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_PING_READY' });
-    }, 350);
-
-    timeoutTimer = setTimeout(() => {
-      cleanup();
+    const timer = setTimeout(() => {
+      readyWaiters.delete(onReady);
       resolve(false);
     }, timeoutMs);
+    readyWaiters.add(onReady);
   });
 }
 
@@ -452,12 +416,12 @@ function dispatchToFrame(
       resolve(result);
     });
 
-    postToFrame({
+    framePort?.postMessage({
       source: HOST_MESSAGE_SOURCE,
       type: 'HOST_INJECT_AND_SEND',
       jobId: job.id,
       prompt: job.prompt,
-    });
+    } satisfies HostToFrameMessage);
   });
 }
 
@@ -537,36 +501,36 @@ function enqueueJob(job: SummarizeJob): void {
   void drainQueue();
 }
 
-// 严格校验来自扩展内嵌 Gemini iframe 的消息
+// 只接受当前 iframe 主动交接的端口，空白页和后续跳转的文档都收不到提示词。
 window.addEventListener('message', (event: MessageEvent<unknown>) => {
-  if (
-    event.origin !== GEMINI_ORIGIN ||
-    event.source !== geminiFrame.contentWindow
-  ) {
-    return;
-  }
-
+  if (event.origin !== GEMINI_ORIGIN || !event.source || event.source !== geminiFrame.contentWindow) return;
   const data = event.data as Partial<FrameToHostMessage> | null;
-  if (!data || data.source !== FRAME_MESSAGE_SOURCE) {
-    return;
-  }
+  const port = event.ports[0];
+  if (data?.source !== FRAME_MESSAGE_SOURCE || data.type !== 'FRAME_READY' || !port) return;
 
-  if (data.type === 'FRAME_READY') {
-    markFrameReady();
-    return;
-  }
-
-  if (data.type === 'FRAME_SEND_RESULT' && typeof data.jobId === 'string') {
-    const waiter = sendWaiters.get(data.jobId);
-    if (waiter) {
-      sendWaiters.delete(data.jobId);
-      waiter({ ok: Boolean(data.ok), reason: data.reason });
+  framePort?.close();
+  framePort = port;
+  port.addEventListener('close', () => {
+    if (framePort === port) framePort = undefined;
+  });
+  port.onmessage = (reply: MessageEvent<unknown>) => {
+    const result = reply.data as Partial<FrameToHostMessage> | null;
+    if (port !== framePort || result?.source !== FRAME_MESSAGE_SOURCE) return;
+    if (result.type === 'FRAME_POINTER_ENTER' && !geminiPane.hidden && dockHovered) {
+      scheduleDockCollapse();
+      return;
     }
-  }
-});
-
-geminiFrame.addEventListener('load', () => {
-  postToFrame({ source: HOST_MESSAGE_SOURCE, type: 'HOST_PING_READY' });
+    if (result.type !== 'FRAME_SEND_RESULT' || typeof result.jobId !== 'string' || typeof result.ok !== 'boolean') return;
+    const waiter = sendWaiters.get(result.jobId);
+    if (waiter) {
+      sendWaiters.delete(result.jobId);
+      waiter({ ok: result.ok, reason: result.reason });
+    }
+  };
+  syncFrameTheme();
+  watchChatPointer();
+  for (const resolve of readyWaiters) resolve();
+  readyWaiters.clear();
 });
 
 // 悬浮靠近展开 / 移开收起 / 键盘与触屏交互
@@ -591,14 +555,16 @@ window.addEventListener('pointerdown', (event) => {
   }
 });
 
-floatingDock.addEventListener('mouseenter', () => {
+function hoverDock(): void {
   if (floatingDock.dataset.dragging) return;
+  if (dockHovered && dockCollapseTimer === null) return;
   clearDockCollapseTimer();
   dockHovered = true;
+  watchChatPointer();
   syncDock();
-});
+}
 
-floatingDock.addEventListener('mouseleave', () => {
+function scheduleDockCollapse(): void {
   clearDockCollapseTimer();
   dockCollapseTimer = setTimeout(() => {
     dockCollapseTimer = null;
@@ -607,7 +573,11 @@ floatingDock.addEventListener('mouseleave', () => {
     if (!dockKeyboardFocus) engineMenuOpen = false;
     syncDock();
   }, DOCK_COLLAPSE_DELAY_MS);
-});
+}
+
+floatingDock.addEventListener('mouseenter', hoverDock);
+floatingDock.addEventListener('mousemove', hoverDock);
+floatingDock.addEventListener('mouseleave', scheduleDockCollapse);
 
 floatingDock.addEventListener('focusin', (event) => {
   if (lastInputWasKeyboard && event.target !== dockTrigger) {
@@ -728,13 +698,14 @@ summarizeBtn.addEventListener('click', async () => {
 
 newChatBtn.addEventListener('click', () => {
   closeEngineMenu();
-  frameReady = false;
+  framePort?.close();
+  framePort = undefined;
   hideStatus();
-  // 先置空再恢复地址，确保即使当前停留在 /app 也强制开启全新会话
-  geminiFrame.src = 'about:blank';
-  queueMicrotask(() => {
-    geminiFrame.src = GEMINI_APP_URL;
-  });
+  // 新窗口有独立的消息来源，旧会话迟到的握手会被忽略。
+  const fresh = geminiFrame.cloneNode(false) as HTMLIFrameElement;
+  fresh.src = GEMINI_APP_URL;
+  geminiFrame.replaceWith(fresh);
+  geminiFrame = fresh;
 });
 
 chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {
