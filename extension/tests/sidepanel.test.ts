@@ -58,13 +58,13 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   expect(chatActions.contains(element('summary-view'))).toBe(true);
   expect(chatActions.contains(element('new-chat-btn'))).toBe(true);
   expect(element('dock-bar').firstElementChild).toBe(chatActions);
-  expect(chatActions.nextElementSibling).toBe(element('summarize-btn').closest('.dock-bar-inner'));
+  expect(chatActions.nextElementSibling).toBe(element('chat-view'));
+  expect(element('dock-bar').lastElementChild).toBe(element('engine-toggle-btn'));
   expect(element('gemini-pane').children).toHaveLength(1);
   expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
   expect(chatActions.hidden).toBe(true);
   expect(style).toContain('--dock-clearance:');
   expect(style).toContain('padding: 20px var(--gutter) var(--dock-clearance);');
-  expect(style).not.toMatch(/\.split-summary\s*\{[^}]*background:\s*var\(--ink\)/);
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
@@ -83,10 +83,10 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   expect(chatActions.hidden).toBe(true);
 });
 
-it('expands the floating soot dock on hover, switches available engines via arrow, and collapses on leave', async () => {
+it('expands the floating soot dock on hover, switches available engines from the provider button, and collapses on leave', async () => {
   vi.useFakeTimers();
   const url = 'https://www.youtube.com/watch?v=fNk_zzaMoSs';
-  const { storageLocalSet } = await mount({
+  const { sendMessage, storageLocalSet } = await mount({
     tabId: 5, url, title: '线性代数 - YouTube',
     listingPlatform: null, video: { platform: 'youtube', url }, isSummarizableWebpage: false,
   });
@@ -112,6 +112,8 @@ it('expands the floating soot dock on hover, switches available engines via arro
   expect(localOption.getAttribute('aria-checked')).toBe('true');
   expect(element('source-detail').textContent).toBe('YouTube · LoreLab');
   expect(storageLocalSet).toHaveBeenCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'lorelab-local' });
+  expect(element('provider-label').textContent).toBe('LoreLab');
+  expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SUMMARIZE_CURRENT' }));
 
   toggle.focus();
   toggle.click();
@@ -136,9 +138,9 @@ it('keeps keyboard focus on visible controls when the dock and engine menu chang
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
 
   trigger.focus();
-  press('Enter');
-  trigger.click();
-  expect(document.activeElement).toBe(toggle);
+  press('Tab');
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  toggle.focus();
   toggle.click();
   expect(document.activeElement).toBe(element('engine-gemini'));
   press('ArrowDown');
@@ -152,8 +154,8 @@ it('keeps keyboard focus on visible controls when the dock and engine menu chang
   // Keyboard navigation stays within the dock when switching views.
   const frame = element('gemini-frame') as HTMLIFrameElement;
   vi.spyOn(frame, 'src', 'set').mockImplementation(() => {});
-  press('Enter');
-  trigger.click();
+  press('Tab');
+  element('chat-view').focus();
   element('chat-view').click();
   expect(document.activeElement).toBe(element('summary-view'));
   element('summary-view').click();
@@ -206,7 +208,7 @@ it('shows only available engines per site and dispatches summarize requests thro
     },
   });
 
-  element('summarize-btn').click();
+  element('dock-trigger').click();
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
   expect(child.postMessage).not.toHaveBeenCalled();
   ready('https://example.org', child, [port1]);
@@ -253,7 +255,7 @@ it('shows just one title for a completed local summary and clears it on part cha
   sendMessage.mockResolvedValue({ ...tab, url: next, video: { platform: 'bilibili', url: next, part: 3 } });
   update(2, { url: next });
   await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
-  expect(element('action-label').textContent).toBe('总结第 3 P');
+  expect(element('dock-trigger').title).toBe('使用 LoreLab 总结第 3 P');
   expect(element('local-source').hidden).toBe(true);
 });
 
@@ -274,7 +276,7 @@ it('remembers the LoreLab webpage choice separately and only shows results for t
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
   sendMessage.mockResolvedValueOnce({ ok: true });
-  element('summarize-btn').click();
+  element('dock-trigger').click();
   expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
     type: 'SUMMARIZE_CURRENT', mode: 'lorelab-local', pageUrl: url, tabId: 4,
   }));

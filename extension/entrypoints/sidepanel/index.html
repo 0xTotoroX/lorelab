@@ -47,43 +47,31 @@
       </div>
 
       <div class="dock-pill">
+        <button id="dock-trigger" type="button" aria-label="总结当前内容" aria-disabled="true" aria-expanded="false" aria-controls="dock-bar">
+          <img src="/icon/soot-mark.png" alt="" draggable="false" />
+        </button>
         <div id="dock-bar" class="dock-bar" inert>
           <div class="dock-chat-actions" id="dock-chat-actions" role="group" aria-label="对话操作" hidden>
             <button id="summary-view" class="dock-action" type="button" aria-controls="summary-pane" aria-label="返回总结" title="返回总结">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+              <span>返回总结</span>
             </button>
             <button id="new-chat-btn" class="dock-action" type="button" aria-label="新对话" title="新对话">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span>新对话</span>
             </button>
           </div>
-          <div class="dock-bar-inner">
-            <div class="split-summary" role="group" aria-label="总结与引擎">
-              <button id="summarize-btn" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h8M3 15h6M16.5 9.5c.6 4.3 1.6 5.1 5.6 5.9-4 .7-5 1.6-5.6 5.9-.7-4.3-1.6-5.2-5.6-5.9 4-.8 4.9-1.6 5.6-5.9Z"/></svg>
-                <span id="action-label">总结</span>
-              </button>
-              <button
-                id="engine-toggle-btn"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                aria-controls="engine-menu"
-                aria-label="切换可用引擎"
-                title="切换可用引擎"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
-            </div>
-
-            <button id="chat-view" class="dock-action" type="button" aria-pressed="false" aria-controls="gemini-pane" aria-label="Gemini 对话" title="Gemini 对话">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14a4 4 0 0 1-4 4h-6l-5.5 3.2V18A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM8 9h8m-8 4h5"/></svg>
-            </button>
-          </div>
+          <button id="chat-view" class="dock-action" type="button" aria-pressed="false" aria-controls="gemini-pane" aria-label="Gemini 对话" title="Gemini 对话">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14a4 4 0 0 1-4 4h-6l-5.5 3.2V18A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4zM8 9h8m-8 4h5"/></svg>
+            <span>对话</span>
+          </button>
+          <button id="engine-toggle-btn" class="dock-action" type="button"
+            aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu" aria-label="切换总结引擎">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></svg>
+            <span id="provider-label">总结引擎</span>
+            <svg class="dock-provider-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </div>
-
-        <button id="dock-trigger" type="button" aria-expanded="false" aria-label="展开 LoreLab 操作" title="拖动小煤球，靠近边缘可吸附">
-          <img src="/icon/soot-mark.png" alt="" draggable="false" />
-        </button>
       </div>
     </aside>
 
