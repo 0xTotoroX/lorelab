@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lorelab"
-version = "0.1.0"
+version = "0.2.0"
 description = "Agent-driven knowledge extraction with independently usable CLIs and Skills."
 requires-python = ">=3.12"
 license = "GPL-3.0-only"

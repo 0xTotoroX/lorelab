@@ -2,7 +2,7 @@
   "schema_version": 1,
   "product": {
     "name": "lorelab",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "components": {
     "cubox": {
@@ -21,12 +21,13 @@
       "path": "modules/soota",
       "repository": "git@github.com:0xTotoroX/soota.git",
       "revision": "d0f20bcec998bca208a0d8a38bdf6956d20f0c3e",
-      "version": "0.1.0+d0f20bc",
+      "version": "0.2.0",
       "skill": {
         "name": "soota",
         "path": "modules/soota/skills/soota"
       },
-      "tree_sha256": "06e40242f530cc11a6dc766a8320bff2f42455346be7c67702b4b58e41d0fa70"
+      "tree_sha256": "5004c086c262c7cbe42c37ee874e3856cdba80f27971b0bdae986e4b467958b4",
+      "import_version": "0.1.0+d0f20bc"
     },
     "mubu": {
       "path": "modules/mubu-cli",
