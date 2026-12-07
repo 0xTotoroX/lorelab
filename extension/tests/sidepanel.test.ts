@@ -57,13 +57,10 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
   expect(document.querySelector('header, .toolbar')).toBeNull();
-  const chatActions = element('dock-chat-actions');
-  expect(chatActions.contains(element('summary-view'))).toBe(true);
-  expect(chatActions.contains(element('new-chat-btn'))).toBe(true);
   const actions = element('dock-bar').querySelector('.dock-commands');
-  expect(actions?.firstElementChild).toBe(chatActions);
-  expect(chatActions.nextElementSibling).toBe(element('chat-view'));
-  expect(actions?.lastElementChild).toBe(element('engine-toggle-btn'));
+  const visibleActions = () => Array.from(actions!.querySelectorAll('.dock-action'))
+    .filter((button) => !button.closest('[hidden]'))
+    .map((button) => button.id);
   expect(actions?.querySelector('[role="menu"]')).toBeNull();
   for (const button of element('floating-dock').querySelectorAll('#dock-trigger, .dock-action')) {
     expect(button.textContent?.trim()).toBe('');
@@ -72,7 +69,7 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   }
   expect(element('gemini-pane').children).toHaveLength(1);
   expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
-  expect(chatActions.hidden).toBe(true);
+  expect(visibleActions()).toEqual(['chat-view', 'engine-toggle-btn']);
   expect(style).toContain('--dock-clearance:');
   expect(style).toContain('padding: 20px var(--gutter) var(--dock-clearance);');
   expect(element('source-title').textContent).toBe('阅读指南');
@@ -85,12 +82,10 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   element('chat-view').click();
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
   expect(element('gemini-pane').hidden).toBe(false);
-  expect(chatActions.hidden).toBe(false);
-  expect(element('chat-view').hidden).toBe(true);
+  expect(visibleActions()).toEqual(['summary-view', 'new-chat-btn']);
   element('summary-view').click();
   expect(element('summary-pane').hidden).toBe(false);
-  expect(element('chat-view').hidden).toBe(false);
-  expect(chatActions.hidden).toBe(true);
+  expect(visibleActions()).toEqual(['chat-view', 'engine-toggle-btn']);
 });
 
 it('uses the account from the most recently used Gemini tab and keeps it for new chats', async ({ onTestFinished }) => {
