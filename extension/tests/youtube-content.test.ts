@@ -38,7 +38,8 @@ it('moves the hovered cover control into the inline preview and restores it when
   `;
   const addEventListener = vi.fn<(_target: Window, _type: string, handler: () => void) => void>();
   const onInvalidated = vi.fn<(cleanup: () => void) => void>();
-  await script.main({ addEventListener, onInvalidated } as unknown as ContentScriptContext);
+  const context = { addEventListener, onInvalidated, isInvalid: false };
+  await script.main(context as unknown as ContentScriptContext);
   try {
     const button = '[data-lorelab-card-summary]';
     expect(document.querySelectorAll(button)).toHaveLength(2);
@@ -64,6 +65,12 @@ it('moves the hovered cover control into the inline preview and restores it when
     expect(document.querySelector(`ytd-thumbnail > ${button}`)).toBe(secondButton);
 
     history.pushState(null, '', '/watch?v=fNk_zzaMoSs');
+    addEventListener.mock.calls.find(([, type]) => type === 'wxt:locationchange')?.[2]();
+    expect(document.querySelector(button)).toBeNull();
+
+    // An old tab can navigate back to the feed after the extension has reloaded.
+    context.isInvalid = true;
+    history.pushState(null, '', '/');
     addEventListener.mock.calls.find(([, type]) => type === 'wxt:locationchange')?.[2]();
     expect(document.querySelector(button)).toBeNull();
   } finally {

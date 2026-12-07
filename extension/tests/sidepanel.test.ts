@@ -105,12 +105,16 @@ it('expands the floating soot dock on hover, switches available engines via arro
   expect(element('source-detail').textContent).toBe('YouTube · LoreLab');
   expect(storageLocalSet).toHaveBeenCalledWith({ [YOUTUBE_MODE_STORAGE_KEY]: 'lorelab-local' });
 
+  toggle.focus();
   toggle.click();
   expect(menu.hidden).toBe(false);
   dock.dispatchEvent(new MouseEvent('mouseleave'));
   vi.advanceTimersByTime(200);
   expect(dock.dataset.expanded).toBe('false');
   expect(menu.hidden).toBe(true);
+  expect(document.activeElement).toBe(element('dock-trigger'));
+  expect(element('dock-bar').inert).toBe(true);
+  expect(element('dock-bar').hasAttribute('aria-hidden')).toBe(false);
 });
 
 it('keeps keyboard focus on visible controls when the dock and engine menu change', async () => {
@@ -154,25 +158,21 @@ it('shows only available engines per site and dispatches summarize requests thro
   const frame = element('gemini-frame') as HTMLIFrameElement;
   const assign = vi.spyOn(frame, 'src', 'set');
   assign.mockImplementation(() => {});
-  const postMessage = vi.fn((msg: { type?: string; jobId?: string }) => {
-    if (msg.type === 'HOST_PING_READY') {
-      window.dispatchEvent(new MessageEvent('message', {
-        origin: 'https://gemini.google.com',
-        source: frame.contentWindow,
-        data: { source: 'gemini-sidepanel-frame', type: 'FRAME_READY' },
-      }));
-    } else if (msg.type === 'HOST_INJECT_AND_SEND' && msg.jobId) {
-      window.dispatchEvent(new MessageEvent('message', {
-        origin: 'https://gemini.google.com',
-        source: frame.contentWindow,
-        data: { source: 'gemini-sidepanel-frame', type: 'FRAME_SEND_RESULT', jobId: msg.jobId, ok: true },
-      }));
+  const { port1, port2 } = new MessageChannel();
+  const postMessage = vi.spyOn(port1, 'postMessage');
+  port2.onmessage = ({ data }) => {
+    if (data.type === 'HOST_INJECT_AND_SEND') {
+      port2.postMessage({
+        source: 'gemini-sidepanel-frame', type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: true,
+      });
     }
-  });
-  Object.defineProperty(frame, 'contentWindow', {
-    configurable: true,
-    value: { postMessage },
-  });
+  };
+  const child = { postMessage: vi.fn() } as unknown as Window;
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, value: child });
+  const ready = (origin: string, source: Window, ports: MessagePort[]) =>
+    window.dispatchEvent(new MessageEvent('message', {
+      origin, source, ports, data: { source: 'gemini-sidepanel-frame', type: 'FRAME_READY' },
+    }));
 
   sendMessage.mockResolvedValueOnce({
     ok: true,
@@ -189,7 +189,16 @@ it('shows only available engines per site and dispatches summarize requests thro
   });
 
   element('summarize-btn').click();
+  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
+  expect(child.postMessage).not.toHaveBeenCalled();
+  ready('https://example.org', child, [port1]);
+  ready('https://gemini.google.com', window, [port1]);
+  ready('https://gemini.google.com', child, []);
+  expect(postMessage).not.toHaveBeenCalled();
+  ready('https://gemini.google.com', child, [port1]);
   await vi.waitFor(() => expect(element('status-text').textContent).toBe('已发送至 Gemini'));
+  port1.close();
+  port2.close();
   expect(element('gemini-pane').hidden).toBe(false);
   expect(sendMessage).toHaveBeenLastCalledWith({
     type: 'SUMMARIZE_CURRENT',
@@ -198,14 +207,12 @@ it('shows only available engines per site and dispatches summarize requests thro
     pageUrl: tab.url,
     video: undefined,
   });
-  expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app');
+  expect(postMessage).toHaveBeenCalledTimes(2);
   expect(postMessage).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'HOST_SET_THEME', dark: expect.any(Boolean) }),
-    'https://gemini.google.com',
   );
   expect(postMessage).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'HOST_INJECT_AND_SEND', jobId: 'job-1', prompt: '总结提示词' }),
-    'https://gemini.google.com',
   );
 });
 

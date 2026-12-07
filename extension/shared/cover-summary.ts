@@ -73,7 +73,9 @@ function createButton(link: HTMLAnchorElement, layout: CoverLayout): HTMLButtonE
 }
 
 export async function mountCoverSummaries(ctx: ContentScriptContext, layout: CoverLayout): Promise<void> {
+  if (ctx.isInvalid) return;
   await chrome.runtime.sendMessage({ type: 'REGISTER_VIDEO_PANEL' } satisfies RuntimeMessage).catch(() => {});
+  if (ctx.isInvalid) return;
 
   const links = `${layout.card} > ${layout.link}`;
   const buttons = new Map<Element, { button: HTMLButtonElement; link: HTMLAnchorElement }>();
@@ -100,6 +102,8 @@ export async function mountCoverSummaries(ctx: ContentScriptContext, layout: Cov
   const previewObserver = layout.preview ? new MutationObserver(syncCards) : undefined;
 
   function syncCards() {
+    // 扩展重载后，旧页面仍会触发 DOM 观察器。读取 isInvalid 也会触发 WXT 清理。
+    if (ctx.isInvalid) return;
     if (getVideoListingPlatform(location.href) !== layout.platform) {
       observer.disconnect();
       previewObserver?.disconnect();

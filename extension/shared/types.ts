@@ -2,7 +2,7 @@ import type { VideoPlatform, VideoTarget } from './video';
 
 /**
  * [INPUT]: 无外部模块依赖
- * [OUTPUT]: 导出 Gemini 域名常量、模式键名、任务数据结构与跨上下文消息联合类型
+ * [OUTPUT]: 导出 Gemini 域名常量、模式键名、任务数据结构与 Gemini 端口握手、收发协议
  * [POS]: extension/shared 的核心契约层，被 background、sidepanel 与内容脚本共用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -88,12 +88,12 @@ export type RuntimeMessage =
 export type HostToFrameMessage =
   | {
       source: typeof HOST_MESSAGE_SOURCE;
-      type: 'HOST_SET_THEME';
-      dark: boolean;
+      type: 'HOST_WATCH_POINTER';
     }
   | {
       source: typeof HOST_MESSAGE_SOURCE;
-      type: 'HOST_PING_READY';
+      type: 'HOST_SET_THEME';
+      dark: boolean;
     }
   | {
       source: typeof HOST_MESSAGE_SOURCE;
@@ -105,7 +105,7 @@ export type HostToFrameMessage =
 export type FrameToHostMessage =
   | {
       source: typeof FRAME_MESSAGE_SOURCE;
-      type: 'FRAME_READY';
+      type: 'FRAME_READY' | 'FRAME_POINTER_ENTER';
     }
   | {
       source: typeof FRAME_MESSAGE_SOURCE;
