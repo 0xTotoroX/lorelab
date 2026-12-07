@@ -2,19 +2,19 @@
   "schema_version": 1,
   "product": {
     "name": "lorelab",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "components": {
     "cubox": {
       "path": "modules/cubox-cli",
       "repository": "git@github.com:0xTotoroX/cubox-cli.git",
       "revision": "d9e6edb6919741817af4fa11f6f4b02827097823",
-      "version": "1.0.10+lorehub.1",
+      "version": "1.2.0",
       "skill": {
         "name": "cubox",
         "path": "modules/cubox-cli/skills/cubox"
       },
-      "tree_sha256": "3182296c4beae65e6fea00c0c726004a2902369e155ea43068ba1f65ba09eaaa",
+      "tree_sha256": "27afa03411a666a5751c50fc7d31b6fe0fa73c1db86e1c7de258423b2e316aeb",
       "import_version": "1.0.10+fork.d9e6edb"
     },
     "soota": {
@@ -33,12 +33,12 @@
       "path": "modules/mubu-cli",
       "repository": "git@github.com:0xTotoroX/mubu-cli.git",
       "revision": "bfa8bb6bc62d6b0ec9083e24694583539d0eaa74",
-      "version": "1.4.0+bfa8bb6",
+      "version": "1.4.0",
       "skill": {
         "name": "mubu-integration",
         "path": "modules/mubu-cli"
       },
-      "tree_sha256": "df155cf46b5ac254dcfa3e32564d5f51ad02d7b3658241a9681bcc966c24c82c"
+      "tree_sha256": "035be578aa3c7c8ec154b77d43d0da55217934623483472b6364b9b557e74674"
     }
   }
 }

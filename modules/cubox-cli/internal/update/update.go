@@ -71,6 +71,9 @@ type Notifier struct {
 	// suffix disables the check (see shouldCheck).
 	Version string
 
+	// SkipUpstream keeps fork distributions out of the official npm update path.
+	SkipUpstream bool
+
 	// RegistryURL is the npm registry endpoint (`/<package>/latest`).
 	RegistryURL string
 
@@ -215,7 +218,7 @@ func (n *Notifier) newInfo(latest string) *Info {
 // shouldCheck returns true when the update machinery should run for this
 // process. It rejects:
 //   - nil receivers and unset/dev versions,
-//   - non-release versions (git-describe with commit suffix),
+//   - fork builds and non-release versions (git-describe with commit suffix),
 //   - explicit opt-outs (CUBOX_NO_UPDATE_NOTIFIER, NO_UPDATE_NOTIFIER),
 //   - common CI environments where a notice is noise.
 func (n *Notifier) shouldCheck() bool {
@@ -225,8 +228,8 @@ func (n *Notifier) shouldCheck() bool {
 	if n.Version == "" || n.Version == "dev" {
 		return false
 	}
-	// LoreHub 构建由自有源码整包更新，不向用户推荐原作者的替换安装。
-	if strings.Contains(n.Version, "+lorehub") {
+	// Keep recognizing older builds that encoded their distribution in the version.
+	if n.SkipUpstream || strings.Contains(n.Version, "+lorehub") {
 		return false
 	}
 	if !isReleaseVersion(n.Version) {

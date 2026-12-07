@@ -1,6 +1,6 @@
 # 组件单主源同步与统一发布
 
-Cubox、Soota、幕布的源码和完整 Skill 只在 LoreLab 的对应 `modules/` 目录修改。三个独立仓库保留各自历史并接受单向生成的提交；独立安装和 LoreLab 成套安装使用相同组件。源码同步覆盖三个组件，配对版本发布仍只覆盖 LoreLab 与 Soota，不自动发布 Cubox 或幕布的标签、Release 或 npm 包。
+Cubox、Soota、幕布的源码和完整 Skill 只在 LoreLab 的对应 `modules/` 目录修改。三个独立仓库保留各自历史并接受单向生成的提交；独立安装和 LoreLab 成套安装使用相同组件。源码同步覆盖三个组件。LoreLab 与 Soota 使用配对发布，Cubox 和幕布各自按下节发布独立版本。
 
 ## 日常修改与自动同步
 
@@ -23,6 +23,14 @@ lorelab components sync NAME --source /path/to/lorelab --execute
 源文件必须实际属于当前提交。导出复用组件文件闭包，附带 `lorehub-provenance.json`：原导入提交、当前组件指纹、主源提交、各文件 hash/mode 和 Skill 路径。提交以对应组件的原历史为父，使用普通快进推送；不 force push、不创建第二套采集实现、不改独立 checkout。未改组件的产品提交不产生额外同步提交。
 
 后续同步核对组件名称、前次回执、文件、权限和主源祖先关系，防止把一种组件写入另一种组件的受管仓库。独立仓库出现直接修改、并发分歧或较旧流水线试图覆盖新来源时停止，保留现状。先审阅并把有效修复带回主源，再处理发行分支；不要通过重新设置首次基线或删除回执跳过检查。
+
+## Cubox CLI 和幕布 CLI 独立发布
+
+两个组件分别维护 `X.Y.Z` 版本。GitHub 正式版使用 `vX.Y.Z` 标签和 `项目名 vX.Y.Z` 标题。版本以本 fork 最近的交付为基线，上游的仓库与提交单独记录。历史预发布标签及已发布内容保留。
+
+1. 接入上游变更时，在隔离审查分支运行 `git fetch upstream --no-tags`，从上游分支或明确的提交选取变更。需要用上游标签定位时，可用 `git ls-remote --tags upstream` 查询并按提交取代码，或把指定标签取到单独的本地引用。将审阅后的变更带回 LoreLab 对应组件目录，记录上游提交并跑组件测试及兼容性检查。
+2. 发布时对齐 `components.lock.json` 和组件自身版本字段。Cubox 的字段在 `package.json`，幕布的字段在 `scripts/mubu/__init__.py`。刷新指纹、验证并提交 LoreLab，再把已提交的主源同步到对应独立仓库。
+3. 回读独立仓库同步提交的 `lorehub-provenance.json`，核对组件版本、指纹和来源提交。对该同步提交创建本 fork 的标签及 GitHub Release，注明实际分发的文件与验收平台。发布后核对标签目标及可下载产物。独立仓库的 `main` 由同步流程推进，上游合并工作留在审查分支。
 
 ## 一次准备两包版本
 
@@ -63,7 +71,7 @@ GitHub 的 **Publish LoreLab and Soota** 工作流在选定提交上运行验证
 - Soota 同步仍兼容 `SOOTA_SYNC_TOKEN`（Soota 仓库的 Contents 写权限），SSH Secret 存在时优先使用 SSH。统一发布工作流仍使用 `SOOTA_SYNC_TOKEN`，且需两个仓库的 Contents 写权限；仅配置部署密钥不会启用统一发布。若组件新增 `.github/workflows`，令牌按 GitHub 要求增加对应工作流写权限。私钥和令牌只放 GitHub Secrets，不写源码、地址、日志或 Skill，也不复制本机登录令牌。原生 `GITHUB_TOKEN` 不承担跨仓库写入。
 - 如分支保护要求 PR 或禁止该身份直接写入，先配置允许的自动化身份/发行分支，不禁用保护来绕过拒绝。未提供认证时工作流明确失败，不报告已经同步。
 
-主分支推送只同步源码，不创建 Release。正式发布由带审阅说明的 workflow dispatch 触发。首次远端创建、权限配置及在线工作流必须另有实际验收证据，本地测试不能代替它们。
+主分支推送只同步源码。LoreLab 与 Soota 的配对发布由带审阅说明的 workflow dispatch 触发，也可在已有授权的本机用发布脚本完成。首次远端创建、权限配置及在线工作流必须另有实际验收证据，本地测试不能代替它们。
 
 ## 验证
 
