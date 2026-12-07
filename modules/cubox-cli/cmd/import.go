@@ -14,11 +14,10 @@ var importCmd = &cobra.Command{
 Cubox web app's Preferences → Import accepts) through the official task
 pipeline: upload the file, then poll the task progress.
 
-Experimental: the multipart file field name is inferred from the app.
 Folder structure inside the HTML file is preserved.`,
 }
 
-var importFile string
+var importFile, importTaskID string
 
 var importBookmarksCmd = &cobra.Command{
 	Use:   "bookmarks",
@@ -41,7 +40,7 @@ var importBookmarksCmd = &cobra.Command{
 			return err
 		}
 		printJSON(map[string]interface{}{
-			"message": "import task submitted — poll with `cubox-cli import progress`",
+			"message": "import task submitted — poll with `cubox-cli import progress --task-id ID`",
 			"data":    jsonRaw(raw),
 		})
 		return nil
@@ -50,7 +49,7 @@ var importBookmarksCmd = &cobra.Command{
 
 var importProgressCmd = &cobra.Command{
 	Use:   "progress",
-	Short: "Show the progress of the latest import task",
+	Short: "Show the progress of a submitted import task",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.Load()
 		if err != nil {
@@ -60,7 +59,7 @@ var importProgressCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		raw, err := web.WebImportProgress()
+		raw, err := web.WebImportProgress(importTaskID)
 		if err != nil {
 			return err
 		}
@@ -75,4 +74,5 @@ func init() {
 	rootCmd.AddCommand(importCmd)
 
 	importBookmarksCmd.Flags().StringVar(&importFile, "file", "", "path to the bookmarks HTML file (required)")
+	importProgressCmd.Flags().StringVar(&importTaskID, "task-id", "", "task ID returned by import bookmarks")
 }

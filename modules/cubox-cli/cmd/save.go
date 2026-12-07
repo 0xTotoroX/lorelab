@@ -90,6 +90,21 @@ func runSave(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	protection, err := writeProtection(cmd, c, cfg.Server)
+	if err != nil {
+		return err
+	}
+	if protection != nil {
+		if err := protection.checkPath(saveFolder); err != nil {
+			return err
+		}
+		for _, card := range cards {
+			if err := protection.checkMatches(c, client.CardFilterRequest{UrlFilter: card.URL}); err != nil {
+				return err
+			}
+		}
+	}
+
 	req := &client.SaveCardsRequest{
 		Cards:          cards,
 		TagNestedNames: saveTags,
@@ -164,6 +179,11 @@ func runSave(cmd *cobra.Command, args []string) error {
 		if err != nil || len(found) == 0 {
 			unresolved = append(unresolved, card.URL)
 			continue
+		}
+		if protection != nil {
+			if err := protection.checkCard(found[0].ID, found[0].Folder); err != nil {
+				return fmt.Errorf("saved, stopped before moving: %w", err)
+			}
 		}
 		if _, err := web.WebCardsMove([]string{found[0].ID}, nestedTarget); err != nil {
 			unresolved = append(unresolved, card.URL)

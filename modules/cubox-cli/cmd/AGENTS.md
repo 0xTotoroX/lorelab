@@ -14,9 +14,12 @@ top level. Other commands retain the existing output/notification helpers.
 - `card_batch.go`: Read-only batch flags, ID files, one Client and fixed JSON output.
 - `card_batch_test.go`: ID inputs, CLI contract, subprocess exit status and sanitized stderr.
 - `folder.go`: Folder listing and web/app mutations.
+- `protection.go`: Account-scoped protection rules and live folder ancestry.
+- `protection_guard.go`: Preflight direct card, folder, URL and tag mutations.
+- `protection_test.go`: Inheritance, mixed batches, indirect tag writes and override checks.
 - `tag.go`: Tag operations.
 - `tag_prune.go`: Empty-tag preview and removal command.
-- `tag_topic.go`: Topic classification command.
+- `tag_topic.go`: Topic classification and per-card protection checks for single and batch writes.
 - `tag_topic_batch.go`: Topic collection, review and backfill commands.
 - `tag_topic_batch_test.go`: Local topic-plan checks.
 - `save.go`: Save and verify cards.
@@ -28,7 +31,7 @@ top level. Other commands retain the existing output/notification helpers.
 - `marks.go`: Web/app highlight operations.
 - `recycle.go`: Recycle-bin operations.
 - `lists.go`: Reading-list operations.
-- `import.go`: Bookmark import and progress.
+- `import.go`: Bookmark import and task ID progress queries.
 - `export.go`: Export requests and readiness.
 - `webinfo.go`: Account and insight operations.
 - `ai.go`: AI streaming commands.

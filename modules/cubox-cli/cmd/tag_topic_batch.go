@@ -174,7 +174,7 @@ func runTopicBackfill(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	store := client.New(cfg.BaseURL(), cfg.Token)
+	store := topicStore(cmd, cfg, topicBackfillApply)
 	if topicBackfillAuto {
 		var creator topic.TagCreator
 		if topicBackfillApply {

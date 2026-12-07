@@ -2,6 +2,7 @@ package topic
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,6 +15,9 @@ const (
 	maxTopics = 3
 	minText   = 120
 )
+
+// ErrProtected lets a mixed backfill skip a protected card and continue.
+var ErrProtected = errors.New("protected folder")
 
 // Store is the Cubox data needed to classify and add topics to one card.
 type Store interface {
@@ -72,6 +76,10 @@ func Process(ctx context.Context, store Store, classifier Classifier, cardID str
 	}
 	approved := approvedTopics(tags)
 	card, err := store.GetCardDetail(cardID)
+	if errors.Is(err, ErrProtected) {
+		result.Status = "protected"
+		return result, nil
+	}
 	if err != nil {
 		return result, err
 	}
@@ -144,6 +152,10 @@ func Process(ctx context.Context, store Store, classifier Classifier, cardID str
 		return result, fmt.Errorf("approved topic vocabulary changed during classification; no tags were added")
 	}
 	latestCard, err := store.GetCardDetail(cardID)
+	if errors.Is(err, ErrProtected) {
+		result.Status = "protected"
+		return result, nil
+	}
 	if err != nil {
 		return result, err
 	}
