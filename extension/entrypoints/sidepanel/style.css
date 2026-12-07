@@ -196,11 +196,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 /* 以小煤球为拖动手柄，展开时保留锚点。 */
 #floating-dock {
+  --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
+  --dock-icon-size: calc(var(--dock-button-size) / 2);
   position: fixed;
   bottom: 16px;
   right: 16px;
-  width: 42px;
-  height: 42px;
+  width: var(--dock-button-size);
+  height: var(--dock-button-size);
   z-index: 20;
   user-select: none;
 }
@@ -211,11 +213,16 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   border-radius: 50%;
 }
 .dock-pill { position: relative; height: 100%; }
-#dock-trigger {
-  width: 42px;
-  height: 42px;
+#dock-trigger,
+.dock-action {
+  width: var(--dock-button-size);
+  height: var(--dock-button-size);
+  min-width: 0;
+  min-height: 0;
   border-radius: 50%;
   padding: 0;
+}
+#dock-trigger {
   flex: none;
   position: absolute;
   right: 0;
@@ -226,14 +233,19 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 }
 #dock-trigger:hover:not(:disabled),
 #dock-trigger:active:not(:disabled) { background: transparent; }
-#dock-trigger img { width: 34px; height: 34px; pointer-events: none; }
+#dock-trigger img,
+.dock-action > :is(svg, img) {
+  width: var(--dock-icon-size);
+  height: var(--dock-icon-size);
+  flex: none;
+  pointer-events: none;
+}
 #floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
 #floating-dock[data-dragging] .dock-bar { transition: none; }
 /* 跨进程的 Gemini iframe 会在快速拖动时接走指针。 */
 body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-events: none; }
 
 .dock-bar {
-  --dock-button-size: min(48px, calc(100vw - 12px));
   position: absolute;
   display: flex;
   isolation: isolate;
@@ -242,7 +254,7 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   visibility: hidden;
   pointer-events: none;
   opacity: 0;
-  transform-origin: calc(100% - 21px) center;
+  transform-origin: center;
   transform: scale(.82);
   transition: opacity 140ms, transform 230ms cubic-bezier(.2,.82,.24,1), visibility 0s 200ms;
 }
@@ -254,7 +266,7 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
   transition-delay: 0s;
 }
 .dock-commands,
-.dock-chat-actions { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dock-chat-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dock-commands {
   width: calc(100% + 20px);
   margin: -6px -10px;
@@ -264,22 +276,7 @@ body:has(#dock-trigger:active, #floating-dock[data-dragging]) iframe { pointer-e
 }
 .dock-commands > * { flex: none; }
 .dock-commands :focus-visible { outline-offset: -2px; }
-.dock-action {
-  width: var(--dock-button-size);
-  height: var(--dock-button-size);
-  min-width: 0;
-  min-height: 0;
-  aspect-ratio: 1;
-  padding: 0;
-  border-radius: 50%;
-}
-.dock-action svg { width: 20px; height: 20px; }
-.dock-action .engine-mark {
-  display: none;
-  width: 24px;
-  height: 24px;
-  pointer-events: none;
-}
+.dock-action .engine-mark { display: none; }
 #engine-toggle-btn[data-engine="gemini"] .engine-mark--gemini,
 #engine-toggle-btn[data-engine="lorelab-local"] .engine-mark--soota { display: block; }
 .engine-mark--gemini { fill: url(#gemini-mark-color); stroke: none; }
