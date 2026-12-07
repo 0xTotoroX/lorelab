@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 后台任务调度、本地总结状态、当前标签页与内嵌 Gemini 文档的专用消息端口
+ * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
  * [OUTPUT]: 无固定顶栏的总结/对话双视图与可拖动小煤球悬浮控制区
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -42,6 +42,7 @@ interface EngineAvailability {
 const READY_TIMEOUT_MS = 15_000;
 const SEND_TIMEOUT_MS = 18_000;
 const DOCK_COLLAPSE_DELAY_MS = 140;
+const GEMINI_ACCOUNT_SESSION_KEY = 'gemini-browser-app-url';
 const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
@@ -196,7 +197,52 @@ function showChat(open: boolean): void {
     placeDock(open);
     watchChatPointer();
   }
-  if (open && !geminiFrame.hasAttribute('src')) geminiFrame.src = GEMINI_APP_URL;
+}
+
+function geminiAppUrl(url: string | undefined): string | undefined {
+  const page = url && URL.parse(url);
+  if (!page || page.origin !== GEMINI_ORIGIN) return;
+
+  const route = /^(?:\/u\/(\d+))?\/app(?:\/|$)/.exec(page.pathname);
+  if (!route) return;
+
+  const account = route[1] ?? page.searchParams.get('authuser');
+  return account && /^\d+$/.test(account) ? `${GEMINI_ORIGIN}/u/${account}/app` : GEMINI_APP_URL;
+}
+
+async function preferredGeminiAppUrl(): Promise<string> {
+  const tabs = await chrome.tabs.query({ url: `${GEMINI_ORIGIN}/*` }).catch(() => []);
+  const orderedTabs = tabs.sort((a, b) =>
+    (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0) || Number(b.active) - Number(a.active));
+  for (const tab of orderedTabs) {
+    const url = geminiAppUrl(tab.url);
+    if (url) {
+      await chrome.storage.session.set({ [GEMINI_ACCOUNT_SESSION_KEY]: url }).catch(() => {});
+      return url;
+    }
+  }
+  const session = await chrome.storage.session.get(GEMINI_ACCOUNT_SESSION_KEY).catch(() => ({}));
+  const previous = (session as Record<string, unknown>)[GEMINI_ACCOUNT_SESSION_KEY];
+  return (typeof previous === 'string' && geminiAppUrl(previous)) || GEMINI_APP_URL;
+}
+
+async function loadGeminiFrame(action: 'open' | 'new' | 'summarize'): Promise<void> {
+  const appUrl = await preferredGeminiAppUrl();
+  if (action !== 'summarize' && (drainingQueue || geminiPane.hidden)) return;
+  const currentUrl = geminiFrame.getAttribute('src');
+  if (!currentUrl) {
+    geminiFrame.src = appUrl;
+    return;
+  }
+  if (currentUrl === appUrl && action !== 'new') return;
+
+  // 新窗口有独立的消息来源，旧会话迟到的握手会被忽略。
+  framePort?.close();
+  framePort = undefined;
+  const next = geminiFrame.cloneNode(false) as HTMLIFrameElement;
+  next.src = appUrl;
+  geminiFrame.replaceWith(next);
+  geminiFrame = next;
 }
 
 function updateEngineControls(availability: EngineAvailability, busy: boolean): void {
@@ -429,6 +475,7 @@ async function copyFallback(prompt: string): Promise<boolean> {
 async function processJob(job: SummarizeJob): Promise<void> {
   showStatus('正在发送至 Gemini…', 'info');
 
+  await loadGeminiFrame('summarize');
   const ready = await waitForFrameReady();
   if (!ready) {
     const copied = await copyFallback(job.prompt);
@@ -638,6 +685,7 @@ summaryView.addEventListener('click', () => {
 chatView.addEventListener('click', () => {
   closeEngineMenu();
   showChat(true);
+  if (!drainingQueue) void loadGeminiFrame('open');
   if (lastInputWasKeyboard) summaryView.focus();
 });
 
@@ -701,14 +749,8 @@ dockTrigger.addEventListener('click', () => void startSummary());
 
 newChatBtn.addEventListener('click', () => {
   closeEngineMenu();
-  framePort?.close();
-  framePort = undefined;
   hideStatus();
-  // 新窗口有独立的消息来源，旧会话迟到的握手会被忽略。
-  const fresh = geminiFrame.cloneNode(false) as HTMLIFrameElement;
-  fresh.src = GEMINI_APP_URL;
-  geminiFrame.replaceWith(fresh);
-  geminiFrame = fresh;
+  void loadGeminiFrame('new');
 });
 
 chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {

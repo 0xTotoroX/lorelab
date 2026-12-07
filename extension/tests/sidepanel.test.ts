@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Window as HappyWindow } from 'happy-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import panel from '../entrypoints/sidepanel/index.html?raw';
 import { LOCAL_SUMMARY_STORAGE_KEY } from '../shared/local-summary';
@@ -24,6 +25,7 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
   document.body.replaceChildren(template.content);
   const sendMessage = vi.fn().mockResolvedValue(tab);
   const updated = vi.fn();
+  const queryTabs = vi.fn().mockResolvedValue([]);
   const storageLocalSet = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('chrome', {
     runtime: {
@@ -31,7 +33,7 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
       getURL: (path: string) => `chrome-extension://test/${path}`,
       onMessage: { addListener: vi.fn() },
     },
-    tabs: { onUpdated: { addListener: updated } },
+    tabs: { query: queryTabs, onUpdated: { addListener: updated } },
     storage: {
       local: {
         get: async () => ({ [YOUTUBE_MODE_STORAGE_KEY]: youtubeMode }),
@@ -39,13 +41,14 @@ async function mount(tab: ActiveTabResult, session = {}, youtubeMode: 'gemini' |
       },
       session: {
         get: async () => session,
+        set: async (values: object) => { Object.assign(session, values); },
         remove: vi.fn().mockResolvedValue(undefined),
       },
     },
   });
   await import('../entrypoints/sidepanel/main');
   await vi.waitFor(() => expect(element('summary-pane').hidden).toBe(false));
-  return { sendMessage, storageLocalSet, update: updated.mock.calls[0][0] };
+  return { sendMessage, queryTabs, storageLocalSet, update: updated.mock.calls[0][0] };
 }
 
 it('opens on the current page without a fixed top toolbar and keeps Gemini unloaded until requested', async () => {
@@ -75,7 +78,7 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   const assign = vi.spyOn(frame, 'src', 'set');
   assign.mockImplementation(() => {});
   element('chat-view').click();
-  expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app');
+  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
   expect(element('gemini-pane').hidden).toBe(false);
   expect(chatActions.hidden).toBe(false);
   expect(element('chat-view').hidden).toBe(true);
@@ -83,6 +86,41 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   expect(element('summary-pane').hidden).toBe(false);
   expect(element('chat-view').hidden).toBe(false);
   expect(chatActions.hidden).toBe(true);
+});
+
+it('uses the account from the most recently used Gemini tab and keeps it for new chats', async ({ onTestFinished }) => {
+  const settings = (window as unknown as HappyWindow).happyDOM.settings;
+  const original = settings.fetch.interceptor;
+  settings.fetch.interceptor = {
+    beforeAsyncRequest: async ({ window }) => new window.Response('<title>Gemini fixture</title>', {
+      headers: { 'Content-Type': 'text/html' },
+    }),
+  };
+  onTestFinished(() => { settings.fetch.interceptor = original; });
+  const { queryTabs } = await mount({
+    tabId: 8, url: 'https://example.org/post', title: '长文',
+    listingPlatform: null, video: null, isSummarizableWebpage: true,
+  });
+  const frame = element('gemini-frame');
+  queryTabs.mockResolvedValue([
+    { url: 'https://gemini.google.com/app', lastAccessed: 5 },
+    { url: 'https://gemini.google.com/u/1/app/a-conversation', lastAccessed: 10 },
+    { url: 'https://example.org/u/2/app', lastAccessed: 15 },
+  ]);
+  element('chat-view').click();
+  await vi.waitFor(() => expect(frame.getAttribute('src')).toBe('https://gemini.google.com/u/1/app'));
+  expect(queryTabs).toHaveBeenCalledWith({ url: 'https://gemini.google.com/*' });
+
+  queryTabs.mockResolvedValue([]);
+  element('new-chat-btn').click();
+  await vi.waitFor(() => expect(element('gemini-frame')).not.toBe(frame));
+  const next = element('gemini-frame');
+  expect(next.getAttribute('src')).toBe('https://gemini.google.com/u/1/app');
+
+  queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app', lastAccessed: 20 }]);
+  element('summary-view').click();
+  element('chat-view').click();
+  await vi.waitFor(() => expect(element('gemini-frame').getAttribute('src')).toBe('https://gemini.google.com/app'));
 });
 
 it('expands the floating soot dock on hover, switches available engines from the provider button, and collapses on leave', async () => {
@@ -169,7 +207,8 @@ it('shows only available engines per site and dispatches summarize requests thro
     tabId: 8, url: 'https://example.org/post', title: '长文',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   };
-  const { sendMessage } = await mount(tab);
+  const { sendMessage, queryTabs } = await mount(tab);
+  queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app?authuser=1&pageId=none' }]);
 
   const geminiOption = element('engine-gemini') as HTMLButtonElement;
   const localOption = element('engine-local') as HTMLButtonElement;
@@ -211,7 +250,7 @@ it('shows only available engines per site and dispatches summarize requests thro
   });
 
   element('dock-trigger').click();
-  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
+  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/u/1/app'));
   expect(child.postMessage).not.toHaveBeenCalled();
   ready('https://example.org', child, [port1]);
   ready('https://gemini.google.com', window, [port1]);
