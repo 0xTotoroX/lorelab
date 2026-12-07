@@ -42,7 +42,8 @@ body {
   display: flex;
   flex-direction: column;
   color: var(--ink);
-  background: var(--paper);
+  /* 透出浏览器提供的侧栏底色。 */
+  background: transparent;
   font: 0.9375rem/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
   overflow-wrap: anywhere;
 }
