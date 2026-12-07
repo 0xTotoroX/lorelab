@@ -52,6 +52,7 @@ const engineGeminiBtn = document.getElementById('engine-gemini') as HTMLButtonEl
 const engineLocalBtn = document.getElementById('engine-local') as HTMLButtonElement;
 const engineGeminiNote = document.getElementById('engine-gemini-note') as HTMLSpanElement;
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
+const dockChatActions = document.getElementById('dock-chat-actions') as HTMLElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
 const chatView = document.getElementById('chat-view') as HTMLButtonElement;
@@ -191,9 +192,7 @@ function showChat(open: boolean): void {
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
   chatView.hidden = open;
-  summaryView.hidden = !open;
-  newChatBtn.hidden = !open;
-  summaryView.setAttribute('aria-pressed', String(!open));
+  dockChatActions.hidden = !open;
   chatView.setAttribute('aria-pressed', String(open));
   if (changed) {
     placeDock(open);
@@ -601,7 +600,8 @@ dockTrigger.addEventListener('click', (event) => {
   dockPinned = true;
   syncDock();
   if (event.detail === 0) {
-    dockBar.querySelector<HTMLButtonElement>('button:not(:disabled, [hidden])')?.focus();
+    const buttons = Array.from(dockBar.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    buttons.find((button) => !button.closest('[hidden]'))?.focus();
   }
 });
 
@@ -632,13 +632,7 @@ engineLocalBtn.addEventListener('click', () => void setSummaryMode('lorelab-loca
 summaryView.addEventListener('click', () => {
   closeEngineMenu();
   showChat(false);
-  if (lastInputWasKeyboard) {
-    if (floatingDock.dataset.expanded === 'true') {
-      chatView.focus();
-    } else {
-      dockTrigger.focus();
-    }
-  }
+  if (lastInputWasKeyboard) chatView.focus();
 });
 
 chatView.addEventListener('click', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 悬浮操作区、当前视图及侧栏可用尺寸
- * [OUTPUT]: 小煤球拖动、四边吸附、视图位置记忆和菜单避让
+ * [OUTPUT]: 小煤球拖动、四边吸附、视图位置记忆和双排操作区避让
  * [POS]: sidepanel 的悬浮布局，展开与键盘状态由 main 管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -22,6 +22,7 @@ function fraction(offset: number, range: number, snap: boolean): number {
 export function initDockPosition(dock: HTMLElement, collapse: () => void) {
   const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
+  const summaryRow = bar.querySelector<HTMLElement>('.dock-bar-inner')!;
   const menu = dock.querySelector<HTMLElement>('#engine-menu')!;
   const toggle = dock.querySelector<HTMLElement>('#engine-toggle-btn')!;
   const saved: Record<string, Point> = {};
@@ -45,22 +46,30 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void) {
     const left = x - bar.offsetWidth - gap;
     const below = y < (height - size) / 2;
     const stacked = left < 0 && right + bar.offsetWidth > width;
-    let barX = left >= 0 ? left : right;
-    if (stacked) barX = clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth);
-    const barY = stacked ? y + (below ? 1 : -1) * (size + gap) : y;
+    const barX = stacked
+      ? clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth)
+      : left >= 0 ? left : right;
+    bar.dataset.align = barX < x ? 'end' : 'start';
+    const barHeight = bar.offsetHeight;
+    const targetY = stacked
+      ? below ? y + size + gap : y - barHeight - gap
+      : y - summaryRow.offsetTop;
+    const barY = clamp(targetY, height - barHeight);
     bar.style.left = barX - x + 'px';
     bar.style.top = barY - y + 'px';
-    bar.style.transformOrigin = (x + size / 2 - barX) + 'px center';
+    bar.style.transformOrigin = (x + size / 2 - barX) + 'px ' + (y + size / 2 - barY) + 'px';
     if (menu.hidden) return;
 
     const center = barX + toggle.offsetLeft + toggle.offsetWidth / 2;
     menu.style.left = clamp(center - menu.offsetWidth / 2, width - menu.offsetWidth) - x + 'px';
-    const spaceAbove = barY - gap;
-    const spaceBelow = height - barY - size - gap;
-    // 纵向展开时菜单继续沿同一方向展开，避免覆盖小煤球。
-    menu.style.maxHeight = (below ? spaceBelow : spaceAbove) + 'px';
-    menu.style.top = (below ? barY + size + gap : spaceAbove - menu.offsetHeight) - y + 'px';
-    menu.dataset.below = String(below);
+    const aboveEdge = Math.min(barY, y) - gap;
+    const belowEdge = Math.max(barY + barHeight, y + size) + gap;
+    const spaceBelow = height - belowEdge;
+    // 菜单绕开两排控件。上下堆叠时沿操作区方向展开，方便鼠标移入。
+    const menuBelow = stacked ? below : spaceBelow > aboveEdge;
+    menu.style.maxHeight = Math.max(0, menuBelow ? spaceBelow : aboveEdge) + 'px';
+    menu.style.top = (menuBelow ? belowEdge : aboveEdge - menu.offsetHeight) - y + 'px';
+    menu.dataset.below = String(menuBelow);
   }
 
   function position(event: PointerEvent, snap: boolean): Point {

@@ -22,16 +22,6 @@
     </main>
 
     <main id="gemini-pane" hidden>
-      <div id="chat-controls" class="chat-controls" role="toolbar" aria-label="对话操作">
-        <button id="summary-view" class="chat-control-btn" type="button" aria-pressed="true" aria-controls="summary-pane" aria-label="返回总结" title="返回总结" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
-          <span class="chat-control-label">返回总结</span>
-        </button>
-        <button id="new-chat-btn" class="chat-control-btn" type="button" title="新对话" aria-label="新对话" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span class="chat-control-label">新对话</span>
-        </button>
-      </div>
       <iframe id="gemini-frame" title="Google Gemini" allow="clipboard-read; clipboard-write; microphone"></iframe>
     </main>
 
@@ -58,6 +48,14 @@
 
       <div class="dock-pill">
         <div id="dock-bar" class="dock-bar" inert>
+          <div class="dock-chat-actions" id="dock-chat-actions" role="group" aria-label="对话操作" hidden>
+            <button id="summary-view" class="dock-action" type="button" aria-controls="summary-pane" aria-label="返回总结" title="返回总结">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+            </button>
+            <button id="new-chat-btn" class="dock-action" type="button" aria-label="新对话" title="新对话">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
           <div class="dock-bar-inner">
             <div class="split-summary" role="group" aria-label="总结与引擎">
               <button id="summarize-btn" type="button">
