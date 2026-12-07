@@ -203,6 +203,17 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.skills.exists())
         self.assertFalse((self.prefix / "bin").exists())
 
+    def test_windows_build_directory_cleanup_retries_temporary_error(self):
+        error = OSError("directory not empty")
+        error.winerror = 145
+        path = self.prefix / "releases/staged/.build"
+        with (
+            patch.object(installer.shutil, "rmtree", side_effect=[error, None]) as remove,
+            patch.object(installer.time, "sleep"),
+        ):
+            installer.remove_install_tree(path)
+        self.assertEqual([call.args for call in remove.call_args_list], [(path,), (path,)])
+
     def test_activation_failure_removes_only_links_created_by_transaction(self):
         with (
             self.local_dependencies(),

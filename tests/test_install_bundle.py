@@ -145,6 +145,8 @@ class BundleTests(unittest.TestCase):
             common.build_payload(self.root, self.base / "scratch", Path("/unused/uv"))
         command = run.call_args_list[-1].args[0]
         self.assertEqual(command[-2:], [self.root, self.root / "modules/soota"])
+        for call in run.call_args_list[-2:]:
+            self.assertEqual(call.args[0][1:4], ["-I", "-X", "utf8"])
         for flag in ("--no-index", "--no-deps", "--no-build-isolation"):
             self.assertIn(flag, command)
 

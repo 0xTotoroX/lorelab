@@ -252,9 +252,10 @@ def build_payload(root: Path, scratch: Path, uv: Path, toolchain: Path | None = 
     wheels = root / "packaging/wheels"
     wheels.mkdir()
     # 源码在用户本机构建；依赖下载与 wheel 缓存归 prefix，不跨平台复用二进制。
-    run([python, "-I", "-m", "pip", "--isolated", "--cache-dir", toolchain / "pip-cache",
-         "wheel", "--no-deps", "--no-build-isolation",
+    # -I ignores PYTHONUTF8 from env. Force UTF-8 for pip's redirected build logs.
+    pip_wheel = [python, "-I", "-X", "utf8", "-m", "pip", "--isolated", "--cache-dir", toolchain / "pip-cache",
+                 "wheel", "--no-deps", "--no-build-isolation"]
+    run([*pip_wheel,
          "--require-hashes", "--wheel-dir", wheels, "-r", root / "packaging/requirements.lock"], env=env)
-    run([python, "-I", "-m", "pip", "--isolated", "--cache-dir", toolchain / "pip-cache",
-         "wheel", "--no-index", "--no-deps", "--no-build-isolation",
+    run([*pip_wheel, "--no-index",
          "--wheel-dir", wheels, root, root / "modules/soota"], env=env)
