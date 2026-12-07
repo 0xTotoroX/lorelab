@@ -22,8 +22,9 @@ const BUTTON = 'button[data-lorelab-card-summary]';
 function createStyles(layout: CoverLayout): HTMLStyleElement {
   const style = document.createElement('style');
   const previewHover = layout.preview ? `, ${layout.preview.element}.${layout.preview.activeClass}:hover > ${BUTTON}` : '';
+  // B 站搜索卡片依靠网页的 absolute 定位，煤球只为没有定位规则的卡片提供默认值。
   style.textContent = `
-    ${layout.card}:has(> ${BUTTON}) { position: relative; }
+    :where(${layout.card}:has(> ${BUTTON})) { position: relative; }
     ${BUTTON} {
       appearance: none; position: absolute; inset-block-start: 8px; inset-inline-start: 8px;
       z-index: 5; width: 30px; height: 30px; padding: 0; margin: 0;
