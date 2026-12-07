@@ -1,0 +1,7 @@
+/* 透出侧栏底色，保留 Gemini 输入框和消息容器自身的表面。 */
+html[data-lorelab-sidepanel],
+html[data-lorelab-sidepanel] :is(body, chat-app-orchestrator, chat-app, chat-window),
+html[data-lorelab-sidepanel] chat-app .main-content,
+html[data-lorelab-sidepanel] input-container.input-gradient {
+  background: transparent !important;
+}

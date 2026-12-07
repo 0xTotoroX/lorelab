@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 在扩展内嵌 Gemini 中同步主题、写入并发送提示词
+ * [OUTPUT]: 在扩展内嵌 Gemini 中同步主题、透出侧栏底色、写入并发送提示词
  * [POS]: 仅由侧栏直接嵌入的 Gemini 文档向父窗口移交专用消息端口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -16,6 +16,7 @@ import {
   type FrameToHostMessage,
   type HostToFrameMessage,
 } from '../shared/types';
+import './gemini-panel.css';
 
 export default defineContentScript({
   matches: ['https://gemini.google.com/*'],
@@ -40,6 +41,7 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       themeObserver.disconnect();
       port1.close();
+      delete document.documentElement.dataset.lorelabSidepanel;
     });
 
     const replyToHost = (msg: FrameToHostMessage) => {
@@ -102,6 +104,7 @@ export default defineContentScript({
       if (data.type === 'HOST_SET_THEME' && typeof data.dark === 'boolean') {
         dark = data.dark;
         applyTheme();
+        document.documentElement.dataset.lorelabSidepanel = '';
         themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         return;
       }
