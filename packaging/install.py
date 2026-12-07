@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -326,6 +327,19 @@ def installation_lock(prefix: Path):
         raise PackagingError("another installation is using this prefix") from error
 
 
+def remove_install_tree(path: Path) -> None:
+    # On Windows a recently finished build can leave files briefly busy.
+    for delay in (0.1, 0.25, 0.5, 1.0):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in {5, 32, 145}:
+                raise
+            time.sleep(delay)
+    shutil.rmtree(path)
+
+
 def install(root: Path, prefix: Path, skills_dir: Path | None = None, bin_dir: Path | None = None,
             *, force: bool = False, source_origin: dict | None = None) -> Path:
     root = root.resolve()
@@ -372,7 +386,7 @@ def install(root: Path, prefix: Path, skills_dir: Path | None = None, bin_dir: P
             uv = get_uv(release / "source", prefix / "toolchain")
             if bundle is None:
                 build_payload(release / "source", release / ".build", uv, prefix / "toolchain")
-                shutil.rmtree(release / ".build")
+                remove_install_tree(release / ".build")
             install_environment(release, uv)
             manifest = prepare_runtime(release)
             manifest["source_fingerprint"] = fingerprint
@@ -382,7 +396,7 @@ def install(root: Path, prefix: Path, skills_dir: Path | None = None, bin_dir: P
             shutil.rmtree(release / ".bootstrap", ignore_errors=True)
             activate(prefix, release, skills_dir, bin_dir, changes)
         except BaseException:
-            shutil.rmtree(release)
+            remove_install_tree(release)
             raise
     return release
 
