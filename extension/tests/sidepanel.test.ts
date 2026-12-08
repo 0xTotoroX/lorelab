@@ -51,8 +51,8 @@ async function mount(tab: ActiveTabResult, session = {}) {
   return { sendMessage, queryTabs, pageAction, storageChanged, update: updated.mock.calls[0][0] };
 }
 
-it('opens on the current page without a fixed top toolbar and keeps Gemini unloaded until requested', async () => {
-  const { sendMessage, pageAction } = await mount({
+it('opens Gemini directly from the summary pane and keeps it unloaded until requested', async () => {
+  const { sendMessage } = await mount({
     tabId: 1, url: 'https://example.org/guide', title: '阅读指南',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
@@ -62,19 +62,42 @@ it('opens on the current page without a fixed top toolbar and keeps Gemini unloa
   expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
+  expect(element('open-chat-btn').closest('[hidden]')).toBeNull();
   expect(element('gemini-frame').hasAttribute('src')).toBe(false);
   expect(sendMessage.mock.calls[0][0].captureText).toBeUndefined();
   const frame = element('gemini-frame') as HTMLIFrameElement;
   const assign = vi.spyOn(frame, 'src', 'set');
   assign.mockImplementation(() => {});
-  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/guide' });
-  pageAction('chat');
+  element('open-chat-btn').click();
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
+  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB']);
   expect(element('gemini-pane').hidden).toBe(false);
   expect(element('chat-controls').closest('[hidden]')).toBeNull();
   element('summary-view').click();
   expect(element('summary-pane').hidden).toBe(false);
   expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
+  expect(document.activeElement).toBe(element('open-chat-btn'));
+});
+
+it('starts a YouTube summary once from the sidebar without a webpage click', async () => {
+  const url = 'https://www.youtube.com/watch?v=c1IyktsGSNU';
+  const { sendMessage } = await mount({
+    tabId: 9, url, title: '测试视频', listingPlatform: null,
+    video: { platform: 'youtube', url }, isSummarizableWebpage: false,
+  });
+  const button = element('start-summary-btn') as HTMLButtonElement;
+  expect(button.closest('[hidden]')).toBeNull();
+  expect(button.textContent).toBe('总结视频');
+  sendMessage.mockResolvedValueOnce({ ok: false, message: '测试提示' });
+  button.click();
+  button.click();
+  expect(button.disabled).toBe(true);
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB', 'SUMMARIZE_CURRENT']);
+  expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+    type: 'SUMMARIZE_CURRENT', mode: 'gemini', tabId: 9,
+  }));
+  expect(element('status-text').textContent).toBe('测试提示');
 });
 
 it('uses the account from the most recently used Gemini tab and keeps it for new chats', async ({ onTestFinished }) => {

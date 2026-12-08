@@ -43,6 +43,9 @@ const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undef
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
 const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
 const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
+const summaryControls = document.getElementById('summary-controls') as HTMLDivElement;
+const startSummaryBtn = document.getElementById('start-summary-btn') as HTMLButtonElement;
+const openChatBtn = document.getElementById('open-chat-btn') as HTMLButtonElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const statusText = document.getElementById('status-text') as HTMLSpanElement;
 const grantSite = document.getElementById('grant-site') as HTMLButtonElement;
@@ -123,6 +126,11 @@ function showChat(open: boolean): void {
   geminiPane.hidden = !open;
 }
 
+function openChat(): void {
+  showChat(true);
+  if (!drainingQueue) void loadGeminiFrame('open');
+}
+
 function geminiAppUrl(url: string | undefined): string | undefined {
   const page = url && URL.parse(url);
   if (!page || page.origin !== GEMINI_ORIGIN) return;
@@ -191,6 +199,10 @@ function refreshPanel(): void {
 
   showChat(!geminiPane.hidden);
   canStartSummary = !blocked && !listingNeedsPick && !unsupported && !busy;
+  summaryControls.hidden = unsupported;
+  startSummaryBtn.hidden = Boolean(blocked) || listingNeedsPick;
+  startSummaryBtn.disabled = !canStartSummary;
+  startSummaryBtn.textContent = isSummarizableWebpage ? '总结网页' : part > 1 ? `总结第 ${part} P` : '总结视频';
   newChatBtn.disabled = drainingQueue;
 
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
@@ -431,8 +443,11 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
 summaryView.addEventListener('click', () => {
   showChat(false);
   hideStatus();
-  sourceTitle.focus();
+  openChatBtn.focus();
 });
+
+startSummaryBtn.addEventListener('click', () => { void startSummary(); });
+openChatBtn.addEventListener('click', openChat);
 
 async function handlePageAction(tab: ActiveTabResult, pending?: PendingPageAction): Promise<void> {
   if (tab.tabId === undefined || !pending?.id || pending.url !== tab.url) return;
@@ -443,8 +458,7 @@ async function handlePageAction(tab: ActiveTabResult, pending?: PendingPageActio
   if (!action || activeTab?.tabId !== tab.tabId || activeTab?.url !== action.url) return;
 
   if (action.action === 'chat') {
-    showChat(true);
-    if (!drainingQueue) void loadGeminiFrame('open');
+    openChat();
     return;
   }
   showChat(false);
