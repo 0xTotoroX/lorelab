@@ -24,7 +24,10 @@
           <select id="youtube-mode" disabled><option value="gemini">Gemini</option><option value="lorelab-local">Soota</option></select>
         </label>
       </div>
-      <button id="open-panel" type="button" disabled>打开侧栏</button>
+      <div class="panel-actions">
+        <button id="open-panel" type="button" disabled>打开侧栏</button>
+        <button id="new-chat" type="button" hidden>新对话</button>
+      </div>
       <p id="notice" role="status" hidden></p>
     </main>
     <script type="module" src="./main.ts"></script>

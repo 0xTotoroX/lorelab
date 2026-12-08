@@ -77,9 +77,13 @@ input[type="checkbox"]:checked::before { left: 17px; background: var(--action-in
 button, select, input { cursor: pointer; }
 button:disabled, select:disabled, input:disabled { cursor: default; opacity: .5; }
 :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-#open-panel {
-  width: 100%;
+.panel-actions {
+  display: flex;
+  gap: 8px;
   margin-top: 13px;
+}
+.panel-actions button { flex: 1; }
+#open-panel {
   background: var(--action);
   color: var(--action-ink);
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
- * [OUTPUT]: 侧栏总结与 Gemini 对话，领取当前网页的用户操作
+ * [OUTPUT]: 侧栏总结与全高 Gemini 对话，连接网页煤球的对话操作
  * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,6 +12,8 @@ import {
 } from '../../shared/local-summary';
 import { identifyVideo } from '../../shared/video';
 import {
+  DOCK_CHAT_PORT,
+  type ChatPanelState,
   FRAME_MESSAGE_SOURCE,
   GEMINI_APP_URL,
   GEMINI_ORIGIN,
@@ -41,8 +43,6 @@ const tabParam = new URLSearchParams(window.location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
 
 const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
-const newChatBtn = document.getElementById('new-chat-btn') as HTMLButtonElement;
-const summaryView = document.getElementById('summary-view') as HTMLButtonElement;
 const summaryControls = document.getElementById('summary-controls') as HTMLDivElement;
 const startSummaryBtn = document.getElementById('start-summary-btn') as HTMLButtonElement;
 const openChatBtn = document.getElementById('open-chat-btn') as HTMLButtonElement;
@@ -60,6 +60,7 @@ const localSource = document.getElementById('local-source') as HTMLAnchorElement
 let geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
 
 let framePort: MessagePort | undefined;
+let dockChatPort: chrome.runtime.Port | undefined;
 const modes: Record<string, SummaryMode> = {
   [YOUTUBE_MODE_STORAGE_KEY]: 'gemini',
   [WEBPAGE_MODE_STORAGE_KEY]: 'gemini',
@@ -124,6 +125,43 @@ function engineLabel(mode: SummaryMode | null): string {
 function showChat(open: boolean): void {
   summaryPane.hidden = open || !activeTab;
   geminiPane.hidden = !open;
+  if (!open) {
+    dockChatPort?.disconnect();
+    dockChatPort = undefined;
+    return;
+  }
+
+  const tabId = panelTabId ?? activeTab?.tabId;
+  if (tabId === undefined) return;
+  if (!dockChatPort) {
+    const port = chrome.tabs.connect(tabId, { name: DOCK_CHAT_PORT, frameId: 0 });
+    dockChatPort = port;
+    port.onMessage.addListener((action: unknown) => {
+      if (dockChatPort === port) runChatAction(action);
+    });
+    port.onDisconnect.addListener(() => {
+      // 未注入煤球时由工具栏弹窗提供相同的操作。
+      void chrome.runtime.lastError;
+      if (dockChatPort === port) dockChatPort = undefined;
+    });
+  }
+  dockChatPort.postMessage({ newChatDisabled: drainingQueue } satisfies ChatPanelState);
+}
+
+function runChatAction(action: unknown): boolean {
+  if (geminiPane.hidden) return false;
+  if (action === 'return-to-summary') {
+    showChat(false);
+    hideStatus();
+    openChatBtn.focus();
+    return true;
+  }
+  if (action === 'new-chat' && !drainingQueue) {
+    hideStatus();
+    void loadGeminiFrame('new');
+    return true;
+  }
+  return false;
 }
 
 function openChat(): void {
@@ -203,7 +241,6 @@ function refreshPanel(): void {
   startSummaryBtn.hidden = Boolean(blocked) || listingNeedsPick;
   startSummaryBtn.disabled = !canStartSummary;
   startSummaryBtn.textContent = isSummarizableWebpage ? '总结网页' : part > 1 ? `总结第 ${part} P` : '总结视频';
-  newChatBtn.disabled = drainingQueue;
 
   summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
   localStatus.hidden = !blocked && (!phase || complete);
@@ -440,12 +477,6 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   readyWaiters.clear();
 });
 
-summaryView.addEventListener('click', () => {
-  showChat(false);
-  hideStatus();
-  openChatBtn.focus();
-});
-
 startSummaryBtn.addEventListener('click', () => { void startSummary(); });
 openChatBtn.addEventListener('click', openChat);
 
@@ -531,12 +562,13 @@ async function startSummary(): Promise<void> {
   }
 }
 
-newChatBtn.addEventListener('click', () => {
-  hideStatus();
-  void loadGeminiFrame('new');
-});
-
-chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage) => {
+chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage, sender, sendResponse) => {
+  if (message?.type === 'PANEL_CHAT_CONTROL' && sender.url === chrome.runtime.getURL('popup.html') &&
+      message.tabId === (panelTabId ?? activeTab?.tabId) && !geminiPane.hidden) {
+    if (message.action) sendResponse(runChatAction(message.action));
+    else sendResponse({ newChatDisabled: drainingQueue } satisfies ChatPanelState);
+    return;
+  }
   if (message?.type === 'PENDING_JOB_AVAILABLE' && message.job) {
     enqueueJob(message.job);
     return;

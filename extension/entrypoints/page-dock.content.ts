@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前网页、站点悬浮设置和总结引擎偏好
- * [OUTPUT]: 页内悬浮总结入口、对话按钮、一键切换引擎
+ * [OUTPUT]: 页内悬浮总结入口，并随侧栏视图切换总结与对话操作
  * [POS]: 顶层网页的隔离悬浮控件，实际总结由扩展侧栏调度
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,10 +12,13 @@ import style from '../shared/page-dock.css?inline';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
 import {
   dockSiteKey,
+  DOCK_CHAT_PORT,
   SUMMARY_MODE_KEYS,
   WEBPAGE_MODE_STORAGE_KEY,
   YOUTUBE_MODE_STORAGE_KEY,
   type PagePanelAction,
+  type ChatPanelAction,
+  type ChatPanelState,
   type RuntimeMessage,
   type SummaryDispatchResult,
 } from '../shared/types';
@@ -48,6 +51,8 @@ export default defineContentScript({
     const bar = root.querySelector<HTMLElement>('#dock-bar')!;
     const chat = root.querySelector<HTMLButtonElement>('#chat-view')!;
     const engine = root.querySelector<HTMLButtonElement>('#engine-toggle-btn')!;
+    const returnToSummary = root.querySelector<HTMLButtonElement>('#summary-view')!;
+    const newChat = root.querySelector<HTMLButtonElement>('#new-chat-btn')!;
     const notice = root.querySelector<HTMLElement>('#dock-notice')!;
     const lifetime = new AbortController();
     let collapseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -55,6 +60,7 @@ export default defineContentScript({
     let requesting = false;
     let modeWrite = false;
     let register: Promise<unknown> | undefined;
+    let chatPort: chrome.runtime.Port | undefined;
     const placeDock = initDockPosition(dock, () => setExpanded(false), lifetime.signal);
 
     function setExpanded(expanded: boolean) {
@@ -70,6 +76,36 @@ export default defineContentScript({
       const platform = identifyVideo(location.href)?.platform ?? getVideoListingPlatform(location.href);
       if (platform === 'bilibili') return undefined;
       return platform === 'youtube' ? YOUTUBE_MODE_STORAGE_KEY : WEBPAGE_MODE_STORAGE_KEY;
+    }
+
+    function showChatActions(open: boolean) {
+      const focused = root.activeElement;
+      chat.hidden = engine.hidden = open;
+      returnToSummary.hidden = newChat.hidden = !open;
+      if (focused instanceof HTMLButtonElement && focused.hidden) {
+        trigger.focus({ preventScroll: true });
+      }
+      placeDock();
+    }
+
+    function onChatConnect(port: chrome.runtime.Port) {
+      if (port.name !== DOCK_CHAT_PORT) return;
+      chatPort?.disconnect();
+      chatPort = port;
+      newChat.disabled = true;
+      showChatActions(true);
+      port.onMessage.addListener((state: ChatPanelState) => {
+        if (chatPort === port) newChat.disabled = state.newChatDisabled;
+      });
+      port.onDisconnect.addListener(() => {
+        if (chatPort !== port) return;
+        chatPort = undefined;
+        showChatActions(false);
+      });
+    }
+
+    function chatAction(event: MouseEvent, action: ChatPanelAction) {
+      if (event.isTrusted) chatPort?.postMessage(action);
     }
 
     function render() {
@@ -142,6 +178,8 @@ export default defineContentScript({
     trigger.addEventListener('contextmenu', (event) => { event.preventDefault(); reveal(); });
     trigger.addEventListener('click', (event) => { if (event.isTrusted) void openPanel('summarize'); });
     chat.addEventListener('click', (event) => { if (event.isTrusted) void openPanel('chat'); });
+    returnToSummary.addEventListener('click', (event) => chatAction(event, 'return-to-summary'));
+    newChat.addEventListener('click', (event) => chatAction(event, 'new-chat'));
     engine.addEventListener('click', async (event) => {
       const key = preferenceKey();
       if (!event.isTrusted || !key || modeWrite) return;
@@ -174,6 +212,7 @@ export default defineContentScript({
       return false;
     };
     chrome.runtime.onMessage.addListener(onCapture);
+    chrome.runtime.onConnect.addListener(onChatConnect);
     ctx.addEventListener(window, 'wxt:locationchange', render);
     ctx.onInvalidated(() => {
       lifetime.abort();
@@ -181,6 +220,8 @@ export default defineContentScript({
       clearTimeout(noticeTimer);
       chrome.storage.onChanged.removeListener(onSettings);
       chrome.runtime.onMessage.removeListener(onCapture);
+      chrome.runtime.onConnect.removeListener(onChatConnect);
+      chatPort?.disconnect();
       host.remove();
     });
     render();

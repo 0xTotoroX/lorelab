@@ -2,7 +2,7 @@ import type { VideoPlatform, VideoTarget } from './video';
 
 /**
  * [INPUT]: 无外部模块依赖
- * [OUTPUT]: 导出 Gemini 域名常量、模式键名、任务数据结构与 Gemini 端口握手、收发协议
+ * [OUTPUT]: Gemini 域名、模式键名、任务数据及侧栏、煤球与 Gemini 的消息协议
  * [POS]: extension/shared 的核心契约层，被 background、sidepanel 与内容脚本共用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -20,10 +20,16 @@ export const dockSiteKey = (origin: string) => `lorelabDockHidden:${origin}`;
 
 export const HOST_MESSAGE_SOURCE = 'gemini-sidepanel-host';
 export const FRAME_MESSAGE_SOURCE = 'gemini-sidepanel-frame';
+export const DOCK_CHAT_PORT = 'lorelab-dock-chat';
 
 export type SummaryMode = 'gemini' | 'lorelab-local';
 export type SummaryTargetKind = 'youtube' | 'webpage';
 export type PagePanelAction = 'summarize' | 'chat';
+export type ChatPanelAction = 'return-to-summary' | 'new-chat';
+
+export interface ChatPanelState {
+  newChatDisabled: boolean;
+}
 
 export interface PendingPageAction {
   id: string;
@@ -85,6 +91,11 @@ export type RuntimeMessage =
       type: 'CLAIM_PAGE_PANEL_ACTION';
       tabId: number;
       id: string;
+    }
+  | {
+      type: 'PANEL_CHAT_CONTROL';
+      tabId: number;
+      action?: ChatPanelAction;
     }
   | {
       type: 'CAPTURE_PAGE_TEXT';

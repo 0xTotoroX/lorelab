@@ -1,17 +1,21 @@
 /**
  * [INPUT]: 当前标签页与扩展偏好
- * [OUTPUT]: 本站煤球开关、默认总结引擎和打开空闲侧栏
+ * [OUTPUT]: 本站煤球开关、默认总结引擎、打开侧栏与对话操作
  * [POS]: LoreLab 工具栏按钮的原生弹窗
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
 import { isSummarizableWebpageUrl } from '../../shared/prompt';
-import { dockSiteKey, SUMMARY_MODE_KEYS, WEBPAGE_MODE_STORAGE_KEY, YOUTUBE_MODE_STORAGE_KEY } from '../../shared/types';
+import {
+  dockSiteKey, SUMMARY_MODE_KEYS, WEBPAGE_MODE_STORAGE_KEY, YOUTUBE_MODE_STORAGE_KEY,
+  type ChatPanelAction, type ChatPanelState, type RuntimeMessage,
+} from '../../shared/types';
 import { identifyVideo } from '../../shared/video';
 
 const site = document.getElementById('site')!;
 const showDock = document.querySelector<HTMLInputElement>('#show-dock')!;
 const openPanel = document.querySelector<HTMLButtonElement>('#open-panel')!;
+const newChat = document.querySelector<HTMLButtonElement>('#new-chat')!;
 const notice = document.getElementById('notice')!;
 
 function report(text: string) {
@@ -65,7 +69,25 @@ async function init() {
 
   if (tab?.id !== undefined) {
     const tabId = tab.id;
+    const chat = await chrome.runtime.sendMessage({
+      type: 'PANEL_CHAT_CONTROL', tabId,
+    } satisfies RuntimeMessage).catch(() => undefined) as ChatPanelState | undefined;
     openPanel.disabled = false;
+    if (chat) {
+      async function chatAction(action: ChatPanelAction) {
+        const handled = await chrome.runtime.sendMessage({
+          type: 'PANEL_CHAT_CONTROL', tabId, action,
+        } satisfies RuntimeMessage).catch(() => false);
+        if (handled) window.close();
+        else report('侧栏对话状态已变化，请重新打开菜单。');
+      }
+      openPanel.textContent = '返回总结';
+      openPanel.addEventListener('click', () => { void chatAction('return-to-summary'); });
+      newChat.hidden = false;
+      newChat.disabled = chat.newChatDisabled;
+      newChat.addEventListener('click', () => { void chatAction('new-chat'); });
+      return;
+    }
     openPanel.addEventListener('click', () => {
       void chrome.sidePanel.open({ tabId }).then(() => window.close(), () => report('无法打开 LoreLab 侧栏。'));
     });

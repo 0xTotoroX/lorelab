@@ -2,7 +2,7 @@ import type { Window as HappyWindow } from 'happy-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import panel from '../entrypoints/sidepanel/index.html?raw';
 import { LOCAL_SUMMARY_STORAGE_KEY } from '../shared/local-summary';
-import { pageActionKey, WEBPAGE_MODE_STORAGE_KEY, type ActiveTabResult, type PagePanelAction, type PendingPageAction } from '../shared/types';
+import { DOCK_CHAT_PORT, pageActionKey, WEBPAGE_MODE_STORAGE_KEY, type ActiveTabResult, type PagePanelAction, type PendingPageAction } from '../shared/types';
 
 const element = (id: string) => document.getElementById(id)!;
 
@@ -23,13 +23,20 @@ async function mount(tab: ActiveTabResult, session = {}) {
   const updated = vi.fn();
   const queryTabs = vi.fn().mockResolvedValue([]);
   const changed = vi.fn();
+  const runtimeMessage = vi.fn();
+  const dockMessage = vi.fn();
+  const dockPort = {
+    postMessage: vi.fn(), disconnect: vi.fn(),
+    onMessage: { addListener: dockMessage }, onDisconnect: { addListener: vi.fn() },
+  };
+  const connect = vi.fn().mockReturnValue(dockPort);
   vi.stubGlobal('chrome', {
     runtime: {
       sendMessage,
       getURL: (path: string) => `chrome-extension://test/${path}`,
-      onMessage: { addListener: vi.fn() },
+      onMessage: { addListener: runtimeMessage },
     },
-    tabs: { query: queryTabs, onUpdated: { addListener: updated } },
+    tabs: { query: queryTabs, connect, onUpdated: { addListener: updated } },
     storage: {
       onChanged: { addListener: changed },
       local: { get: async () => ({}) },
@@ -48,18 +55,22 @@ async function mount(tab: ActiveTabResult, session = {}) {
     storageChanged({ [pageActionKey(targetTabId)]: { newValue: pending } }, 'session');
     return pending;
   }
-  return { sendMessage, queryTabs, pageAction, storageChanged, update: updated.mock.calls[0][0] };
+  return {
+    sendMessage, queryTabs, pageAction, storageChanged, dockPort, connect,
+    dockAction: (action: string) => dockMessage.mock.calls.at(-1)![0](action),
+    popupMessage: runtimeMessage.mock.calls[0][0], update: updated.mock.calls[0][0],
+  };
 }
 
-it('opens Gemini directly from the summary pane and keeps it unloaded until requested', async () => {
-  const { sendMessage } = await mount({
+it('gives Gemini the full sidebar and puts chat commands on the source tab', async () => {
+  const { sendMessage, connect, dockPort, dockAction } = await mount({
     tabId: 1, url: 'https://example.org/guide', title: '阅读指南',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
   expect(document.querySelector('header, .toolbar')).toBeNull();
   expect(element('floating-dock')).toBeNull();
-  expect(element('gemini-pane').firstElementChild).toBe(element('gemini-frame'));
-  expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
+  expect(Array.from(element('gemini-pane').children)).toEqual([element('gemini-frame')]);
+  expect(connect).not.toHaveBeenCalled();
   expect(element('source-title').textContent).toBe('阅读指南');
   expect(element('source-detail').textContent).toContain('Gemini');
   expect(element('open-chat-btn').closest('[hidden]')).toBeNull();
@@ -72,10 +83,12 @@ it('opens Gemini directly from the summary pane and keeps it unloaded until requ
   await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
   expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB']);
   expect(element('gemini-pane').hidden).toBe(false);
-  expect(element('chat-controls').closest('[hidden]')).toBeNull();
-  element('summary-view').click();
+  expect(connect).toHaveBeenCalledExactlyOnceWith(1, { name: DOCK_CHAT_PORT, frameId: 0 });
+  expect(dockPort.postMessage).toHaveBeenCalledWith({ newChatDisabled: false });
+  dockAction('return-to-summary');
   expect(element('summary-pane').hidden).toBe(false);
-  expect(element('chat-controls').closest('[hidden]')).toBe(element('gemini-pane'));
+  expect(element('gemini-pane').hidden).toBe(true);
+  expect(dockPort.disconnect).toHaveBeenCalledTimes(1);
   expect(document.activeElement).toBe(element('open-chat-btn'));
 });
 
@@ -109,7 +122,7 @@ it('uses the account from the most recently used Gemini tab and keeps it for new
     }),
   };
   onTestFinished(() => { settings.fetch.interceptor = original; });
-  const { queryTabs, sendMessage, pageAction } = await mount({
+  const { queryTabs, sendMessage, pageAction, dockAction, popupMessage } = await mount({
     tabId: 8, url: 'https://example.org/post', title: '长文',
     listingPlatform: null, video: null, isSummarizableWebpage: true,
   });
@@ -125,13 +138,20 @@ it('uses the account from the most recently used Gemini tab and keeps it for new
   expect(queryTabs).toHaveBeenCalledWith({ url: 'https://gemini.google.com/*' });
 
   queryTabs.mockResolvedValue([]);
-  element('new-chat-btn').click();
+  dockAction('new-chat');
   await vi.waitFor(() => expect(element('gemini-frame')).not.toBe(frame));
   const next = element('gemini-frame');
   expect(next.getAttribute('src')).toBe('https://gemini.google.com/u/1/app');
 
   queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app', lastAccessed: 20 }]);
-  element('summary-view').click();
+  const popupSender = { url: 'chrome-extension://test/popup.html' };
+  const respond = vi.fn();
+  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 9, action: 'return-to-summary' }, popupSender, respond);
+  expect(respond).not.toHaveBeenCalled();
+  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 8 }, popupSender, respond);
+  expect(respond).toHaveBeenCalledWith({ newChatDisabled: false });
+  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 8, action: 'return-to-summary' }, popupSender, respond);
+  expect(respond).toHaveBeenLastCalledWith(true);
   sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/post' });
   pageAction('chat');
   await vi.waitFor(() => expect(element('gemini-frame').getAttribute('src')).toBe('https://gemini.google.com/app'));

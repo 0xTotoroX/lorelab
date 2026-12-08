@@ -17,11 +17,11 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球和两枚圆形按钮
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/page-dock.content.ts`: 顶层网页的煤球、引擎切换、站点可见性与总结/对话入口
-- `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关与默认总结引擎
+- `entrypoints/page-dock.content.ts`: 顶层网页的煤球、引擎切换、站点可见性以及随侧栏切换的对话操作
+- `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关、默认总结引擎与对话操作
 - `entrypoints/sidepanel/index.html`: 来源、总结和对话入口、本地结果及 Gemini 对话
 - `entrypoints/sidepanel/style.css`: 深浅主题、状态提示和长文阅读排版
-- `entrypoints/sidepanel/main.ts`: 领取当前标签页操作，展示本地结果并与内嵌 Gemini 握手发送
+- `entrypoints/sidepanel/main.ts`: 领取当前标签页操作，展示本地结果，连接网页煤球并与内嵌 Gemini 握手发送
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 校验直接父窗口为扩展后向侧栏移交当前 Gemini 文档的 MessagePort，同步主题并处理总结请求
 - `entrypoints/gemini-panel.css`: 透出浏览器侧栏底色，只应用于完成侧栏握手的 Gemini 页面
