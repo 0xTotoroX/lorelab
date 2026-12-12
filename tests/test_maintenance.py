@@ -101,7 +101,7 @@ def test_setup_conflict_leaves_config_and_profile_unchanged(installed, tmp_path)
     vault.mkdir()
     profile = tmp_path / "profile"
     profile.write_text("user profile")
-    put(Path.home(), ".agents/skills/soota/SKILL.md", "user skill")
+    put(Path.home(), ".agents/skills/lorelab/SKILL.md", "user skill")
     with pytest.raises(RuntimeError, match="overwrite"):
         setup.setup(setup_args("--vault", vault, "--shell-profile", profile))
     assert not (tmp_path / "settings.json").exists()
@@ -146,7 +146,7 @@ def test_update_check_noop_and_new_release_preserve_config_and_tasks(installed, 
     assert release.exists()
     assert config.read_bytes() == before
     assert len(list((prefix / "releases").iterdir())) == 2
-    assert (Path.home() / ".agents/skills/soota/SKILL.md").is_file()
+    assert (Path.home() / ".agents/skills/lorelab/SKILL.md").is_file()
 
 
 def test_update_bad_archive_or_hash_keeps_previous_install(installed, tmp_path):

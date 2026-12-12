@@ -37,7 +37,7 @@ def installer(root: Path | None = None):
 
 
 def register(sub):
-    setup = sub.add_parser("setup", help="设置知识库、四套 Skill 和命令路径，保留已有配置")
+    setup = sub.add_parser("setup", help="设置知识库、LoreLab Skill 和命令路径，保留已有配置")
     setup.add_argument("--vault", type=Path)
     setup.add_argument("--subdir")
     setup.add_argument("--mubu-doc")
@@ -51,7 +51,7 @@ def register(sub):
     setup.add_argument("--update-feed", help="发布者的 HTTPS 更新清单地址，或本地清单路径")
     setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--check-accounts", action="store_true", help="额外只读检查账号；不会登录或写入云端")
-    update = sub.add_parser("update", help="整套升级四个 CLI/Skill，保留配置与任务")
+    update = sub.add_parser("update", help="升级 LoreLab、组件与统一 Skill，保留配置与任务")
     update.add_argument("--from", dest="source", help="可信源码目录；也兼容旧 tar.gz 安装包")
     update.add_argument("--repo", help="明确选择的 Git 仓库；默认沿用首次源码安装记录")
     update.add_argument("--ref", help="仓库分支、标签或提交；默认沿用记录")

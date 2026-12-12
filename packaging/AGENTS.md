@@ -4,16 +4,16 @@
 
 - `common.py`：明确的源码选择、组件 `verify(root)` 接口、bundle 文件校验和本机工具链。
 - `build_release.py`：供旧包兼容，从本地源码构建当前平台 Cubox、依赖 wheel 和 tar.gz；输出校验文件。
-- `build_plugin.py`：从源码生成仅含四套独立 Skill、文档引用闭包与安装指引的插件；不上传或改宿主配置。
+- `build_plugin.py`：从源码生成仅含统一 LoreLab Skill、三份组件说明、文档引用闭包与安装指引的插件；不上传或改宿主配置。
 - `publish_github.py`：依据已回读的配对标签和审阅说明创建两个 GitHub Release，逐项核对既有内容，分发纯 Skill 插件，不替换已发布 asset。
-- `install.py`：隔离构建 release，生成绝对路径 runtime、四个命令和 Skills；检查后退役归属本 prefix 的旧入口，再按平台切换 current 并保护失败恢复。
+- `install.py`：隔离构建 release，生成绝对路径 runtime、内部命令和一个 Skill 入口；检查后退役归属本 prefix 的旧入口，再按平台切换 current 并保护失败恢复。
 - `uv.sh`：复用已安装 uv，或引导固定版 uv；不修改 shell profile。
 - `requirements.lock`：Python 3.12 运行依赖的精确版本与分发文件 SHA256。
 - `build-requirements.in` / `build-requirements.lock`：构建后端、pip 等构建依赖的输入和哈希锁。
 
-只分发 `lorelab`、`cubox-cli`、`soota`、`mubu-cli` 四个命令，以及 `lorelab`、`cubox`、`soota`、`mubu-integration` 四套 Skill。产品 Python wheel 包含 `lorelab` 与其 `knowledge/` 工作流，依赖的 Soota wheel 只由 `modules/soota` 构建，不从发行索引补取。源码选择排除 `src/lorehub`、`skills/lorehub`；bundle 拒绝这两类文件和旧产品 wheel。新安装器只接受 LoreLab 源码或 bundle；历史 LoreHub 包使用自身安装器。
+新安装只注册 `lorelab` 命令和同名 Skill。三个组件的命令随 release 保留，由 `lorelab tool` 转发。旧命令目录记在 `compat_bin_dirs`，升级时保留其别名。产品 Python wheel 包含 `lorelab` 与其 `knowledge/` 工作流，依赖的 Soota wheel 只由 `modules/soota` 构建，不从发行索引补取。源码选择排除 `src/lorehub`、`skills/lorehub`；bundle 拒绝这两类文件和旧产品 wheel。新安装器只接受 LoreLab 源码或 bundle；历史 LoreHub 包使用自身安装器。
 
-既有 runtime 的 `product=lorehub` 或 `product=lorelab` 均可升级，旧 release 不改写。激活事务只删除直接指向本 prefix `current/bin/lorehub` 的 `bin/lorehub` 软链接，以及显式 `--skills-dir` 中指向本 prefix `current/skills/lorehub` 的旧 Skill 链接；规范化的链接文本与解析目标须同时匹配，防止其他软链接加 `..` 伪装归属。外部文件、目录或其他目标的链接保留；不扫描未指定的 Skill 目录。旧入口在 `current` 切换前移除，退役或切换失败时恢复其原始链接文本并移除本次新建入口，保留旧 `current`。
+既有 runtime 的 `product=lorehub` 或 `product=lorelab` 均可升级，旧 release 不改写。激活事务只移除归属本 prefix 的旧 `bin/lorehub` 及已登记目录中直指本 prefix `current/skills/` 下 lorehub、cubox、soota、mubu-integration 的链接；规范化的链接文本与解析目标须同时匹配，防止其他软链接加 `..` 伪装归属。外部文件、目录或其他目标的链接保留；不扫描未指定的 Skill 目录。旧入口在 `current` 切换前移除，退役或切换失败时恢复其原始链接文本并移除本次新建入口，保留旧 `current`。
 
 launcher 同时注入一致的 `LORELAB_ROOT/LOREHUB_ROOT`、`LORELAB_RUNTIME_FILE/LOREHUB_RUNTIME_FILE`。LoreLab 工作流兼容读取 `SOOTA_KNOWLEDGE_RUNTIME_FILE` 与 `SOOTA_KNOWLEDGE_COMPONENTS_LOCK`；清单含 `source_root`、`components_lock`、锁指纹及固定工具路径。产品运行时拒绝不一致或跨组拼接的新旧变量，配置方法只委派 `lorelab.knowledge.runtime`。
 

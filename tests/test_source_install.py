@@ -136,7 +136,7 @@ def test_windows_generated_entry_checks_ownership_and_original_bytes(tmp_path):
         windows_entries.create(entry, target, launcher)
 
 
-def test_windows_activation_registers_four_commands_and_skills_without_file_symlinks(tmp_path, monkeypatch):
+def test_windows_activation_registers_one_command_and_skill_without_file_symlinks(tmp_path, monkeypatch):
     monkeypatch.setattr(platform_support, "windows", lambda: True)
     monkeypatch.setattr(installer, "windows", lambda: True)
     prefix, skills, bins = tmp_path / "prefix", tmp_path / "skills", tmp_path / "bin"
@@ -160,10 +160,10 @@ def test_windows_activation_registers_four_commands_and_skills_without_file_syml
 
     first = release("first")
     installer.activate(prefix, first, skills, bins)
-    for name in common.COMMANDS:
-        path = bins / (name + ".exe")
-        assert path.is_file() and not path.is_symlink()
-        assert windows_entries.owned(path, prefix / "bin" / (name + ".exe"))
+    assert not (bins / "soota.exe").exists()
+    path = bins / "lorelab.exe"
+    assert path.is_file() and not path.is_symlink()
+    assert windows_entries.owned(path, prefix / "bin/lorelab.exe")
     second = release("second")
     installer.activate(prefix, second, None)
     assert (prefix / "current").resolve() == second

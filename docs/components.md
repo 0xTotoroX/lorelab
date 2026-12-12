@@ -38,7 +38,7 @@ lorelab components verify --source /path/to/lorelab
 
 修改源码或 Skill 后先审查 diff，再显式 refresh；不能把 refresh 当成对未知变化的自动认可。`verify` 只读，任何组件指纹不匹配即 `ok=false`，同时保留能计算出的实际指纹。`refresh` 先验证所有路径及 Skill 入口，全部有效才用临时文件和原子替换更新 lock 中的所有 `tree_sha256`。失败不写入部分组件，也不修改源码或导入 revision。操作期间保持组件源码静止；若源码并发变化，最终复核可能失败，应先停止其他写入再检查。
 
-组件 lock 变化后需要重建并安装对应的受管 runtime，不能沿用绑定旧 lock 的运行时。doctor 展示绑定 CLI 和四套 Skill，`lorelab skills list` 给出源码入口；这些是本地检查，不证明账号、站点或云端写入已通过验收。
+组件 lock 变化后需要重建并安装对应的受管 runtime，不能沿用绑定旧 lock 的运行时。doctor 展示绑定组件和统一 Skill，`lorelab skills list` 给出源码入口；这些是本地检查，不证明账号、站点或云端写入已通过验收。
 
 ## 独立导出
 
@@ -60,7 +60,7 @@ lorelab components export mubu /path/to/new-mubu-source
 
 Cubox 的本地 npm 包为 private，仅提供随包源码构建，不假设任何自有 Release 或 npm 发布已存在。Go import path 中保留上游模块名用于现有依赖兼容，不能据此安装上游发行包。版本标记含历史 `+lorehub` 的自有构建关闭原作者版本查询与替换安装提示；更新从 LoreLab 源码重新构建，独立导出也保留这一规则。
 
-安装四套 Skill（`lorelab`、`soota`、`cubox`、`mubu-integration`）时可指定 `--skills-dir`。保留真实 source 入口和完整引用闭包，不只复制 SKILL.md。LoreLab Skill 维护单来源分析、笔记、文章、分类审阅、导出、学习交付与清理，引用产品 `docs/{content,knowledge}.md` 和自身 `references/{content,process,prompts,knowledge}.md`。Soota Skill 维护采集、context 与采集任务恢复，独立导出只引用组件内部文件；旧语义 ingest、语义/交付任务 resume、render 及 knowledge/study 仅兼容转发；缺少 LoreLab 时在修改任务前报需要安装，不要求独立采集安装 LoreLab。Cubox 与幕布 Skill 保留服务操作。四个 CLI 和四套 Skill 随同一产品版本绑定，旧 `lorehub` 入口不再分发。
+安装统一 Skill（`lorelab`）时可指定 `--skills-dir`。保留真实 source 入口和完整引用闭包，不只复制 SKILL.md。LoreLab Skill 维护单来源分析、笔记、文章、分类审阅、导出、学习交付与清理，引用产品 `docs/{content,knowledge}.md` 和自身 `references/{content,process,prompts,knowledge}.md`。Soota Skill 维护采集、context 与采集任务恢复，独立导出只引用组件内部文件；旧语义 ingest、语义/交付任务 resume、render 及 knowledge/study 仅兼容转发；缺少 LoreLab 时在修改任务前报需要安装，不要求独立采集安装 LoreLab。Cubox 与幕布 Skill 保留服务操作。统一 Skill 通过 `lorelab tool` 使用同版组件，组件自身的 Skill 仅在独立发行时单独注册，旧 `lorehub` 入口不再分发。
 
 ## Python 接口
 

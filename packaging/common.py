@@ -1,7 +1,7 @@
 """构建与安装共用的输入、校验和本地工具链。
 
 [INPUT]: 本地组件源码、组件锁、Python 依赖锁与 uv。
-[OUTPUT]: 确定的源码选择、bundle 校验、Cubox/依赖 wheel 构建。
+[OUTPUT]: 统一 Skill 与组件说明清单、源码选择、bundle 校验、Cubox/依赖 wheel 构建。
 [POS]: packaging 的共享实现；不解析或更新组件指纹。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -23,8 +23,8 @@ from platform_support import executable, venv_bin, windows
 
 PYTHON_VERSION = "3.12.12"
 COMMANDS = ("lorelab", "cubox-cli", "soota", "mubu-cli")
-SKILLS = {
-    "lorelab": "skills/lorelab",
+SKILLS = {"lorelab": "skills/lorelab"}
+COMPONENT_GUIDES = {
     "cubox": "modules/cubox-cli/skills/cubox",
     "soota": "modules/soota/skills/soota",
     "mubu-integration": "modules/mubu-cli",
@@ -125,7 +125,7 @@ if not isinstance(result, dict) or result.get('ok') is not True:
 def verify_inputs(root: Path) -> None:
     for name in [f"src/{product_name(root)}/cli.py", "packaging/requirements.lock",
                  "packaging/build-requirements.lock", "modules/mubu-cli/scripts/mubu_api.py",
-                 *(f"{p}/SKILL.md" for p in SKILLS.values())]:
+                 *(f"{p}/SKILL.md" for p in (*SKILLS.values(), *COMPONENT_GUIDES.values()))]:
         if not (root / name).is_file():
             raise PackagingError(f"incomplete product source: missing {name}")
     verify_components(root)

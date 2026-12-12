@@ -1,5 +1,5 @@
 """[INPUT]: 插件目录及当前受管 runtime/bundle。
-[OUTPUT]: 四套 Skill 与 CLI 包的版本和完整性匹配结果。
+[OUTPUT]: 聚合 Skill、旧四入口插件与 CLI 包的版本和完整性匹配结果。
 [POS]: 插件分发与本机安装的检查接口，不负责宿主安装或上传。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -17,15 +17,23 @@ def check(root: Path) -> dict:
     try:
         binding = json.loads((root / "lorelab-binding.json").read_text(encoding="utf-8"))
         manifest = runtime.runtime_manifest()
-        if binding.get("schema_version") not in {1, 2} or binding.get("product") != "lorelab":
+        if binding.get("schema_version") not in {1, 2, 3} or binding.get("product") != "lorelab":
             raise ValueError("无效插件绑定清单")
         expected = {"lorelab", "soota", "cubox", "mubu-integration"}
-        if set(binding.get("skills", [])) != expected:
-            errors.append("插件未包含四套独立 Skill")
+        if binding["schema_version"] == 3:
+            for name in expected - {"lorelab"}:
+                guide = f"skills/lorelab/references/tools/{name}/guide.md"
+                if guide not in binding.get("files", {}) or not (root / guide).is_file():
+                    errors.append(f"缺少组件说明：{name}")
+            expected = {"lorelab"}
+            if set(root.rglob("SKILL.md")) != {root / "skills/lorelab/SKILL.md"}:
+                errors.append("插件只能包含一个 LoreLab Skill 入口")
+        if sorted(binding.get("skills", [])) != sorted(expected):
+            errors.append("插件 Skill 列表与绑定格式不符")
         for name in expected:
             if not (root / "skills" / name / "SKILL.md").is_file():
                 errors.append(f"缺少 Skill: {name}")
-        if binding["schema_version"] == 2:
+        if binding["schema_version"] >= 2:
             source = runtime.root()
             names = manifest.get("source_files")
             if not isinstance(names, list) or not names:

@@ -1,4 +1,4 @@
-"""一个插件中的四个 Skill、相对引用闭包与 CLI 版本绑定。"""
+"""一个聚合 Skill 和三份组件说明、相对引用闭包与 CLI 版本绑定。"""
 
 import json
 import os
@@ -30,12 +30,12 @@ def test_plugin_preserves_runtime_links_in_fenced_examples(tmp_path, fence):
     assert "context.md" not in build_plugin.CODE_BLOCKS.sub("", prose + example + prose)
 
 
-def test_plugin_keeps_four_independent_skills_and_version_binding(tmp_path, monkeypatch):
+def test_plugin_keeps_one_entry_with_component_guides_and_version_binding(tmp_path, monkeypatch):
     bundle = tmp_path / "bundle"
     fixture_source(bundle)
     for relative in build_plugin.LICENSES:
         (bundle / relative).write_text("Synthetic copyright and license notice.\n", encoding="utf-8")
-    for name, directory in common.SKILLS.items():
+    for name, directory in (common.SKILLS | common.COMPONENT_GUIDES).items():
         path = bundle / directory / "SKILL.md"
         path.write_text(f"---\nname: {name}\ndescription: Synthetic test workflow\n---\n" + path.read_text())
     common.seal_bundle(bundle)
@@ -56,7 +56,7 @@ def test_plugin_keeps_four_independent_skills_and_version_binding(tmp_path, monk
     assert manifest["extensions"]["com.openai"]["requires_local_executor"] is True
     assert "skills" not in manifest
     entries = list((root / "skills").glob("*/SKILL.md"))
-    assert {p.parent.name for p in entries} == set(common.SKILLS)
+    assert entries == list(root.rglob("SKILL.md")) == [root / "skills/lorelab/SKILL.md"]
     pending, seen = list(entries), set()
     while pending:
         path = pending.pop()
@@ -83,7 +83,16 @@ def test_plugin_keeps_four_independent_skills_and_version_binding(tmp_path, monk
         "source_files": common.source_files(bundle),
         "components_lock_sha256": common.sha256(bundle / "components.lock.json")})
     assert plugins.check(root)["ok"]
-    (root / "skills/soota/SKILL.md").write_text("changed Skill")
+    extra = root / "skills/soota/SKILL.md"
+    extra.parent.mkdir()
+    extra.write_text("unexpected skill")
+    assert not plugins.check(root)["ok"]
+    extra.unlink()
+    for name in common.COMPONENT_GUIDES:
+        guide = root / "skills/lorelab/references/tools" / name / "guide.md"
+        assert guide in seen
+        assert not guide.read_text().lstrip().startswith("---")
+    (root / "skills/lorelab/references/tools/soota/guide.md").write_text("changed guide")
     assert not plugins.check(root)["ok"]
     (bundle / "docs/overview.md").write_text("different CLI build")
     common.seal_bundle(bundle)

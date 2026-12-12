@@ -89,7 +89,7 @@ def main():
     run("first-install", [*entry, "--prefix", prefix])
     first = (prefix / "current").resolve()
     cli = prefix / "bin" / ("lorelab.exe" if windows else "lorelab")
-    soota = prefix / "bin" / ("soota.exe" if windows else "soota")
+    assert not (prefix / "bin" / ("soota.exe" if windows else "soota")).exists()
     run("repeat-install", [*entry, "--prefix", prefix])
     assert (prefix / "current").resolve() == first
     vault = home / "知识库"
@@ -98,7 +98,7 @@ def main():
     assert json.loads(run("doctor", [cli, "doctor"]))["ok"]
     content = home / "source.txt"
     content.write_text("保存原文：工具经验测试，不做语义改写。\n", encoding="utf-8")
-    run("ingest", [soota, "ingest", content, "--want", "context", "--max-cost", "0", "--json"])
+    run("ingest", [cli, "tool", "soota", "--", "ingest", content, "--want", "context", "--max-cost", "0", "--json"])
     config = home / ".config/lorelab/config.json"
     # Windows can rewrite the PowerShell profile cache or remove WinINet files
     # during repeat setup, independently of the files managed by LoreLab.
@@ -142,8 +142,12 @@ def main():
     (base / "data-after.json").write_text(json.dumps(after, ensure_ascii=False, indent=2), encoding="utf-8")
     assert marker.read_bytes() == dirty
     assert after == before, "Configuration/task changes: " + str([p for p in before if before[p] != after[p]])
-    for name in ("lorelab", "soota", "cubox", "mubu-integration"):
-        assert (home / ".agents/skills" / name / "SKILL.md").is_file()
+    assert (home / ".agents/skills/lorelab/SKILL.md").is_file()
+    for name in ("soota", "cubox", "mubu-integration"):
+        assert not os.path.lexists(home / ".agents/skills" / name)
+    assert [s["name"] for s in json.loads(run("skills-list", [cli, "skills", "list"]))] == ["lorelab"]
+    for tool in ("soota", "cubox", "mubu"):
+        run("tool-" + tool, [cli, "tool", tool, "--", "--help"])
     results.update(first_release=str(first), final_release=str(second), preserved_files=len(retained),
                    platform=sys.platform, cloud_writes=0,
                    build_counter_changes=[p for p, value in snapshot(counters).items() if counters_before[p] != value])

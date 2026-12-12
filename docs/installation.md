@@ -1,6 +1,6 @@
 # 从仓库安装、更新与恢复
 
-LoreLab 由本地 Agent 从用户选择的 Git 仓库安装。四个 CLI 与四套 Skill 都来自本仓库和 `components.lock.json`，不要求维护者发布安装包。Agent 的完整步骤见[安装指引](agent-install.md)。
+LoreLab 由本地 Agent 从用户选择的 Git 仓库安装。统一 Skill、命令和三个组件 都来自本仓库和 `components.lock.json`，不要求维护者发布安装包。Agent 的完整步骤见[安装指引](agent-install.md)。
 
 ## 入口与平台
 
@@ -21,6 +21,8 @@ sh install.sh --prefix /path/to/lorelab --skills-dir /path/to/agent-skills
 Windows 使用相同的 `--prefix`、`--skills-dir`、`--bin-dir`、`--no-skills`、`--no-bin`、`--force` 参数。默认 prefix 是用户目录下 `.local/share/lorelab`，命令注册至 `.local/bin`，Skill 注册至 `.agents/skills`。指定目录不覆盖外部同名内容。`--no-skills` / `--no-bin` 跳过新增外部注册，不撤销已有注册。
 
 Linux 使用相同的隔离安装与固定工具链；需要 Git、curl 和可构建源码依赖的编译环境。Downie、macOS Keychain 与 MLX 不适用于 Linux；账号和媒体能力逐项验收。Linux arm64 尚未实机验证，不把平台选择测试或 x64 结果当作 arm64 验收。
+
+新安装向 PATH 目录和 Skill 目录各登记一个 `lorelab`。按需使用 `lorelab tool soota -- …`、`lorelab tool cubox -- …`、`lorelab tool mubu -- --agent …`。升级会保留旧版已登记的子命令别名，移除已登记目录中明确指向本安装的旧组件 Skill 链接。独立安装和第三方同名内容保留。额外的技能管理器需将分发源指向 `current/skills/lorelab`，并撤下它自己登记的旧组件入口。
 
 ## 工具链与重复执行
 

@@ -1,5 +1,5 @@
 """[INPUT]: 用户命令、独立工作区、受管运行时、通用追踪与内容能力及只读运行观测。
-[OUTPUT]: LoreLab CLI 入口及结构化结果。
+[OUTPUT]: LoreLab CLI、组件参数透传与统一 Skill 清单。
 [POS]: 参数路由层；语义内容由外部 Agent 提交。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -25,7 +25,7 @@ def parser() -> argparse.ArgumentParser:
     monitor.add_argument("--knowledge-root", type=Path, action="append", help="知识任务根目录，可重复；默认沿用现有环境约定")
     check = sub.add_parser("doctor", help="核对源码、Skill 和受管 CLI，不查询账号")
     check.add_argument("--plugin-root", type=Path, help="额外核对插件包与当前 CLI 同版")
-    tool = sub.add_parser("tool", help="调用当前产品绑定的独立 CLI")
+    tool = sub.add_parser("tool", help="通过统一入口调用 soota、cubox 或 mubu，-- 后传入组件原参数")
     tool.add_argument("name", choices=["cubox", "soota", "mubu"])
     tool.add_argument("args", nargs=argparse.REMAINDER)
     component = sub.add_parser("components", help="校验、导出组件和同步独立仓库")
@@ -43,7 +43,7 @@ def parser() -> argparse.ArgumentParser:
     sync.add_argument("--repository", help="默认使用组件锁中的独立仓库")
     sync.add_argument("--branch")
     sync.add_argument("--execute", action="store_true")
-    skills = sub.add_parser("skills", help="查看配套 Skill 入口")
+    skills = sub.add_parser("skills", help="查看 LoreLab Skill 入口")
     skills.add_argument("action", choices=["list"])
     from .maintenance import register as maintenance_register
 
@@ -64,12 +64,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def skill_list() -> list[dict]:
-    root = runtime.root()
-    manifest = json.loads((root / "components.lock.json").read_text(encoding="utf-8"))
-    result = [{"name": "lorelab", "path": str(root / "skills/lorelab/SKILL.md")}]
-    for entry in manifest["components"].values():
-        result.append({"name": entry["skill"]["name"], "path": str(root / entry["skill"]["path"] / "SKILL.md")})
-    return result
+    return [{"name": "lorelab", "path": str(runtime.root() / "skills/lorelab/SKILL.md")}]
 
 
 def doctor() -> dict:

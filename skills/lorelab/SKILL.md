@@ -1,13 +1,27 @@
 ---
 name: lorelab
-description: 处理单来源分析、笔记、文章与内容包导出，按目标规则审阅知识分类、查重和合并；整理 Cubox 收藏或内容包、制作按需学习大纲，管理交付、恢复与授权清理。也用于 LoreLab 安装维护。纯采集交给 Soota，普通聊天总结不要求入库。
+description: 用 LoreLab 处理资料与知识，也用于 Soota 采集网页、公众号、视频和字幕，Cubox 收藏搜索、阅读、保存、分类与管理，幕布（Mubu）文档、节点、附件与导入导出。只提子工具名也适用。支持单来源分析、笔记、文章、按需总结、知识分类与合并、学习大纲、任务恢复、授权清理和安装维护。
 ---
 
 # LoreLab
 
-LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出，knowledge/study 负责知识文章、学习和交付流程，从本仓库安装自行维护的 Soota、Cubox CLI、幕布 CLI 及完整 Skill。Soota 只获取可提取的来源文件与媒体；LoreLab 负责正文提取和资料 context 的审阅交付；Agent 实读来源、理解、写作并审阅分类与合并；LoreLab 校验提交、渲染产物、冻结知识审阅、核对交付和恢复状态。CLI 不自行调用语言模型。
+## 先选入口
 
-运行 `lorelab doctor` 核对绑定入口，用 `lorelab skills list` 定位实际 Skill source。入口存在不代表账号、来源完整性或云端交付已通过验收，也不代表 Agent 已重新加载 Skill。
+统一使用 `lorelab`。直接操作某个工具时，只读下表对应的说明和任务需要的引用。原说明中的独立命令换成表中前缀，保留原参数、权限、预览和回读要求。不需要先初始化知识库。
+
+| 需求 | 按需读取 | 命令前缀 |
+| --- | --- | --- |
+| Soota 抓网页、公众号、视频、字幕、媒体，管理采集方案、费用和恢复 | [Soota 采集说明](../../modules/soota/skills/soota/SKILL.md) | `lorelab tool soota --` |
+| Cubox 搜索、阅读、保存、导入或管理收藏、标签、文件夹 | [Cubox 收藏说明](../../modules/cubox-cli/skills/cubox/SKILL.md) | `lorelab tool cubox --` |
+| 幕布文档、节点、图片、附件和导入导出 | [幕布操作说明](../../modules/mubu-cli/SKILL.md) | `lorelab tool mubu -- --agent` |
+
+例如 `cubox-cli folder list` 对应 `lorelab tool cubox -- folder list`。不要重复命令名或幕布的 `--agent`。查询和采集停在用户要求的结果，不自动总结、发布、清理或付费。整理多源知识、写文章或恢复交付时，使用下方 LoreLab 工作流，不绕过冻结状态重发底层写入或删除。
+
+安装排查用 `lorelab doctor` 和 `lorelab skills list`。前者验证绑定的组件和本机入口，后者只列统一 Skill。入口存在不代表账号或云端交付已验证。
+
+## 资料与知识
+
+Soota 获取来源文件与媒体。Agent 实读来源、理解和写作，审阅分类与合并。LoreLab 提取正文、校验提交、渲染产物，管理交付核对和任务恢复。
 
 个人工作使用[用户工作区](../../docs/workspace.md)：`workspace show` 定位实际配置、个人要求、资料、内部状态与目的地，先读返回的 profile 及目标目录适用规则。新目录分为知识、资料、配置及 `.lorelab`；外部知识目的地继续用真实路径，不创建重复阅读入口。新工作区用 `workspace init` 明确创建与选择，不从维护者路径猜配置。通用能力在本产品中；私人 Runbook 只作操作参考，缺少它不阻塞正常安装或提取。源码、工作区与 Runbook 的关系见[文件架构](../../docs/layout.md)。
 
@@ -23,8 +37,7 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | --- | --- |
 | 关注多个博主、比较账号更新、继续未完成的自定义阶段 | [追踪能力](../../docs/tracking.md)，`tracking add/list/check/resume/import/pending/record`；先读用户流程，目录检查不自动添加文章或定时执行 |
 | 核对同一博主的跨平台账号、用少量视频比较字幕采集费用 | [账号核验与成本小样](../../docs/tracking.md#跨平台账号核验)，`tracking verify-accounts/identity-status/compare/comparison-status/comparison-resume`；先找候选主页、明确可信起点，再保存证据；同名不算核实，计费预留不算账单，失败不算免费可用 |
-| 获取正文、下载媒体、字幕或转写 | [Soota Skill](../../modules/soota/skills/soota/SKILL.md)，受管入口 `lorelab tool soota -- ORIGINAL_ARGS` |
-| 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按其 Skill 展示方案并询问是否沿用，实际内容包再接续 LoreLab |
+| 比较采集方案、保存或复用来源/预算预设 | Soota `plan create/select/run`；按采集说明展示方案并询问是否沿用，实际内容包再接续 LoreLab |
 | 单来源分析、笔记、阅读文章或整包导出 | [内容处理](references/content.md)，正式命令 `lorelab content prepare-context/write-context/ingest/resume/render/export` |
 | `/总结`（单篇或批量逐篇总结、同篇折叠保存与总表同步） | [单篇内容总结](references/prompts.md#单篇内容总结提示词)，正式命令 `lorelab content prepare-summary/write-summary/rebuild-summary-index`；默认 `--chat` 聊天交付不写盘，显式 `--save` 折叠写入阅读稿并同步 `配置/总结索引.md` |
 | 提取有用内容、整理收藏或精炼已有文章（包括“瘦身”） | [内容提取主提示词](references/prompts.md#内容提取主提示词)；以知识和可复用原件的实际交付验收，不以缩短篇幅或删除数量验收 |
@@ -36,10 +49,6 @@ LoreLab content 负责单来源分析、笔记、文章、大纲与整包导出�
 | 已采集大批 X 导出、逐帖决策与外部交付核对 | [集合账本](../../docs/collection.md)，`lorelab knowledge collection prepare/review/verify/status/feedback`；同帖可对应多收藏，清理按真实 Cubox ID |
 | 从帖子提取 GitHub 项目、查重保存并在核验后按授权清理原收藏 | [GitHub 提取流程](../../docs/github-extraction.md)，`knowledge collection github scan/plan/save/verify`；原帖审阅及清理继续走同一 collection |
 | 粘贴文本作为来源、接入已有内容包 | [来源准备](references/knowledge.md)，保留来源身份，不能把粘贴正文当成 URL 清单 |
-| 直接查询或管理收藏 | [Cubox Skill](../../modules/cubox-cli/skills/cubox/SKILL.md)，`lorelab tool cubox -- ORIGINAL_ARGS` |
-| 直接编辑幕布文档、节点与媒体 | [幕布 Skill](../../modules/mubu-cli/SKILL.md)，`lorelab tool mubu -- ORIGINAL_ARGS` |
-
-`ORIGINAL_ARGS` 不重复附上可执行文件；幕布 Agent 调用仍须带 `--agent`。恢复 LoreLab 工作流时使用其任务接口，不绕过冻结状态直接重发底层写入或删除。
 
 明确授权的小样成本对比使用 `tracking compare` 保存固定来源和字幕要求；默认只规划，加 `--execute` 才执行。不因这一入口另存个人预设或要求重复确认已授权的免费测试。全部样本共享零付费默认上限，原支付策略继续生效；不自动 ASR、全量拉取或创建定时任务。Agent 实读账号证据、同一期版本和字幕覆盖后再采用结果；`--pair-reason` 只记录实读依据，不能编造。原内容包可复用。
 
@@ -73,11 +82,11 @@ collection 的 `reviewed-no-yield` 仅用于来源与关键媒体已实读、文
 
 ## 安装与组件维护
 
-首次安装和源码更新先读[Agent 安装指引](../../docs/agent-install.md)，详细参数见[安装与恢复](../../docs/installation.md)。使用用户提供的实际仓库地址；本地 Agent 按 macOS 或 Linux `install.sh` / Windows `install.ps1` 选择入口，自动准备缺失工具链并从绑定源码安装四个 CLI 和四套 Skill，不要求下载 LoreLab 安装包。
+首次安装和源码更新先读[Agent 安装指引](../../docs/agent-install.md)，详细参数见[安装与恢复](../../docs/installation.md)。使用用户提供的实际仓库地址；本地 Agent 按 macOS 或 Linux `install.sh` / Windows `install.ps1` 选择入口，自动准备缺失工具链并从绑定源码安装 LoreLab、三个组件和统一 Skill，不要求下载 LoreLab 安装包。
 
 `setup --non-interactive` 保留已有配置，只合并显式目的地；不猜知识库路径，检查账号须显式 `--check-accounts`。同名外部内容不覆盖，沿用已有 prefix 和任务。普通更新用 `lorelab update --check`、`lorelab update`；从指定源码更新用 `--from CHECKOUT`，或 `--repo REPOSITORY --ref REF`。来源由安装记录保存，更新使用独立快照，不修改用户工作区；相同内容校验后复用，不重复构建。
 
-作为[四 Skill 插件](../../docs/plugins.md)加载时，先按 RUNTIME 检查 `doctor --plugin-root`。插件只分发四套独立 Skill、文档和安装指引，没有 CLI 或运行安装包。缺少 CLI 时由本地 Agent 从用户选择的仓库安装，安装和 setup 带 `--no-skills`，避免重复全局注册。CLI 与插件源码版本需匹配；不修改宿主缓存，不把静态检查或其他平台验证写成 Windows 实机验收。
+作为[LoreLab 插件](../../docs/plugins.md)加载时，先按 RUNTIME 检查 `doctor --plugin-root`。插件只分发统一 Skill、组件文档和安装指引，没有 CLI 或运行安装包。缺少 CLI 时由本地 Agent 从用户选择的仓库安装，安装和 setup 带 `--no-skills`，避免重复全局注册。CLI 与插件源码版本需匹配；不修改宿主缓存，不把静态检查或其他平台验证写成 Windows 实机验收。
 
 安装或维护授权不额外授权语义改写、知识库写入、云端发布或删除来源。
 

@@ -2,7 +2,7 @@
 """隔离安装完整 LoreLab，兼容已有 LoreHub prefix，检查成功后原子切换 current。
 
 [INPUT]: 完整源码或校验通过的 bundle、prefix、可选 skills-dir。
-[OUTPUT]: 独立 release、命令/Skill 注册；Windows 入口独占创建并随激活事务安全回滚。
+[OUTPUT]: 独立 release、统一入口注册与旧命令兼容；Windows 入口独占创建并随激活事务安全回滚。
 [POS]: packaging 安装事务；不读写用户账号或调用云端业务接口。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (
     BUNDLE,
     COMMANDS,
+    COMPONENT_GUIDES,
     SKILLS,
     PackagingError,
     build_payload,
@@ -200,7 +201,7 @@ def settings(prefix: Path) -> dict:
     value = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"schema_version": 1}
     if not isinstance(value, dict) or value.get("schema_version") != 1:
         raise PackagingError("unsupported install record")
-    for key in ("skills_dirs", "bin_dirs"):
+    for key in ("skills_dirs", "bin_dirs", "compat_bin_dirs"):
         items = value.get(key, [])
         if not isinstance(items, list) or not all(isinstance(p, str) and Path(p).is_absolute() for p in items):
             raise PackagingError(f"invalid install record: {key}")
@@ -211,13 +212,21 @@ def registration(prefix: Path, skills_dir=None, bin_dir=None, changes=None) -> t
     value = settings(prefix)
     if changes:
         value.update(changes)
+    # 旧安装已在所有外部命令目录登记四条命令。保留这些别名并支持修复。
+    # 新增目录只注册 lorelab，四个程序仍随受管运行环境一起安装。
+    if "compat_bin_dirs" not in value:
+        legacy = list(value.get("bin_dirs", []))
+        if lexists(prefix / "current"):
+            legacy.append(str(prefix / "bin"))
+        value["compat_bin_dirs"] = sorted(set(legacy))
     for key, extra in (("skills_dirs", skills_dir), ("bin_dirs", bin_dir)):
         paths = value.get(key, [])
         if extra is not None:
             paths = [*paths, os.path.abspath(Path(extra).expanduser())]
         value[key] = sorted(set(paths))
     check_destinations(prefix, None)
-    links = [(prefix / "bin" / executable(name), Path("../current/bin") / executable(name)) for name in COMMANDS]
+    public = COMMANDS if value["compat_bin_dirs"] else ("lorelab",)
+    links = [(prefix / "bin" / executable(name), Path("../current/bin") / executable(name)) for name in public]
     for path in value["skills_dirs"]:
         directory = Path(path)
         check_destinations(prefix, directory)
@@ -229,7 +238,8 @@ def registration(prefix: Path, skills_dir=None, bin_dir=None, changes=None) -> t
             continue
         if directory == prefix or directory.is_relative_to(prefix):
             raise PackagingError("external bin-dir must be outside the installation prefix")
-        for name in COMMANDS:
+        commands = COMMANDS if path in value["compat_bin_dirs"] else ("lorelab",)
+        for name in commands:
             name = executable(name)
             check_link(directory / name, prefix / "bin" / name)
             links.append((directory / name, prefix / "bin" / name))
@@ -246,7 +256,8 @@ def activate(prefix: Path, release: Path, skills_dir: Path | None, bin_dir=None,
     value, links = registration(prefix, skills_dir, bin_dir, changes)
     obsolete = [(prefix / "bin/lorehub", prefix / "current/bin/lorehub")]
     for directory in value["skills_dirs"]:
-        obsolete.append((Path(directory) / "lorehub", prefix / "current/skills/lorehub"))
+        for name in ("lorehub", *COMPONENT_GUIDES):
+            obsolete.append((Path(directory) / name, prefix / "current/skills" / name))
     created = []
     retired = []
     pending = prefix / f".current-{uuid.uuid4().hex}"
@@ -286,8 +297,8 @@ def activate(prefix: Path, release: Path, skills_dir: Path | None, bin_dir=None,
             # 退役发生在切换前，记录原始链接文本，异常时恢复旧入口。
             for link, target in obsolete:
                 if link_points_to(link, target):
-                    original = os.readlink(link)
-                    link.unlink()
+                    original = link_target(link) if windows() else os.readlink(link)
+                    remove_link(link)
                     retired.append((link, original))
             data = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
             if data != before:
@@ -302,7 +313,7 @@ def activate(prefix: Path, release: Path, skills_dir: Path | None, bin_dir=None,
             if saved:
                 record.write_bytes(before) if before is not None else record.unlink()
             for link, original in reversed(retired):
-                link.symlink_to(original)
+                directory_link(link, original)
             for link, target in reversed(created):
                 if link_points_to(link, Path(os.path.abspath(link.parent / target))):
                     remove_link(link)

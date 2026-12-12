@@ -58,12 +58,14 @@ def verify(root):
     code = put(root, "modules/cubox-cli/main.go", "package main\n")
     common.write_json(root / "components.lock.json", {"schema_version": 1,
         "product": {"name": "lorelab", "version": "0.1.0"}, "test_sha256": common.sha256(code)})
-    for path in common.SKILLS.values():
+    for path in (*common.SKILLS.values(), *common.COMPONENT_GUIDES.values()):
         put(root, f"{path}/SKILL.md", "[Guide](docs/guide.md) and [entry](scripts/entry.py)\n")
         put(root, f"{path}/docs/guide.md", "[More](../references/more.md)\n")
         put(root, f"{path}/references/more.md", "Complete guide\n")
         put(root, f"{path}/scripts/entry.py", "# helper\n")
     with (root / "skills/lorelab/SKILL.md").open("a") as stream:
+        for name, directory in common.COMPONENT_GUIDES.items():
+            stream.write(f"[{name}](../../{directory}/SKILL.md)\n")
         stream.write("[Product overview](../../docs/overview.md)\n")
     put(root, "modules/mubu-cli/scripts/mubu_api.py", "import json,sys; print(json.dumps(sys.argv))\n")
     put(root, "packaging/requirements.lock", "")
@@ -171,7 +173,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual({p.name for p in (release / "bin").iterdir()},
                          {"lorelab", "cubox-cli", "soota", "mubu-cli"})
         self.assertEqual({p.name for p in (release / "skills").iterdir()},
-                         {"lorelab", "cubox", "soota", "mubu-integration"})
+                         {"lorelab"})
         for path in (self.prefix / "bin/lorehub", self.skills / "lorehub",
                      release / "source/src/lorehub", release / "source/skills/lorehub"):
             self.assertFalse(os.path.lexists(path), path)
@@ -234,21 +236,21 @@ class InstallTests(unittest.TestCase):
         new = self.install()
         self.assertNotEqual(old, new)
         self.assertTrue(old.is_dir())
-        self.assertEqual((self.skills / "mubu-integration").resolve(), new / "source/modules/mubu-cli")
-        for name in common.COMMANDS:
-            self.assertEqual(os.readlink(self.prefix / "bin" / name), f"../current/bin/{name}")
+        self.assertEqual((self.skills / "lorelab").resolve(), new / "source/skills/lorelab")
+        self.assertEqual([p.name for p in (self.prefix / "bin").iterdir()], ["lorelab"])
+        self.assertEqual(os.readlink(self.prefix / "bin/lorelab"), "../current/bin/lorelab")
 
     def test_identical_bundle_reuses_release_without_uv_or_environment_install(self):
         old = self.install()
         record = (self.prefix / "install.json").read_bytes()
-        (self.skills / "cubox").unlink()
+        (self.skills / "lorelab").unlink()
         with patch.object(installer, "get_uv", side_effect=AssertionError("no download")), \
              patch.object(installer, "install_environment", side_effect=AssertionError("no reinstall")):
             same = installer.install(self.source, self.prefix)
         self.assertEqual(old, same)
         self.assertEqual(list((self.prefix / "releases").iterdir()), [old])
         self.assertEqual((self.prefix / "install.json").read_bytes(), record)
-        self.assertTrue((self.skills / "cubox/SKILL.md").is_file())
+        self.assertTrue((self.skills / "lorelab/SKILL.md").is_file())
 
     def test_update_restores_recorded_skill_and_cli_registration_without_arguments(self):
         bins = self.base / "global bin"
@@ -256,13 +258,19 @@ class InstallTests(unittest.TestCase):
             old = installer.install(self.source, self.prefix, self.skills, bins)
         put(self.source, "docs/overview.md", "Updated release\n")
         common.seal_bundle(self.source)
-        (bins / "soota").unlink()
+        self.assertEqual({p.name for p in bins.iterdir()}, {"lorelab"})
+        # 模拟曾用旧安装器登记四个命令的目录，升级时补齐其缺失的别名。
+        record = self.prefix / "install.json"
+        saved = json.loads(record.read_text())
+        del saved["compat_bin_dirs"]
+        common.write_json(record, saved)
+        (bins / "lorelab").unlink()
         with self.local_dependencies():
             new = installer.install(self.source, self.prefix)
         self.assertNotEqual(old, new)
         for name in common.COMMANDS:
             self.assertEqual((bins / name).resolve(), (new / "bin" / name).resolve())
-        self.assertEqual((self.skills / "soota").resolve(), new / "source/modules/soota/skills/soota")
+        self.assertEqual((self.skills / "lorelab").resolve(), new / "source/skills/lorelab")
 
     def test_identical_bundle_does_not_hide_installed_corruption(self):
         old = self.install()
@@ -284,6 +292,8 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(json.loads(output)["root"], str(new / "source"))
         self.assertFalse(os.path.lexists(self.prefix / "bin/lorehub"))
         self.assertFalse(os.path.lexists(self.skills / "lorehub"))
+        for name in common.COMPONENT_GUIDES:
+            self.assertFalse(os.path.lexists(self.skills / name))
         for name in common.COMMANDS:
             output = subprocess.check_output([self.prefix / "bin" / name, "--version"], text=True)
             self.assertTrue(output)
@@ -299,6 +309,7 @@ class InstallTests(unittest.TestCase):
     def test_failed_activation_restores_retired_links_and_previous_current(self):
         old = self.legacy_install()
         legacy = [self.prefix / "bin/lorehub", self.skills / "lorehub"]
+        legacy.extend(self.skills / name for name in common.COMPONENT_GUIDES)
         original_links = {link: os.readlink(link) for link in legacy}
         current = os.readlink(self.prefix / "current")
         replace = os.replace
@@ -411,7 +422,7 @@ class InstallTests(unittest.TestCase):
         release = self.install()
         installer.write_launcher(release / "venv/bin/soota", [release / "venv/bin/python", "-c",
             "import json,os; print(json.dumps({k:v for k,v in os.environ.items() if k.startswith(('LORE','SOOTA_KNOWLEDGE'))}))"], {})
-        output = subprocess.check_output([self.prefix / "bin/soota"], text=True)
+        output = subprocess.check_output([release / "bin/soota"], text=True)
         env = json.loads(output)
         self.assertEqual(env["LORELAB_ROOT"], env["LOREHUB_ROOT"])
         self.assertEqual(env["LORELAB_RUNTIME_FILE"], env["LOREHUB_RUNTIME_FILE"])
@@ -446,8 +457,8 @@ class InstallTests(unittest.TestCase):
 
     def test_existing_foreign_skill_directory_and_broken_symlink_are_not_overwritten(self):
         self.skills.mkdir()
-        for name, make in [("cubox", lambda p: p.mkdir()),
-                           ("mubu-integration", lambda p: p.symlink_to(self.base / "absent"))]:
+        for name, make in [("lorelab", lambda p: p.mkdir()),
+                           ("lorelab", lambda p: p.symlink_to(self.base / "absent"))]:
             with self.subTest(name=name):
                 foreign = self.skills / name
                 make(foreign)
@@ -457,13 +468,25 @@ class InstallTests(unittest.TestCase):
                 self.assertFalse(os.path.lexists(self.prefix / "current"))
                 foreign.unlink() if foreign.is_symlink() else foreign.rmdir()
 
+    def test_unrelated_component_skills_are_not_owned_or_replaced(self):
+        self.skills.mkdir()
+        outside = self.base / "standalone"
+        put(outside, "SKILL.md", "independent")
+        (self.skills / "cubox").symlink_to(outside)
+        put(self.skills, "soota/SKILL.md", "custom")
+        (self.skills / "mubu-integration").symlink_to(self.base / "absent")
+        self.install()
+        self.assertEqual((self.skills / "cubox").resolve(), outside)
+        self.assertEqual((self.skills / "soota/SKILL.md").read_text(), "custom")
+        self.assertTrue((self.skills / "mubu-integration").is_symlink())
+
     def test_conflict_does_not_switch_existing_current(self):
         old = self.install(skills=False)
-        put(self.skills, "soota/SKILL.md", "user content")
+        put(self.skills, "lorelab/SKILL.md", "user content")
         with self.assertRaises(common.PackagingError):
             self.install()
         self.assertEqual((self.prefix / "current").resolve(), old)
-        self.assertEqual((self.skills / "soota/SKILL.md").read_text(), "user content")
+        self.assertEqual((self.skills / "lorelab/SKILL.md").read_text(), "user content")
 
     def test_global_cli_and_pythonpath_are_never_fallbacks(self):
         release = self.install()
@@ -475,7 +498,7 @@ class InstallTests(unittest.TestCase):
         put(modules, "lorelab/__init__.py", "raise RuntimeError('wrong Python module')\n")
         env = dict(os.environ, PATH=str(poison), PYTHONPATH=str(modules))
         for name in common.COMMANDS:
-            result = subprocess.run([self.prefix / "bin" / name, "--help"], env=env, capture_output=True, check=False)
+            result = subprocess.run([release / "bin" / name, "--help"], env=env, capture_output=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
         (release / "venv/bin/soota").unlink()
         (release / "bin/cubox-cli").unlink()
@@ -483,7 +506,7 @@ class InstallTests(unittest.TestCase):
         for name in ("soota", "cubox-cli", "mubu-cli"):
             with self.subTest(name=name):
                 try:
-                    result = subprocess.run([self.prefix / "bin" / name], env=env, capture_output=True, check=False)
+                    result = subprocess.run([release / "bin" / name], env=env, capture_output=True, check=False)
                     self.assertNotEqual(result.returncode, 0)
                 except FileNotFoundError:
                     pass
@@ -491,7 +514,7 @@ class InstallTests(unittest.TestCase):
 
     def test_no_registration_without_explicit_skills_dir(self):
         release = self.install(skills=False)
-        self.assertTrue((release / "skills/mubu-integration/SKILL.md").is_file())
+        self.assertTrue((release / "skills/lorelab/SKILL.md").is_file())
         self.assertFalse(self.skills.exists())
 
     def test_conflicting_command_is_not_replaced(self):

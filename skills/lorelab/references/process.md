@@ -37,7 +37,7 @@ ASR 把学校、金额、专有名词或关键论证识别错时，先检查已�
 从用户授权的选择固定收藏 ID 列表或内容包清单，保存在仓库外的用户状态目录。根据目标目录的 `AGENTS.md` 读取相关规则、写作 prompt 和已有知识，核对 vault 与子目录。已有用户指定位置或适用配置可直接复用。保留已有笔记，不强制分成短笔记与主题文章、两份副本或两套目录。
 
 ```text
-soota doctor --json
+lorelab tool soota -- doctor --json
 lorelab knowledge prepare --ids-file FILE --vault PATH --subdir SUBDIR --no-delete-verified
 ```
 

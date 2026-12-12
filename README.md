@@ -6,7 +6,7 @@
 
 **采集内容，整理知识，按需学习。**
 
-LoreLab 在一个仓库中维护 Soota、Cubox CLI、幕布 CLI 和四套独立 Agent Skills，由本地 Agent 安装和更新。收集网页、视频、音频、本地文件或 Cubox 收藏，按需要分析、写笔记或整理成 Obsidian / Markdown 文章，再从选定文章制作幕布学习大纲。每一步都可以单独使用，不必走完整条流程。
+LoreLab 在一个仓库中维护 Soota、Cubox CLI、幕布 CLI 和一个统一的 LoreLab Skill，由本地 Agent 安装和更新。收集网页、视频、音频、本地文件或 Cubox 收藏，按需要分析、写笔记或整理成 Obsidian / Markdown 文章，再从选定文章制作幕布学习大纲。每一步都可以单独使用，不必走完整条流程。
 
 [安装](#安装) · [开始使用](#开始使用) · [配置台](#配置台) · [组件维护](#组件维护) · [文档](#文档)
 
@@ -14,14 +14,16 @@ LoreLab 在一个仓库中维护 Soota、Cubox CLI、幕布 CLI 和四套独立 
 
 三个组件均使用 **0xTotoroX 自行开发或二次开发的版本**，与本产品绑定的 Skill 一起交付。
 
-| 项目与仓库 | 职责 | CLI | 配套 Skill |
+| 项目与仓库 | 职责 | 统一命令入口 | 按需说明 |
 | --- | --- | --- | --- |
 | LoreLab（本仓库） | 单来源语义内容与导出、知识文章、学习交付与清理，以及成套安装维护 | `lorelab` | [lorelab](skills/lorelab/SKILL.md) |
-| [Soota](https://github.com/0xTotoroX/soota) | 来源文件与媒体采集、下载及采集任务恢复 | `soota` | [soota](modules/soota/skills/soota/SKILL.md) |
-| [Cubox CLI](https://github.com/0xTotoroX/cubox-cli) | 查询收藏、批量读取正文、管理文件夹及执行授权清理 | `cubox-cli` | [cubox](modules/cubox-cli/skills/cubox/SKILL.md) |
-| [幕布 CLI](https://github.com/0xTotoroX/mubu-cli) | 文档与节点管理、大纲批量写入、导出和回读 | `mubu-cli` | [mubu-integration](modules/mubu-cli/SKILL.md) |
+| [Soota](https://github.com/0xTotoroX/soota) | 来源文件与媒体采集、下载及采集任务恢复 | `lorelab tool soota --` | [soota](modules/soota/skills/soota/SKILL.md) |
+| [Cubox CLI](https://github.com/0xTotoroX/cubox-cli) | 查询收藏、批量读取正文、管理文件夹及执行授权清理 | `lorelab tool cubox --` | [cubox](modules/cubox-cli/skills/cubox/SKILL.md) |
+| [幕布 CLI](https://github.com/0xTotoroX/mubu-cli) | 文档与节点管理、大纲批量写入、导出和回读 | `lorelab tool mubu -- --agent` | [mubu-integration](modules/mubu-cli/SKILL.md) |
 
-**四个 CLI、四套 Skill，随同一个产品版本安装。** LoreLab Skill 负责分析、笔记、文章、分类审阅、学习交付与产品维护，Soota Skill 负责采集和内容包，Cubox 和幕布 Skill 分别负责各自服务的操作。每套 Skill 保留完整引用文件，各 CLI 也可独立使用。
+**只需一个入口。** 直接问 Agent「查一下 Cubox 收藏」「用 Soota 下载字幕」或「读取幕布节点」即可。LoreLab 根据任务读取对应说明。命令行在表中前缀后接组件参数，例如 `lorelab tool cubox -- folder list`。
+
+新安装只注册 `lorelab` 命令和同名 Skill。升级保留已登记的 `soota`、`cubox-cli`、`mubu-cli` 旧命令。原来单独点名的组件 Skill 改用 `lorelab` 或直接描述任务。独立安装的组件仍有自己的命令与 Skill。
 
 本仓库的 `modules/` 是开发主源；上表链接是各组件的自有仓库入口。**Soota 源码与 Skill 只改一处**：检查通过后可自动同步到独立 Soota 仓库，保留原历史和独立安装能力。安装使用 [components.lock.json](components.lock.json) 绑定版本。同步需要配置工作流与认证，见[同步与统一发布](docs/releases.md)；Cubox、幕布继续支持独立导出。
 
@@ -55,7 +57,7 @@ Soota 负责来源文件采集和任务恢复；LoreLab content 负责来源提�
 
 把本仓库地址交给能执行本机命令的 Agent：
 
-> 请按仓库的 docs/agent-install.md 安装 LoreLab，检查四个 CLI 和四套 Skill。保留我已有的配置和任务。
+> 请按仓库的 docs/agent-install.md 安装 LoreLab，检查 LoreLab 入口和三个组件。保留我已有的配置和任务。
 
 Agent 克隆仓库、读取安装指引后执行本机入口。用户不需要下载 LoreLab 安装包，也不需要手动安装四个项目。
 
@@ -80,13 +82,13 @@ lorelab update
 lorelab update --from /path/to/lorelab-checkout
 ```
 
-首次从 Git 仓库安装会记录来源和分支。更新获取独立源码快照并在新 release 验证，成功后切换四个 CLI / Skill；不会对原工作区执行 pull、reset 或覆盖未提交修改。无来源记录时需显式指定 `--from`，或 `--repo` 和 `--ref`。已有配置、任务和旧 release 保留；外部同名命令或 Skill 不覆盖。
+首次从 Git 仓库安装会记录来源和分支。更新获取独立源码快照并在新 release 验证，成功后切换 LoreLab 与三个组件；不会对原工作区执行 pull、reset 或覆盖未提交修改。无来源记录时需显式指定 `--from`，或 `--repo` 和 `--ref`。已有配置、任务和旧 release 保留；外部同名命令或 Skill 不覆盖。
 
 平台验证范围、代理和缓存、旧安装迁移见[安装、更新与恢复](docs/installation.md)。
 
-### 四套 Skill 插件
+### LoreLab Skill 插件
 
-一个 **LoreLab 插件**提供 `lorelab`、`soota`、`cubox`、`mubu-integration` 四套独立 Skill、引用文档和源码安装指引。**插件不含 CLI、依赖或安装包**；需要时由本地 Agent 从用户指定的仓库安装。
+一个 **LoreLab 插件**提供一个 `lorelab` Skill、三份组件说明、引用文档和源码安装指引。**插件不含 CLI、依赖或安装包**；需要时由本地 Agent 从用户指定的仓库安装。
 
 插件模式执行安装和 setup 时加 `--no-skills`，避免重复注册；通过 `lorelab doctor --plugin-root DIR` 核对 Skill 和 CLI 的源码版本。插件刷新由宿主管理，CLI 更新由 Agent 执行，详见[插件说明](docs/plugins.md)。
 
@@ -108,8 +110,8 @@ lorelab workspace show
 ### 获取可供阅读和分析的原文
 
 ```sh
-soota ingest "https://example.org/article" --want context --max-cost 0 --json
-soota ingest /path/to/audio.m4a --want transcript,context --json
+lorelab tool soota -- ingest "https://example.org/article" --want context --max-cost 0 --json
+lorelab tool soota -- ingest /path/to/audio.m4a --want transcript,context --json
 ```
 
 只需要下载、提取字幕或保存原文时，使用 [Soota 的对应命令](modules/soota/README.md) 即可。采集不会自动写入知识库或幕布。
@@ -190,7 +192,7 @@ lorelab study verify /path/to/study-job
 
 配置台源码位于 [web/](web/README.md)，提供连接与服务、采集与费用、存储与导出、任务与诊断四个页面。界面采用灰紫深浅主题，保留侧栏、分组标题、具体内容的三列结构，以及可暂停的连接流光。
 
-配置台已接入真实本机设置、个人规则、文件位置与组件入口，保存保留其他字段和既有任务；运行观测每两秒只读刷新，不执行任务。账号凭据仍由各组件 CLI 管理。GUI 从源码单独构建，现有四个 CLI 与 Skill 的安装方式不变；见 [配置台说明](web/README.md) 与 [设置契约](docs/settings.md)。
+配置台已接入真实本机设置、个人规则、文件位置与组件入口，保存保留其他字段和既有任务；运行观测每两秒只读刷新，不执行任务。账号凭据仍由各组件 CLI 管理。GUI 从源码单独构建，CLI 与 Skill 由本机安装器管理；见 [配置台说明](web/README.md) 与 [设置契约](docs/settings.md)。
 
 ```sh
 cd web
@@ -242,7 +244,7 @@ python3 packaging/build_plugin.py --output-dir dist
 | Agent 安装指引 | [Agent 安装](docs/agent-install.md) |
 | 安装、更新、恢复与源码构建 | [安装说明](docs/installation.md) |
 | 源码、个人工作区与操作手册的分工 | [文件架构](docs/layout.md)、[工作区](docs/workspace.md) |
-| 四套独立 Skill 的插件与源码安装 | [插件说明](docs/plugins.md) |
+| 统一 Skill 插件与源码安装 | [插件说明](docs/plugins.md) |
 | 版本绑定、组件维护与独立导出 | [组件维护](docs/components.md) |
 | 组件单主源、自动同步与两包发布 | [同步与发布](docs/releases.md) |
 | 采集目标、任务状态与恢复 | [Soota 任务文档](modules/soota/docs/tasks.md) |

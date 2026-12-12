@@ -3,7 +3,7 @@
 > L2 | 父级: ../../AGENTS.md
 
 - `__init__.py`：统一产品版本。
-- `cli.py`：安装检查、组件与 Skill 管理；content/knowledge/study 以及 init/batch 别名进入产品工作流。
+- `cli.py`：安装检查、统一 Skill 目录、组件命令转发；content/knowledge/study 以及 init/batch 别名进入产品工作流。
 - `runtime.py`：受管组件版本绑定和命令转交；知识配置委派产品 knowledge 模块，区分全局选择器和当前库显式覆盖。
 - `components.py`：组件及 Skill 指纹、来源记录与独立源码导出。
 - `component_sync.py`：已提交 Cubox、Soota、幕布的单向导出、历史衔接、分歧检查与普通快进推送。
@@ -16,7 +16,7 @@
 - `settings_fields.py`：配置字段白名单、显示分组与环境覆盖说明。
 - `settings_proxy.py`：代理节点的脱敏 GUI 快照、只写认证编辑与本机节点来源引用，复用 Soota 模型、编码和配置锁。
 - `updates.py`：本地包和 HTTPS 清单、哈希下载缓存、安全展开及整套更新。
-- `plugins.py`：插件四套 Skill 与 CLI 源码身份、文件哈希匹配检查。
+- `plugins.py`：聚合插件及旧四入口插件与 CLI 源码身份、文件哈希匹配检查。
 
 - `content/`：单来源分析、笔记、文章、大纲与内容包导出；复用 Soota 采集和原任务存储。
 - `tracking/`：通用关注名单、跨平台账号证据、字幕成本小样、多账号目录差异、共享费用检查与恢复、用户定义阶段的队列和文件回执。
