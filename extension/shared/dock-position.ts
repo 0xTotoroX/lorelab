@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 网页悬浮操作区、视口尺寸和上次位置
- * [OUTPUT]: 四边吸附、位置记忆、展开按钮避边和液滴方向
+ * [INPUT]: 网页悬浮操作区、视口尺寸、上次位置和页内鼠标方向
+ * [OUTPUT]: 四边吸附、位置记忆、展开按钮避边和眼睛跟随
  * [POS]: 网页内容脚本的悬浮布局
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -24,6 +24,60 @@ function storedPoint(value: unknown): Point | undefined {
   if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
     return { x: clamp(point.x, 1), y: clamp(point.y, 1) };
   }
+}
+
+/** 视线与菜单独立。贴边时眼睛会向内移动，按两只眼睛实际位置计算方向。 */
+export function initDockGaze(dock: HTMLElement, signal: AbortSignal) {
+  const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
+  const [left, right] = trigger.querySelectorAll<HTMLElement>('.eye');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let pointer: Point | undefined;
+  let frame: number | undefined;
+
+  function reset() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    pointer = undefined;
+    trigger.style.removeProperty('--look');
+    delete trigger.dataset.tracking;
+  }
+
+  function update() {
+    frame = undefined;
+    if (!pointer || !dock.isConnected || dock.dataset.dragging || reduced.matches) return reset();
+    const a = left.getBoundingClientRect();
+    const b = right.getBoundingClientRect();
+    const x = pointer.x - (a.left + b.right) / 2;
+    const y = pointer.y - (a.top + b.bottom) / 2;
+    const scale = 2.6 / Math.max(20, Math.hypot(x, y));
+    const look = `${(x * scale).toFixed(1)}px ${(y * scale).toFixed(1)}px`;
+    if (trigger.style.getPropertyValue('--look') !== look) trigger.style.setProperty('--look', look);
+    if (!trigger.dataset.tracking) trigger.dataset.tracking = 'true';
+  }
+
+  function schedule() {
+    if (pointer && frame === undefined) frame = requestAnimationFrame(update);
+  }
+
+  window.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse' || reduced.matches || !dock.isConnected || document.hidden) return;
+    if (dock.dataset.dragging || (!dock.dataset.edge && dock.dataset.expanded !== 'true')) {
+      if (pointer) reset();
+      return;
+    }
+    pointer = { x: event.clientX, y: event.clientY };
+    schedule();
+  }, { capture: true, passive: true, signal });
+  dock.addEventListener('transitionend', event => {
+    if (event.target === dock && event.propertyName === 'translate') schedule();
+  }, { signal });
+  window.addEventListener('resize', schedule, { signal });
+  window.addEventListener('blur', reset, { signal });
+  document.addEventListener('mouseleave', reset, { signal });
+  document.addEventListener('visibilitychange', reset, { signal });
+  reduced.addEventListener('change', reset, { signal });
+  signal.addEventListener('abort', reset, { once: true });
+  return reset;
 }
 
 export function initDockPosition(dock: HTMLElement, collapse: () => void, signal: AbortSignal) {

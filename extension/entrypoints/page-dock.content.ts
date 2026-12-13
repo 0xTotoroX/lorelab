@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 网页、站点显示偏好和侧栏状态
- * [OUTPUT]: 固定三球与短时任务反馈，按需读取当前页面或选区
+ * [OUTPUT]: 固定三球、吸附时的鼠标跟随与短时任务反馈，按需读取当前页面或选区
  * [POS]: 顶层网页的隔离控件，只响应用户操作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import { initDockPosition } from '../shared/dock-position';
+import { initDockGaze, initDockPosition } from '../shared/dock-position';
 import { readPageText, readSelection } from '../shared/page-text';
 import markup from '../shared/page-dock.html?raw';
 import style from '../shared/page-dock.css?inline';
@@ -48,6 +48,7 @@ export default defineContentScript({
     let requesting = false;
     let register: Promise<unknown> | undefined;
     let panelPort: chrome.runtime.Port | undefined;
+    const resetGaze = initDockGaze(dock, lifetime.signal);
     const placeDock = initDockPosition(dock, () => setExpanded(false), lifetime.signal);
 
     function setMore(open: boolean) {
@@ -64,6 +65,7 @@ export default defineContentScript({
     function setExpanded(expanded: boolean) {
       clearTimeout(collapseTimer);
       if (!expanded) {
+        if (!dock.dataset.edge || dock.dataset.dragging) resetGaze();
         if (bar.contains(root.activeElement) || menu.contains(root.activeElement)) trigger.focus({ preventScroll: true });
         setMore(false);
       }
@@ -134,6 +136,7 @@ export default defineContentScript({
       if (ctx.isInvalid) return;
       const supported = Boolean(identifyVideo(location.href)) || isSummarizableWebpageUrl(location.href);
       if (!supported || settings[siteKey] === true) {
+        resetGaze();
         host.remove();
         return;
       }
@@ -178,19 +181,8 @@ export default defineContentScript({
       target.addEventListener('focus', () => { if (target.matches(':focus-visible')) showTip(target); });
       target.addEventListener('blur', () => { tip.hidden = true; });
     }
-    dock.addEventListener('pointermove', event => {
-      if (dock.dataset.dragging || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const box = trigger.getBoundingClientRect();
-      const x = event.clientX - box.left - box.width / 2;
-      const y = event.clientY - box.top - box.height / 2;
-      const distance = Math.max(20, Math.hypot(x, y));
-      trigger.style.setProperty('--look-x', `${(x / distance * 2.2).toFixed(1)}px`);
-      trigger.style.setProperty('--look-y', `${(y / distance * 2.2).toFixed(1)}px`);
-    });
     dock.addEventListener('mouseenter', reveal);
     dock.addEventListener('mouseleave', () => {
-      trigger.style.removeProperty('--look-x');
-      trigger.style.removeProperty('--look-y');
       clearTimeout(collapseTimer);
       collapseTimer = setTimeout(() => {
         if (!root.activeElement?.matches(':focus-visible')) setExpanded(false);

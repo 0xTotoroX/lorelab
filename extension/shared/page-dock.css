@@ -323,7 +323,7 @@ svg {
 .eye::after {
   inset: 32%;
   background: black;
-  translate: var(--look-x, .7px) var(--look-y, -.35px);
+  translate: var(--look, .7px -.35px);
 }
 #dock-more, #dock-tip {
   position: absolute;
@@ -394,7 +394,7 @@ svg {
   .eye::after { transition: translate 80ms; }
   [data-expanded="false"]:not([data-dragging], [data-reaction]) .eye::before { animation: blink 8.4s infinite; }
   :is([data-state="busy"], [data-state="sent"]):not([data-dragging]) #dock-trigger { animation: breathe 1.8s ease-in-out infinite; }
-  :is([data-state="busy"], [data-state="sent"])[data-expanded="false"]:not([data-dragging]) .eye::after { animation: glance 2.4s ease-in-out infinite; }
+  :is([data-state="busy"], [data-state="sent"])[data-expanded="false"]:not([data-dragging]) #dock-trigger:not([data-tracking]) .eye::after { animation: glance 2.4s ease-in-out infinite; }
   [data-reaction="complete"] #dock-trigger { animation: nod .46s ease-out 120ms; }
   [data-reaction="error"] #dock-trigger { animation: shake .42s ease-out 130ms; }
   [data-reaction="error"] .eye::before { animation: squint 1.2s ease-out; }

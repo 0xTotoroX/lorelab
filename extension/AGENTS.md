@@ -15,7 +15,7 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini �
 - `shared/summary-state.ts`: 当前来源、列表选择、单篇任务状态和会话内结果恢复
 - `shared/page-text.ts`: 绑定当前来源 URL 的按需选区读取和网页正文提取，可由内容脚本及 executeScript 复用
 - `shared/reference-composer.ts`: 已握手的 Gemini 输入框上方的引用标签、用户发送手势与问题保护
-- `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、按钮列避让和液滴方向
+- `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、收起时的视线跟随、按钮列避让和液滴方向
 - `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球表情、液滴分合动效、对话按钮和更多操作菜单
 - `shared/geminiDom.ts`: Gemini 旧输入清理、纯文字段落批量写入、输入框重建时定位与提交前复核
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
