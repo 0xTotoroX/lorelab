@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 标签页及视频识别结果
- * [OUTPUT]: 页面动作、总结与引用请求、侧栏与 Gemini 的消息协议
+ * [OUTPUT]: 页面动作、总结与引用请求、提交前二次核对与发送结果
  * [POS]: 扩展各入口共用，跨页面动作只传来源，不带正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -75,6 +75,7 @@ export type HostToFrameMessage =
   | ReferenceUpdate
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_SET_THEME'; dark: boolean }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_CANCEL_SEND'; jobId: string }
+  | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_CONFIRM_SEND'; jobId: string }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string };
 
 export type FrameToHostMessage =
@@ -82,6 +83,7 @@ export type FrameToHostMessage =
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_READY' }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_DRAFT'; dirty: boolean }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_USER_EDIT' }
+  | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_PREPARED'; jobId: string }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_ROUTE'; url: string }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_THREAD'; jobId: string; url: string; answered: boolean }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_SEND_RESULT'; jobId: string; ok: boolean;

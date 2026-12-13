@@ -5,6 +5,7 @@ import {
   findGeminiSendButton,
   insertPromptIntoEditor,
   isButtonActionable,
+  isSummaryWrite,
   matchesPrompt,
   sendSummaryPrompt,
   triggerSend,
@@ -224,10 +225,75 @@ describe('Gemini restores a draft into a new conversation', () => {
     expect(matchesPrompt(editor, prompt.replace('核心洞察', '核心 洞察'))).toBe(false);
     editor.append('我的旧草稿');
     const result = send();
-    expect(editor.textContent).toBe(prompt);
+    expect(editor.textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(matchesPrompt(editor, prompt)).toBe(true);
     await vi.runAllTimersAsync();
     expect((await result).ok).toBe(true);
     expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('writes 945 plain-text paragraphs atomically and distinguishes actual edits', async () => {
+    const content = Array.from({ length: 945 }, (_, n) =>
+      n % 7 === 0 ? '' : '  这是虚构记录 ' + n + ' <b> 保持原样 & 不使用 HTML').join('\n');
+    const events: boolean[] = [];
+    editor.replaceChildren();
+    editor.addEventListener('input', e => events.push(isSummaryWrite(e.target)));
+    const result = sendSummaryPrompt(document, editor, content, () => true);
+    expect(events).toEqual([true]);
+    expect(editor.children).toHaveLength(945);
+    expect(editor.querySelector('b')).toBeNull();
+    expect(matchesPrompt(editor, content)).toBe(true);
+    editor.dispatchEvent(new Event('input'));
+    expect(events).toEqual([true, false]);
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(true);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it.each(['retained', 'empty', 'different'])('rechecks a re-created editor with %s contents', async kind => {
+    const result = send();
+    const replacement = editor.cloneNode(kind === 'retained') as HTMLElement;
+    if (kind === 'different') replacement.textContent = '新输入的内容';
+    editor.replaceWith(replacement);
+    editor = replacement;
+    await vi.runAllTimersAsync();
+    if (kind === 'different') {
+      expect(await result).toMatchObject({ ok: false, reason: expect.stringContaining('新输入框') });
+      expect(editor.textContent).toBe('新输入的内容');
+      expect(click).not.toHaveBeenCalled();
+    } else {
+      expect(await result).toEqual({ ok: true });
+      expect(click).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('does not confuse a cancelled job or manual input with a new conversation', async () => {
+    let status: boolean | string = true;
+    const result = sendSummaryPrompt(document, editor, prompt, () => status);
+    status = '准备期间检测到新输入，已保留，未发送。';
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual({ ok: false, reason: status });
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('keeps typing that starts between clearing and filling the editor', async () => {
+    editor.textContent = '旧内容';
+    const result = send();
+    editor.textContent = '刚输入的问题';
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(false);
+    expect(editor.textContent).toBe('刚输入的问题');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not click when the side panel declines a late send request', async () => {
+    const confirm = vi.fn().mockResolvedValue(false);
+    const result = sendSummaryPrompt(document, editor, prompt, () => true, confirm);
+    await vi.runAllTimersAsync();
+    expect(await result).toMatchObject({ ok: false, reason: expect.stringContaining('取消') });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(click).not.toHaveBeenCalled();
   });
 
   it('only removes attachments from the current editor using their own remove controls', async () => {

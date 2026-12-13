@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 同步主题、按需引用、区分旧输入与新编辑，发送并回传 Gemini 对话地址
+ * [OUTPUT]: 同步主题、按需引用、区分旧输入与新编辑，提交前核对任务并回传对话地址
  * [POS]: 仅由侧栏直接嵌入的 Gemini 文档向父窗口移交专用消息端口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,6 +8,7 @@
 import {
   findGeminiEditor,
   hasDraft,
+  isSummaryWrite,
   sendSummaryPrompt,
   waitForGeminiEditor,
 } from '../shared/geminiDom';
@@ -59,10 +60,12 @@ export default defineContentScript({
       dirty = next;
       replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_DRAFT', dirty });
     };
-    ctx.addEventListener(document, 'input', reportDraft, true);
+    ctx.addEventListener(document, 'input', event => {
+      if (!isSummaryWrite(event.target)) reportDraft();
+    }, true);
     let userEdits = 0;
     ctx.addEventListener(document, 'beforeinput', event => {
-      if (!event.isTrusted || !findGeminiEditor(document)?.contains(event.target as Node)) return;
+      if (!event.isTrusted || isSummaryWrite(event.target) || !findGeminiEditor(document)?.contains(event.target as Node)) return;
       userEdits++;
       replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_USER_EDIT' });
     }, true);
@@ -108,8 +111,21 @@ export default defineContentScript({
     }
 
     let sending: string | undefined;
+    let finishCheck: ((allowed: boolean) => void) | undefined;
+    ctx.onInvalidated(() => finishCheck?.(false));
+    const confirmSend = (jobId: string) => new Promise<boolean>(resolve => {
+      if (ctx.isInvalid || sending !== jobId) return resolve(false);
+      const timer = window.setTimeout(() => finishCheck?.(false), 10_000);
+      finishCheck = allowed => {
+        clearTimeout(timer);
+        finishCheck = undefined;
+        resolve(allowed);
+      };
+      replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_PREPARED', jobId });
+    });
     const handleInjectAndSend = async (jobId: string, prompt: string) => {
       if (sending === jobId) return;
+      finishCheck?.(false);
       sending = jobId;
       const before = userEdits;
       const editor = await waitForGeminiEditor(document, 15_000);
@@ -120,14 +136,19 @@ export default defineContentScript({
           type: 'FRAME_SEND_RESULT',
           jobId,
           ok: false,
-          reason: 'Gemini 输入框尚未加载，请检查登录和网络后重试。',
+          reason: !innerWidth || !innerHeight ? '侧栏尚未显示，请回到原网页打开侧栏后重试。'
+            : 'Gemini 输入框尚未加载，请检查登录和网络后重试。',
           retryFresh: !!document.querySelector('user-query, model-response'),
         });
         return;
       }
 
-      const sendResult = await sendSummaryPrompt(document, editor, prompt,
-        () => ctx.isValid && sending === jobId && userEdits === before);
+      const sendResult = await sendSummaryPrompt(document, editor, prompt, () => {
+        if (ctx.isInvalid) return '扩展已更新，请刷新原网页后重试。';
+        if (sending !== jobId) return '本次总结已取消，未发送。';
+        if (userEdits !== before) return '准备期间检测到新输入，已保留，未发送。';
+        return true;
+      }, () => confirmSend(jobId));
       reportDraft();
       replyToHost({
         source: FRAME_MESSAGE_SOURCE,
@@ -148,6 +169,11 @@ export default defineContentScript({
       }
       if (data.type === 'HOST_CANCEL_SEND' && sending === data.jobId) {
         sending = undefined;
+        finishCheck?.(false);
+        return;
+      }
+      if (data.type === 'HOST_CONFIRM_SEND' && sending === data.jobId) {
+        finishCheck?.(true);
         return;
       }
       if (data.type === 'HOST_REFERENCE') {

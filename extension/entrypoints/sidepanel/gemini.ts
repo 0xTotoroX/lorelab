@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 独立 Gemini iframe、账号偏好、专用消息端口
- * [OUTPUT]: 空白对话、总结前隔离旧会话、单次发送、按地址恢复和引用消息转交
+ * [OUTPUT]: 隔离旧会话、复查来源后确认单次发送、按地址恢复和引用消息转交
  * [POS]: 只有当前侧栏持有的窗口能接收正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,6 +51,7 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
   let generation = 0;
   let ready: (() => void) | undefined;
   let result: ((error?: string, retryFresh?: boolean) => void) | undefined;
+  let confirm: ((sender: MessagePort) => void) | undefined;
   let route: string | undefined;
   const color = matchMedia('(prefers-color-scheme: dark)');
   const syncTheme = () => port?.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_SET_THEME',
@@ -81,6 +82,7 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
       if (data.type === 'FRAME_SEND_RESULT' && data.jobId === job) {
         result?.(data.ok ? undefined : data.reason || '未确认发送，请检查 Gemini 对话。', data.retryFresh);
       }
+      if (data.type === 'FRAME_PREPARED' && data.jobId === job) confirm?.(candidate);
       if (data.type === 'FRAME_THREAD' && data.jobId === job && validThread(data.url)) {
         loadedThread = data.url;
         route = data.url;
@@ -147,16 +149,32 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
       checkEdits(before);
       const channel = port;
       const retry = await new Promise<boolean>((resolve, reject) => {
-        const timer = setTimeout(() => {
+        let approved = false;
+        function cancel(message: string) {
           channel.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_CANCEL_SEND', jobId: id } satisfies HostToFrameMessage);
-          result?.('等待 Gemini 超时，请先检查对话是否已发送。');
-        }, 30_000);
-        result = (error, retryFresh) => {
+          finish(message);
+        }
+        let timer = setTimeout(() => cancel('Gemini 准备输入超时，尚未提交。请重试。'), 45_000);
+        const finish = (error?: string, retryFresh?: boolean) => {
           clearTimeout(timer);
+          confirm = undefined;
           result = undefined;
-          if (error && retryFresh && !attempt) resolve(true);
+          if (error && retryFresh && !attempt && !approved) resolve(true);
           else if (error) reject(Error(error));
           else resolve(false);
+        };
+        result = finish;
+        confirm = async sender => {
+          if (sender !== channel) return;
+          confirm = undefined;
+          const valid = await check().catch(() => false);
+          if (result !== finish) return;
+          if (!valid || port !== channel || id !== job) return cancel('来源已切换或授权已关闭，未发送内容。');
+          if (edits !== before) return cancel('准备总结时输入框有新编辑，已保留，未发送。');
+          approved = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => cancel('提交后未收到确认，请先检查 Gemini 对话，避免重复发送。'), 20_000);
+          channel.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_CONFIRM_SEND', jobId: id } satisfies HostToFrameMessage);
         };
         channel.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_INJECT_AND_SEND',
           jobId: id, prompt } satisfies HostToFrameMessage);

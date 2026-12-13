@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器 DOM API（Document、MutationObserver、InputEvent、KeyboardEvent）
- * [OUTPUT]: 定位实际输入框，主动总结时清理旧输入，复核内容并只提交一次
+ * [OUTPUT]: 定位当前输入框、整段写入总结、编辑器重建后核对并只提交一次
  * [POS]: extension/shared 的 Gemini 页面 DOM 适配层，被 gemini.content 调用并由单元测试直接覆盖
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -32,6 +32,19 @@ export interface TriggerSendResult {
   ok: boolean;
   reason?: string;
   retryFresh?: boolean;
+}
+
+type SendCheck = () => boolean | string;
+function stopReason(check: SendCheck) {
+  const result = check();
+  if (typeof result === 'string') return result;
+  return result ? undefined : '页面已切换，未发送内容。';
+}
+
+// 只屏蔽扩展同步写入期间由编辑器派生的输入事件。等待期间的真实编辑照常取消。
+const writing = new WeakSet<HTMLElement>();
+export function isSummaryWrite(target: EventTarget | null) {
+  return target instanceof HTMLElement && writing.has(target);
 }
 
 function isEditorCandidate(el: Element): el is HTMLElement {
@@ -202,9 +215,33 @@ function dispatchInputEvents(editor: HTMLElement, prompt: string): void {
   editor.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/**
- * 将提示词安全写入 Gemini 富文本编辑器（禁用 innerHTML，兼容 TrustedHTML）。
- */
+// 多行 insertText 会让 Quill 逐段触发 input。一次装入纯文本段落，保留空行和缩进。
+function replaceEditorText(doc: Document, editor: HTMLElement, prompt: string) {
+  const fragment = doc.createDocumentFragment();
+  for (const line of prompt.split(/\r\n?|\n/)) {
+    const paragraph = doc.createElement('p');
+    paragraph.append(line || doc.createElement('br'));
+    fragment.appendChild(paragraph);
+  }
+  writing.add(editor);
+  try {
+    editor.replaceChildren(fragment);
+    const selection = doc.getSelection?.();
+    if (selection) {
+      const range = doc.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    dispatchInputEvents(editor, prompt);
+    return prompt ? matchesPrompt(editor, prompt) : !editor.textContent;
+  } finally {
+    writing.delete(editor);
+  }
+}
+
+/** 普通写入不能覆盖输入框里已有的草稿。 */
 export function insertPromptIntoEditor(
   doc: Document,
   editor: HTMLElement,
@@ -214,30 +251,7 @@ export function insertPromptIntoEditor(
   editor.focus();
   if (hasDraft(editor)) return false;
 
-  const selection = doc.getSelection?.();
-  if (selection) {
-    const range = doc.createRange();
-    range.selectNodeContents(editor);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-
-  let insertedByExec = false;
-  if (typeof doc.execCommand === 'function') {
-    try {
-      insertedByExec = doc.execCommand('insertText', false, prompt);
-    } catch {
-      insertedByExec = false;
-    }
-  }
-
-  if (!insertedByExec && !editor.textContent?.trim()) {
-    editor.textContent = '';
-    editor.appendChild(doc.createTextNode(prompt));
-  }
-
-  dispatchInputEvents(editor, prompt);
-  return editor.textContent?.replace(/\s/g, '') === prompt.replace(/\s/g, '');
+  return replaceEditorText(doc, editor, prompt);
 }
 
 // 附件只操作当前编辑区预览上的移除按钮。不能确认移除时绝不连同旧附件提交。
@@ -256,46 +270,45 @@ async function removeAttachments(editor: HTMLElement, current: () => boolean) {
   return !hasAttachment(editor);
 }
 
-function clearSummaryText(doc: Document, editor: HTMLElement) {
-  editor.focus();
-  const selection = doc.getSelection();
-  if (selection && typeof doc.execCommand === 'function') {
-    const range = doc.createRange();
-    range.selectNodeContents(editor);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    try {
-      doc.execCommand('delete', false);
-    } catch { /* 不支持编辑命令时仍需同步编辑器的输入事件。 */ }
-  }
-  if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) {
-    editor.replaceChildren();
-    dispatchInputEvents(editor, '');
-  }
-}
-
 /** 只有主动发起的新总结进入此路径。自由聊天、引用、恢复已有结果均不清理。 */
 export async function sendSummaryPrompt(
-  doc: Document, editor: HTMLElement, prompt: string, isCurrent: () => boolean,
+  doc: Document, editor: HTMLElement, prompt: string, isCurrent: SendCheck,
+  confirm?: () => Promise<boolean>,
 ): Promise<TriggerSendResult> {
-  if (!isCurrent() || !prompt.trim()) return { ok: false, reason: '来源或输入已变化，未发送内容。' };
+  const stopped = stopReason(isCurrent);
+  if (stopped || !prompt.trim()) return { ok: false, reason: stopped || '总结内容为空，未发送。' };
   if (!isNewGeminiChat(doc)) return { ok: false, retryFresh: true, reason: '未能打开 Gemini 新对话，未发送总结。' };
-  const current = () => isCurrent() && isNewGeminiChat(doc) && editor.isConnected;
-  if (!current() || !isEditorCandidate(editor)) {
+  const current = () => !stopReason(isCurrent) && isNewGeminiChat(doc) && editor.isConnected;
+  if (!editor.isConnected || !isEditorCandidate(editor)) {
     return { ok: false, retryFresh: true, reason: '输入框已切换，未发送总结。' };
   }
   const restored = !hasAttachment(editor) && matchesPrompt(editor, prompt);
   if (!restored) {
-    if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) clearSummaryText(doc, editor);
-    if (hasAttachment(editor) && !await removeAttachments(editor, current)) {
-      return { ok: false, retryFresh: current(), reason: '无法确认旧附件已移除，未发送。请在 Gemini 对话中检查附件。' };
+    editor.focus();
+    if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) {
+      // 给 Quill 一轮处理删除的机会，避免对两篇长文直接求差异，长时间阻塞发送。
+      replaceEditorText(doc, editor, '');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const cancelled = stopReason(isCurrent);
+      if (cancelled) return { ok: false, reason: cancelled };
+      if (!isNewGeminiChat(doc)) return { ok: false, reason: 'Gemini 已切换对话，未发送。' };
+      if (!editor.isConnected) {
+        const next = findGeminiEditor(doc);
+        if (!next) return { ok: false, retryFresh: true, reason: '输入框重新加载失败，未发送。' };
+        editor = next;
+      }
+      if (editor.textContent?.trim()) return { ok: false, reason: '清理后出现新输入，已保留，未发送。' };
     }
-    if (!current()) return { ok: false, reason: '来源或输入已变化，未发送总结。' };
-    if (!insertPromptIntoEditor(doc, editor, prompt)) {
+    if (hasAttachment(editor) && !await removeAttachments(editor, current)) {
+      return { ok: false, retryFresh: current(), reason: stopReason(isCurrent) || '无法确认旧附件已移除，未发送。请在 Gemini 对话中检查附件。' };
+    }
+    editor.focus();
+    if (!current()) return { ok: false, reason: stopReason(isCurrent) || 'Gemini 已切换对话或编辑器，未发送。' };
+    if (!replaceEditorText(doc, editor, prompt)) {
       return { ok: false, retryFresh: current(), reason: '总结内容未能完整写入，未发送。请检查输入框。' };
     }
   }
-  return triggerSend(doc, editor, 4_000, current, restored ? prompt : undefined);
+  return triggerSend(doc, editor, 4_000, isCurrent, prompt, confirm);
 }
 
 /**
@@ -305,29 +318,55 @@ export async function triggerSend(
   doc: Document,
   editor: HTMLElement,
   timeoutMs = 3_000,
-  isCurrent: () => boolean = () => true,
-  restoredPrompt?: string,
+  isCurrent: SendCheck = () => true,
+  summaryPrompt?: string,
+  confirm?: () => Promise<boolean>,
 ): Promise<TriggerSendResult> {
-  const draft = editor.innerText ?? editor.textContent;
+  const draft = summaryPrompt ?? editor.innerText ?? editor.textContent;
   if (!draft?.trim()) return { ok: false, reason: '输入框为空' };
 
   const deadline = Date.now() + timeoutMs;
-  let button: HTMLButtonElement | null;
+  let button: HTMLButtonElement | null = null;
   let previous: HTMLButtonElement | null = null;
+  let rebound = false;
   do {
     // 冷启动时输入框先出现，发送控件还在初始化和切换。等待加载完成且按钮稳定。
     await new Promise((resolve) => setTimeout(resolve, 150));
+    const stopped = stopReason(isCurrent);
+    if (stopped) return { ok: false, reason: stopped };
+    if (summaryPrompt) {
+      if (!isNewGeminiChat(doc)) return { ok: false, reason: 'Gemini 已进入另一段对话，请检查原对话。' };
+      if (!editor.isConnected || !isEditorCandidate(editor)) {
+        const next = findGeminiEditor(doc);
+        if (!next && Date.now() < deadline) continue;
+        if (!next || rebound) return { ok: false, reason: 'Gemini 输入框重新加载失败，未发送。' };
+        if (!hasDraft(next)) insertPromptIntoEditor(doc, next, summaryPrompt);
+        if (hasAttachment(next) || !matchesPrompt(next, summaryPrompt)) {
+          return { ok: false, reason: '新输入框里已有其他内容，已保留，未发送。' };
+        }
+        editor = next;
+        previous = null;
+        rebound = true;
+      }
+    }
     button = findGeminiSendButton(doc, editor);
     if (button && previous === button && doc.readyState === 'complete') break;
     previous = button;
   } while (Date.now() < deadline);
 
-  if (!isCurrent()) return { ok: false, reason: '页面已切换或输入有变化，未发送内容。' };
-  if (!editor.isConnected || hasAttachment(editor) || (editor.innerText ?? editor.textContent) !== draft ||
-      (restoredPrompt !== undefined && !matchesPrompt(editor, restoredPrompt))) {
-    return { ok: false, reason: '输入内容已变化，未发送总结。' };
-  }
+  // 写入可能阻塞主线程。必须等侧栏重新核对来源后才能提交，过期的任务不会迟到发送。
+  if (confirm && !await confirm()) return { ok: false, reason: '本次总结已取消，未发送。' };
+  const stopped = stopReason(isCurrent);
+  if (stopped) return { ok: false, reason: stopped };
+  if (summaryPrompt && !isNewGeminiChat(doc)) return { ok: false, reason: 'Gemini 已切换对话，未发送。' };
+  if (!editor.isConnected) return { ok: false, reason: '输入框已关闭，未发送。' };
+  if (hasAttachment(editor)) return { ok: false, reason: '输入框新增了附件，未发送。' };
+  if (summaryPrompt ? !matchesPrompt(editor, summaryPrompt) : (editor.innerText ?? editor.textContent) !== draft)
+    return { ok: false, reason: '输入框文字与待发送内容不一致，未发送。' };
   if (button) {
+    if (!button.isConnected || !isButtonActionable(button)) {
+      return { ok: false, reason: '发送按钮已变化，未发送。' };
+    }
     button.click();
   } else {
     const scope = editor.closest('input-area-v2, input-container') ?? doc;
@@ -340,7 +379,7 @@ export async function triggerSend(
     editor.dispatchEvent(new KeyboardEvent('keyup', init));
   }
 
-  const confirmationDeadline = Date.now() + 3_000;
+  const confirmationDeadline = Date.now() + (summaryPrompt ? 10_000 : 3_000);
   do {
     const current = editor.isConnected ? editor : findGeminiEditor(doc);
     if (current && !current.textContent?.trim()) return { ok: true };

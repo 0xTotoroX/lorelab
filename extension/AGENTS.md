@@ -17,14 +17,14 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini �
 - `shared/reference-composer.ts`: 已握手的 Gemini 输入框上方的引用标签、用户发送手势与问题保护
 - `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、按钮列避让和液滴方向
 - `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球表情、液滴分合动效、对话按钮和更多操作菜单
-- `shared/geminiDom.ts`: Gemini 输入区定位、主动总结前的旧草稿和附件清理、安全写入和提交前复核
+- `shared/geminiDom.ts`: Gemini 旧输入清理、纯文字段落批量写入、输入框重建时定位与提交前复核
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
 - `entrypoints/page-dock.content.ts`: 顶层网页的固定总结、对话和更多入口、站点可见性、眼神跟随与状态提示
 - `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关、字幕授权与快捷操作
 - `entrypoints/sidepanel/index.html`: 来源、总结和对话入口、本地结果及 Gemini 对话
 - `entrypoints/sidepanel/style.css`: 深浅主题、状态提示和长文阅读排版
 - `entrypoints/sidepanel/main.ts`: 领取当前标签页操作，管理来源、授权、总结与结果恢复，连接网页煤球
-- `entrypoints/sidepanel/gemini.ts`: Gemini 账号选择、专用端口握手、引用消息转交、总结前的会话隔离与未提交时的有限重试
+- `entrypoints/sidepanel/gemini.ts`: Gemini 账号选择、专用端口握手、引用消息转交、会话隔离、提交前的来源复核与有限重试
 - `entrypoints/sidepanel/references.ts`: 绑定引用到当前页与对话，处理单次授权、材料准备与按对话去重
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 校验直接父窗口为扩展后向侧栏移交当前 Gemini 文档的 MessagePort，同步主题并处理总结请求

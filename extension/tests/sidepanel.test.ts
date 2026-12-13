@@ -73,7 +73,7 @@ async function mount(tab = { ...article }, prior?: SummaryState, card?: {url: st
   return { act, src, store, navigate, dispatch, prefs, dockState, send, mockTabs };
 }
 
-function handshake(origin = 'https://gemini.google.com', foreign = false, failure?: { reason: string; retryFresh?: boolean }) {
+function handshake(origin = 'https://gemini.google.com', foreign = false, failure?: { reason: string; retryFresh?: boolean }, pause = false) {
   const { port1, port2 } = new MessageChannel();
   ports.push(port1, port2);
   const posted = vi.spyOn(port1, 'postMessage');
@@ -82,8 +82,12 @@ function handshake(origin = 'https://gemini.google.com', foreign = false, failur
   Object.defineProperty(frame, 'contentWindow', { configurable: true, value: child });
   const reply = (message: object) => port2.postMessage({ source: 'gemini-sidepanel-frame', ...message });
   port2.onmessage = ({ data }) => {
-    if (data.type !== 'HOST_INJECT_AND_SEND') return;
-    if (failure) return reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: false, ...failure });
+    if (data.type === 'HOST_INJECT_AND_SEND') {
+      if (failure) return reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: false, ...failure });
+      if (!pause) reply({ type: 'FRAME_PREPARED', jobId: data.jobId });
+      return;
+    }
+    if (data.type !== 'HOST_CONFIRM_SEND') return;
     reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: true });
     reply({ type: 'FRAME_THREAD', jobId: data.jobId, url: thread, answered: true });
   };
@@ -117,7 +121,8 @@ it('sends once, restores results and creates a fresh conversation on explicit re
   expect(handshake(undefined, true).posted).not.toHaveBeenCalled();
   const { reply, posted } = handshake();
   await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
-  expect(posted).toHaveBeenCalledTimes(2);
+  expect(posted).toHaveBeenCalledTimes(3);
+  expect(posted).toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_CONFIRM_SEND' }));
   expect(posted).toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND', prompt: '测试总结' }));
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ mode: 'gemini', source: sourceFor(article) }));
   expect(store[summaryKey(sourceFor(article)!, 'gemini')]).toMatchObject({ phase: 'complete', thread });
@@ -175,6 +180,25 @@ it('recovers once on a confirmed pre-submit failure without repeating extraction
   handshake();
   await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
   expect(dispatch).toHaveBeenCalledOnce();
+});
+
+it.each(['revoked', 'edited', 'duplicate'])('rechecks before authorizing a prepared prompt: %s', async change => {
+  const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
+  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const { act, src, prefs, dockState } = await mount(tab);
+  prefs.lorelabShareBiliCaptions = true;
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  const { reply, posted } = handshake(undefined, false, undefined, true);
+  await vi.waitFor(() => expect(posted).toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND' })));
+  const jobId = posted.mock.calls.find(([msg]) => msg.type === 'HOST_INJECT_AND_SEND')![0].jobId;
+  if (change === 'revoked') prefs.lorelabShareBiliCaptions = false;
+  if (change === 'edited') reply({ type: 'FRAME_USER_EDIT' });
+  reply({ type: 'FRAME_PREPARED', jobId });
+  reply({ type: 'FRAME_PREPARED', jobId });
+  const allowed = change === 'duplicate';
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: allowed ? 'complete' : 'error' }));
+  expect(posted.mock.calls.filter(([msg]) => msg.type === 'HOST_CONFIRM_SEND')).toHaveLength(allowed ? 1 : 0);
 });
 
 it.each([false, true])('does not repeat an uncertain send or loop on preparation failure (%s)', async retryFresh => {
