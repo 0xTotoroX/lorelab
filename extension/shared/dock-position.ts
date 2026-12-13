@@ -104,7 +104,9 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
   trigger.addEventListener('pointerup', (event) => {
     if (event.pointerId !== drag?.id || !moved) return;
     saved = position(event, true);
-    void chrome.storage.local.set({ [positionKey]: saved }).catch(() => {});
+    if (!signal.aborted && chrome.runtime?.id) {
+      void chrome.storage.local.set({ [positionKey]: saved }).catch(() => {});
+    }
   });
   trigger.addEventListener('lostpointercapture', (event) => {
     if (event.pointerId !== drag?.id) return;
@@ -123,7 +125,9 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
     if (!drag) layout();
   };
   chrome.storage.onChanged.addListener(onChange);
-  signal.addEventListener('abort', () => chrome.storage.onChanged.removeListener(onChange), { once: true });
+  signal.addEventListener('abort', () => {
+    if (chrome.runtime?.id) chrome.storage.onChanged.removeListener(onChange);
+  }, { once: true });
   void chrome.storage.local.get(positionKey).then((data) => {
     if (signal.aborted) return;
     saved ??= storedPoint(data[positionKey]);

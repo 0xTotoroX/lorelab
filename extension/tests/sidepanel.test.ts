@@ -73,7 +73,7 @@ async function mount(tab = { ...article }, prior?: SummaryState, card?: {url: st
   return { act, src, store, navigate, dispatch, prefs, dockState, send, mockTabs };
 }
 
-function handshake(origin = 'https://gemini.google.com', foreign = false) {
+function handshake(origin = 'https://gemini.google.com', foreign = false, failure?: { reason: string; retryFresh?: boolean }) {
   const { port1, port2 } = new MessageChannel();
   ports.push(port1, port2);
   const posted = vi.spyOn(port1, 'postMessage');
@@ -83,6 +83,7 @@ function handshake(origin = 'https://gemini.google.com', foreign = false) {
   const reply = (message: object) => port2.postMessage({ source: 'gemini-sidepanel-frame', ...message });
   port2.onmessage = ({ data }) => {
     if (data.type !== 'HOST_INJECT_AND_SEND') return;
+    if (failure) return reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: false, ...failure });
     reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: true });
     reply({ type: 'FRAME_THREAD', jobId: data.jobId, url: thread, answered: true });
   };
@@ -108,7 +109,7 @@ it('opens a full-height free chat, retains the account and does not auto-send', 
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it('sends once to the correct frame, resumes later, and does not overwrite drafts', async () => {
+it('sends once, restores results and creates a fresh conversation on explicit regeneration', async () => {
   const { act, src, dispatch, dockState, store } = await mount();
   act('summarize');
   await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
@@ -126,8 +127,11 @@ it('sends once to the correct frame, resumes later, and does not overwrite draft
   reply({ type: 'FRAME_DRAFT', dirty: true });
   await new Promise(r => setTimeout(r, 20));
   act('regenerate');
-  await vi.waitFor(() => expect(element('status-text').textContent).toContain('草稿'));
-  expect(dispatch).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(3));
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  const next = handshake();
+  await vi.waitFor(() => expect(next.posted).toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND' })));
+  expect(posted.mock.calls.filter(([msg]) => msg.type === 'HOST_INJECT_AND_SEND')).toHaveLength(1);
 });
 
 it('restores the saved Gemini thread without regeneration or sending a prompt', async () => {
@@ -158,8 +162,50 @@ it('checks an already restored draft in its original new-chat frame only on a su
   expect(element('gemini-frame')).toBe(original);
   expect(dispatch).toHaveBeenCalledOnce();
   expect(posted).toHaveBeenCalledWith(expect.objectContaining({
-    type: 'HOST_INJECT_AND_SEND', prompt: '测试总结', resumeOnly: true,
+    type: 'HOST_INJECT_AND_SEND', prompt: '测试总结',
   }));
+});
+
+it('recovers once on a confirmed pre-submit failure without repeating extraction', async () => {
+  const { src, act, dispatch, dockState } = await mount();
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  handshake(undefined, false, { reason: '旧页面', retryFresh: true });
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(3));
+  handshake();
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
+  expect(dispatch).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])('does not repeat an uncertain send or loop on preparation failure (%s)', async retryFresh => {
+  const { src, act, dispatch, dockState } = await mount();
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  handshake(undefined, false, { reason: '发送失败', retryFresh });
+  if (retryFresh) {
+    await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(3));
+    handshake(undefined, false, { reason: '发送失败', retryFresh });
+  }
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'error' }));
+  expect(src).toHaveBeenCalledTimes(retryFresh ? 3 : 2);
+  expect(dispatch).toHaveBeenCalledOnce();
+});
+
+it('preserves new typing during an asynchronous capture', async () => {
+  const { src, act, dispatch, dockState } = await mount();
+  const { reply, posted } = handshake();
+  let done!: (v: object) => void;
+  dispatch.mockReturnValueOnce(new Promise(resolve => { done = resolve; }));
+  act('summarize');
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
+  reply({ type: 'FRAME_USER_EDIT' });
+  reply({ type: 'FRAME_DRAFT', dirty: true });
+  await new Promise(r => setTimeout(r, 20));
+  done({ ok: true, prompt: '已就绪' });
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'error' }));
+  expect(posted).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND' }));
+  expect(src).toHaveBeenCalledOnce();
+  expect(element('status-text').textContent).toContain('新编辑');
 });
 
 it('refuses a stale page action and another tab', async () => {

@@ -178,7 +178,7 @@ describe('Gemini restores a draft into a new conversation', () => {
   const prompt = buildYouTubeSummaryPrompt('https://www.youtube.com/watch?v=abcDEF12345', '视频');
   let editor: HTMLElement;
   let click: ReturnType<typeof vi.fn>;
-  const send = (resumeOnly = false) => sendSummaryPrompt(document, editor, prompt, resumeOnly, () => true);
+  const send = () => sendSummaryPrompt(document, editor, prompt, () => true);
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -200,10 +200,10 @@ describe('Gemini restores a draft into a new conversation', () => {
     document.body.replaceChildren();
   });
 
-  it.each([false, true])('uses an exact restored prompt once without writing (already open %s)', async resumeOnly => {
+  it('uses an exact restored prompt once without writing', async () => {
     const input = vi.fn();
     editor.addEventListener('input', input);
-    const result = send(resumeOnly);
+    const result = send();
     await vi.runAllTimersAsync();
     expect(await result).toEqual({ ok: true });
     expect(input).not.toHaveBeenCalled();
@@ -218,26 +218,74 @@ describe('Gemini restores a draft into a new conversation', () => {
     expect(click).toHaveBeenCalledOnce();
   });
 
-  it('preserves user edits, whitespace, other video links and attachments', async () => {
+  it('replaces a different restored prompt entirely and never appends the previous draft', async () => {
     expect(matchesPrompt(editor, prompt.replace('abcDEF12345', 'xyzDEF12345'))).toBe(false);
     expect(matchesPrompt(editor, prompt.replace('\n\n', '\n'))).toBe(false);
     expect(matchesPrompt(editor, prompt.replace('核心洞察', '核心 洞察'))).toBe(false);
-    const extra = document.createTextNode('我的补充');
-    editor.appendChild(extra);
-    expect((await send()).ok).toBe(false);
-    expect(editor.lastChild).toBe(extra);
-    extra.remove();
+    editor.append('我的旧草稿');
+    const result = send();
+    expect(editor.textContent).toBe(prompt);
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(true);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('only removes attachments from the current editor using their own remove controls', async () => {
+    const preview = document.createElement('uploader-file-preview');
+    const remove = document.createElement('button');
+    remove.setAttribute('aria-label', '移除文件');
+    remove.onclick = () => preview.remove();
+    preview.append(remove);
+    editor.parentElement!.append(preview);
+    const other = preview.cloneNode(true) as HTMLElement;
+    const unrelated = vi.fn();
+    other.querySelector('button')!.onclick = unrelated;
+    document.body.prepend(other);
+    const result = send();
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(true);
+    expect(preview.isConnected).toBe(false);
+    expect(unrelated).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('does not include an attachment that cannot be removed', async () => {
     editor.parentElement!.append(document.createElement('file-preview'));
-    expect((await send(true)).ok).toBe(false);
-    expect(matchesPrompt(editor, prompt)).toBe(true);
+    const result = send();
+    await vi.runAllTimersAsync();
+    expect(await result).toMatchObject({ ok: false, retryFresh: true });
     expect(click).not.toHaveBeenCalled();
   });
 
-  it('does not reinsert a draft that was cleared before checking it', async () => {
-    editor.replaceChildren();
-    expect((await send(true)).ok).toBe(false);
-    expect(editor.textContent).toBe('');
+  it('does not touch a draft when preparation was cancelled or has no valid material', async () => {
+    editor.textContent = '手写问题';
+    expect((await sendSummaryPrompt(document, editor, prompt, () => false)).ok).toBe(false);
+    expect((await sendSummaryPrompt(document, editor, '', () => true)).ok).toBe(false);
+    expect(editor.textContent).toBe('手写问题');
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it('ignores hidden editors, feedback and other composers when choosing the send button', () => {
+    const hidden = document.createElement('div');
+    hidden.hidden = true;
+    hidden.innerHTML = '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>';
+    const other = document.createElement('button');
+    other.setAttribute('aria-label', '发送');
+    document.body.prepend(hidden, other);
+    expect(findGeminiEditor(document)).toBe(editor);
+    expect(findGeminiSendButton(document)).toBe(document.querySelector('input-container button'));
+    document.querySelector('input-container button')!.setAttribute('aria-label', '发送反馈');
+    expect(findGeminiSendButton(document)).toBeNull();
+  });
+
+  it('does not fall back to Enter when the actual send button is disabled', async () => {
+    document.querySelector('button')!.disabled = true;
+    const enter = vi.fn();
+    editor.addEventListener('keydown', enter);
+    const result = send();
+    await vi.runAllTimersAsync();
+    expect(await result).toMatchObject({ ok: false, reason: expect.stringContaining('按钮') });
+    expect(enter).not.toHaveBeenCalled();
   });
 
   it('does not send when a thread is already open or a previous message exists', async () => {
@@ -250,7 +298,7 @@ describe('Gemini restores a draft into a new conversation', () => {
   });
 
   it.each(['draft', 'route', 'attachment'])('rechecks the %s immediately before clicking', async change => {
-    const result = send(true);
+    const result = send();
     if (change === 'draft') editor.firstElementChild!.append(' ');
     if (change === 'route') history.replaceState(null, '', '/app/100');
     if (change === 'attachment') editor.parentElement!.append(document.createElement('file-preview'));

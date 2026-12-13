@@ -19,7 +19,7 @@ export default defineContentScript({
   excludeMatches: ['https://gemini.google.com/*'],
   runAt: 'document_idle',
   async main(ctx) {
-    if (!(document.documentElement instanceof HTMLElement)) return;
+    if (ctx.isInvalid || !(document.documentElement instanceof HTMLElement)) return;
     const siteKey = dockSiteKey(location.origin);
     const settings = await chrome.storage.local.get(siteKey).catch(() => ({} as Record<string, unknown>));
     if (ctx.isInvalid) return;
@@ -108,9 +108,14 @@ export default defineContentScript({
 
     // 侧栏关闭后本地任务仍会继续。只取状态，不把结果或字幕带回网页。
     async function refreshState() {
-      const status = await chrome.runtime.sendMessage({ type: 'GET_DOCK_STATE' } satisfies RuntimeMessage)
-        .catch(() => undefined);
-      if (!panelPort && status?.url === location.href) setState(status.state);
+      if (ctx.isInvalid) return;
+      try {
+        const status = await chrome.runtime.sendMessage({ type: 'GET_DOCK_STATE' } satisfies RuntimeMessage);
+        if (ctx.isValid && !panelPort && status?.url === location.href) setState(status.state);
+      } catch {
+        // 更新扩展时旧文档的消息 API 可能同步失效。
+        if (ctx.isInvalid) host.remove();
+      }
     }
 
     function onConnect(port: chrome.runtime.Port) {
@@ -126,6 +131,7 @@ export default defineContentScript({
     }
 
     function render() {
+      if (ctx.isInvalid) return;
       const supported = Boolean(identifyVideo(location.href)) || isSummarizableWebpageUrl(location.href);
       if (!supported || settings[siteKey] === true) {
         host.remove();
@@ -140,7 +146,7 @@ export default defineContentScript({
     }
 
     async function openPanel(action: PagePanelAction) {
-      if (requesting) return;
+      if (ctx.isInvalid || requesting) return;
       requesting = true;
       clearFeedback();
       setMore(false);
@@ -155,7 +161,7 @@ export default defineContentScript({
     }
 
     function reveal() {
-      if (dock.dataset.dragging) return;
+      if (ctx.isInvalid || dock.dataset.dragging) return;
       if (!panelPort && dock.dataset.state === 'busy') void refreshState();
       setExpanded(true);
     }
@@ -234,14 +240,15 @@ export default defineContentScript({
     chrome.runtime.onConnect.addListener(onConnect);
     ctx.addEventListener(window, 'wxt:locationchange', render);
     ctx.onInvalidated(() => {
+      host.remove();
       lifetime.abort();
       clearTimeout(collapseTimer);
       clearTimeout(noticeTimer);
+      if (!chrome.runtime?.id) return;
       chrome.storage.onChanged.removeListener(onSettings);
       chrome.runtime.onMessage.removeListener(onCapture);
       chrome.runtime.onConnect.removeListener(onConnect);
       panelPort?.disconnect();
-      host.remove();
     });
     render();
   },

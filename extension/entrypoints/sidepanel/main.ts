@@ -203,16 +203,13 @@ async function samePage(source: SummarySource) {
 async function run(source: SummarySource, mode: SummaryMode) {
   if (task) return notice('已有总结正在准备。');
   const id = crypto.randomUUID();
+  const edits = gemini.editVersion();
   task = id;
   let state: SummaryState | undefined;
   try {
     if (!await samePage(source)) return;
     const previous = await lookup(source, mode);
     if (task !== id) return;
-    if (mode === 'gemini' && gemini.hasDraft() && !gemini.canCheckDraft()) {
-      showGemini();
-      return notice('请先处理 Gemini 中未发送的草稿，再点总结。', true);
-    }
     if (mode === 'gemini' && source.kind === 'bilibili' &&
         !(await chrome.storage.local.get(CAPTION_CONSENT))[CAPTION_CONSENT]) {
       if (task === id) askForCaptions(source);
@@ -239,7 +236,7 @@ async function run(source: SummarySource, mode: SummaryMode) {
     notice('正在发送给 Gemini…');
     const next = { ...state, thread: undefined };
     latestGemini = { source, state: next };
-    await gemini.send(id, res.prompt, async () =>
+    await gemini.send(id, res.prompt, edits, async () =>
       await samePage(source) && task === id && (source.kind !== 'bilibili' ||
         (await chrome.storage.local.get(CAPTION_CONSENT))[CAPTION_CONSENT] === true));
     if (next.phase === 'sending') next.phase = 'sent';

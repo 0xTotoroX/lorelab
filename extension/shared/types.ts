@@ -75,12 +75,14 @@ export type HostToFrameMessage =
   | ReferenceUpdate
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_SET_THEME'; dark: boolean }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_CANCEL_SEND'; jobId: string }
-  | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string; resumeOnly: boolean };
+  | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string };
 
 export type FrameToHostMessage =
   | ReferenceRequest
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_READY' }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_DRAFT'; dirty: boolean }
+  | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_USER_EDIT' }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_ROUTE'; url: string }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_THREAD'; jobId: string; url: string; answered: boolean }
-  | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_SEND_RESULT'; jobId: string; ok: boolean; reason?: string };
+  | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_SEND_RESULT'; jobId: string; ok: boolean;
+      reason?: string; retryFresh?: boolean };

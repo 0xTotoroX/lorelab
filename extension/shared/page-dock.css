@@ -18,6 +18,9 @@
   --dock-surface: #fafaf8e6;
   --dock-hover: #eeeee9;
   --dock-shadow: 0 2px 10px #12171e18;
+  --menu-background: #222321;
+  --menu-text: #fafaf8;
+  --menu-edge: transparent;
 }
 @media (prefers-color-scheme: dark) {
   #floating-dock {
@@ -28,6 +31,7 @@
     --dock-surface: #2c2d2feb;
     --dock-hover: #414244;
     --dock-shadow: 0 2px 10px #0006;
+    --menu-edge: #ffffff45;
   }
   #floating-dock #dock-trigger img { filter: brightness(0) drop-shadow(0 1px 5px #ffffff54); }
 }
@@ -190,8 +194,8 @@ svg {
   pointer-events: none;
 }
 @media (prefers-color-scheme: dark) {
-  .dock-liquid stop:first-child { stop-color: #a3a3ac; }
-  .dock-liquid stop:last-child { stop-color: #444448; }
+  /* 墨滴与浅色模式同色。只照亮外轮廓，不让回收过程变成白色。 */
+  .dock-liquid { filter: drop-shadow(0 0 1px #ffffff80); }
 }
 [data-direction="down"] .dock-liquid { transform: scaleY(-1); }
 .dock-drop {
@@ -333,8 +337,9 @@ svg {
 #dock-tip {
   padding: 6px 11px;
   border-radius: 16px;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--menu-background);
+  color: var(--menu-text);
+  box-shadow: inset 0 0 0 1px var(--menu-edge);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -357,9 +362,9 @@ svg {
   gap: 9px;
   padding: 0 16px;
   border-radius: 24px;
-  background: var(--ink);
-  color: var(--paper);
-  box-shadow: var(--dock-shadow);
+  background: var(--menu-background);
+  color: var(--menu-text);
+  box-shadow: var(--dock-shadow), inset 0 0 0 1px var(--menu-edge);
   transform-origin: left;
 }
 [data-inward="left"] #dock-more button { transform-origin: right; }
@@ -367,6 +372,12 @@ svg {
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--dock-shadow), inset 0 0 0 1px var(--rule);
+}
+@media (prefers-color-scheme: dark) {
+  #dock-more button:is(:hover, :focus-visible) {
+    background: var(--dock-hover);
+    box-shadow: var(--dock-shadow), inset 0 0 0 1px var(--menu-edge);
+  }
 }
 #dock-more svg { width: 17px; height: 17px; }
 #more-btn[aria-expanded="false"] .more-close,

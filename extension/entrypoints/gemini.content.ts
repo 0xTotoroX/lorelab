@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 同步主题、按需引用、保护草稿、发送并回传 Gemini 对话地址
+ * [OUTPUT]: 同步主题、按需引用、区分旧输入与新编辑，发送并回传 Gemini 对话地址
  * [POS]: 仅由侧栏直接嵌入的 Gemini 文档向父窗口移交专用消息端口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -60,6 +60,12 @@ export default defineContentScript({
       replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_DRAFT', dirty });
     };
     ctx.addEventListener(document, 'input', reportDraft, true);
+    let userEdits = 0;
+    ctx.addEventListener(document, 'beforeinput', event => {
+      if (!event.isTrusted || !findGeminiEditor(document)?.contains(event.target as Node)) return;
+      userEdits++;
+      replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_USER_EDIT' });
+    }, true);
     // Gemini 清空编辑器不一定触发 input，单页切换历史会话也不会重载 iframe。
     let route = '';
     const checkEditor = () => {
@@ -102,10 +108,11 @@ export default defineContentScript({
     }
 
     let sending: string | undefined;
-    const handleInjectAndSend = async (jobId: string, prompt: string, resumeOnly: boolean) => {
+    const handleInjectAndSend = async (jobId: string, prompt: string) => {
       if (sending === jobId) return;
       sending = jobId;
-      const editor = await waitForGeminiEditor(document, 10_000);
+      const before = userEdits;
+      const editor = await waitForGeminiEditor(document, 15_000);
       if (ctx.isInvalid || sending !== jobId) return;
       if (!editor) {
         replyToHost({
@@ -113,13 +120,14 @@ export default defineContentScript({
           type: 'FRAME_SEND_RESULT',
           jobId,
           ok: false,
-          reason: '未找到 Gemini 输入框，请确认已登录',
+          reason: 'Gemini 输入框尚未加载，请检查登录和网络后重试。',
+          retryFresh: !!document.querySelector('user-query, model-response'),
         });
         return;
       }
 
-      const sendResult = await sendSummaryPrompt(document, editor, prompt, resumeOnly,
-        () => ctx.isValid && sending === jobId);
+      const sendResult = await sendSummaryPrompt(document, editor, prompt,
+        () => ctx.isValid && sending === jobId && userEdits === before);
       reportDraft();
       replyToHost({
         source: FRAME_MESSAGE_SOURCE,
@@ -127,6 +135,7 @@ export default defineContentScript({
         jobId,
         ok: sendResult.ok,
         reason: sendResult.reason,
+        retryFresh: sendResult.retryFresh,
       });
       if (sendResult.ok) trackReply(jobId);
     };
@@ -160,7 +169,10 @@ export default defineContentScript({
         typeof data.jobId === 'string' &&
         typeof data.prompt === 'string'
       ) {
-        void handleInjectAndSend(data.jobId, data.prompt, data.resumeOnly === true);
+        void handleInjectAndSend(data.jobId, data.prompt).catch(() => {
+          replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_SEND_RESULT', jobId: data.jobId,
+            ok: false, reason: 'Gemini 输入框发生变化，请检查对话是否已发送。' });
+        });
       }
     };
 

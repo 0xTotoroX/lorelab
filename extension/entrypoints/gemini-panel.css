@@ -6,6 +6,15 @@ html[data-lorelab-sidepanel] input-container.input-gradient {
   background: transparent !important;
 }
 
+/* 限定到内嵌页的推广位，不影响账号、模型、原生操作和异常提示。 */
+html[data-lorelab-sidepanel] :is(
+  desktop-get-app-button,
+  .top-bar-actions .buttons-container.adv-upsell,
+  chat-app-banners.app-upsell-banner
+) {
+  display: none !important;
+}
+
 /* 仅收起回答提示。窄屏下 Gemini 自行隐藏外层，沿用原有输入框间距。 */
 html[data-lorelab-sidepanel] input-container > hallucination-disclaimer:has(> .capabilities-disclaimer) {
   height: max(14px, env(safe-area-inset-bottom)) !important;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 独立 Gemini iframe、账号偏好、专用消息端口
- * [OUTPUT]: 空白对话、一次性发送、按对话地址恢复和引用消息转交
+ * [OUTPUT]: 空白对话、总结前隔离旧会话、单次发送、按地址恢复和引用消息转交
  * [POS]: 只有当前侧栏持有的窗口能接收正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -47,9 +47,10 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
   let job: string | undefined;
   let loadedThread: string | undefined;
   let dirty = false;
+  let edits = 0;
   let generation = 0;
   let ready: (() => void) | undefined;
-  let result: ((error?: string) => void) | undefined;
+  let result: ((error?: string, retryFresh?: boolean) => void) | undefined;
   let route: string | undefined;
   const color = matchMedia('(prefers-color-scheme: dark)');
   const syncTheme = () => port?.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_SET_THEME',
@@ -67,6 +68,7 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     candidate.onmessage = ({ data }: MessageEvent<FrameToHostMessage>) => {
       if (candidate !== port || data?.source !== FRAME_MESSAGE_SOURCE) return;
       if (data.type === 'FRAME_DRAFT') dirty = data.dirty;
+      if (data.type === 'FRAME_USER_EDIT') edits++;
       if (data.type === 'FRAME_ROUTE') {
         route = data.url;
         references.onRoute(route);
@@ -77,7 +79,7 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
         });
       }
       if (data.type === 'FRAME_SEND_RESULT' && data.jobId === job) {
-        result?.(data.ok ? undefined : data.reason || '未确认发送，请检查 Gemini 对话。');
+        result?.(data.ok ? undefined : data.reason || '未确认发送，请检查 Gemini 对话。', data.retryFresh);
       }
       if (data.type === 'FRAME_THREAD' && data.jobId === job && validThread(data.url)) {
         loadedThread = data.url;
@@ -89,14 +91,19 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     ready?.();
   });
 
-  async function open(action: 'chat' | 'new' | 'summary', id?: string, thread?: string) {
+  const checkEdits = (before: number) => {
+    if (edits !== before) throw Error('准备总结时输入框有新编辑，已保留，未发送。');
+  };
+
+  async function open(action: 'chat' | 'new' | 'summary' | 'compose', id?: string, thread?: string, before = edits) {
     if (action === 'chat' && frame.hasAttribute('src')) return;
     if (action === 'summary' && id && id === job && (!thread || (loadedThread === thread && route === thread))) return;
     if (thread && !validThread(thread)) throw Error('未能识别原对话地址。');
     const current = ++generation;
     const url = thread ?? await preferredApp();
     if (generation !== current) throw Error('侧栏已切换。');
-    if (dirty) throw Error('Gemini 中有尚未发送的草稿，请先处理草稿。');
+    if (action === 'compose') checkEdits(before);
+    else if (dirty) throw Error('Gemini 中有尚未发送的草稿，请先处理草稿。');
     if (frame.hasAttribute('src')) {
       port?.close();
       port = undefined;
@@ -105,46 +112,57 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
       frame.replaceWith(next);
       frame = next;
     }
+    dirty = false;
     job = id;
     route = thread;
     loadedThread = thread;
     frame.src = url;
   }
 
-  // Gemini 的新对话可能恢复上次的输入。在原窗口逐段比对，不把用户草稿传回侧栏。
-  function canCheckDraft() {
-    return !!port && !!route && appUrl(route) === route.replace(/\/$/, '');
-  }
-
-  async function send(id: string, prompt: string, check: () => Promise<boolean>) {
-    clearReference();
-    const resumeOnly = dirty;
-    if (resumeOnly) {
-      if (!canCheckDraft()) throw Error('Gemini 中有未发送的草稿，请先处理草稿。');
-      job = id;
-      loadedThread = undefined;
-    } else {
-      await open('summary', id);
-    }
+  async function waitForFrame() {
     if (!port) await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         ready = undefined;
         reject(Error('Gemini 尚未就绪，请检查登录状态后重试。'));
-      }, 15_000);
+      }, 25_000);
       ready = () => { clearTimeout(timer); ready = undefined; resolve(); };
     });
-    if (!(await check()) || !port || id !== job) throw Error('来源已切换，未发送内容。');
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => result?.('等待 Gemini 超时，请先检查对话再重试。'), 18_000);
-      result = error => {
-        clearTimeout(timer);
-        result = undefined;
-        if (error) reject(Error(error));
-        else resolve();
-      };
-      port!.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_INJECT_AND_SEND',
-        jobId: id, prompt, resumeOnly } satisfies HostToFrameMessage);
-    });
+  }
+
+  async function send(id: string, prompt: string, before: number, check: () => Promise<boolean>) {
+    if (!prompt.trim()) throw Error('没有可发送的总结内容。');
+    clearReference();
+    // 只有内嵌页明确确认尚未提交且无法在原页面准备输入时，才换新窗口重试一次。
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!await check()) throw Error('来源已切换或授权已关闭，未发送内容。');
+      checkEdits(before);
+      if (!attempt && port && route && appUrl(route) === route.replace(/\/$/, '')) {
+        job = id;
+        loadedThread = undefined;
+      } else {
+        await open('compose', id, undefined, before);
+      }
+      await waitForFrame();
+      if (!(await check()) || !port || id !== job) throw Error('来源已切换或授权已关闭，未发送内容。');
+      checkEdits(before);
+      const channel = port;
+      const retry = await new Promise<boolean>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          channel.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_CANCEL_SEND', jobId: id } satisfies HostToFrameMessage);
+          result?.('等待 Gemini 超时，请先检查对话是否已发送。');
+        }, 30_000);
+        result = (error, retryFresh) => {
+          clearTimeout(timer);
+          result = undefined;
+          if (error && retryFresh && !attempt) resolve(true);
+          else if (error) reject(Error(error));
+          else resolve(false);
+        };
+        channel.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_INJECT_AND_SEND',
+          jobId: id, prompt } satisfies HostToFrameMessage);
+      });
+      if (!retry) return;
+    }
   }
 
   function clearReference() {
@@ -164,5 +182,6 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     result?.('页面已切换，请检查原对话。');
   }
 
-  return { open, send, interrupt, clearReference, canCheckDraft, has: (id: string) => job === id, hasDraft: () => dirty };
+  return { open, send, interrupt, clearReference, editVersion: () => edits, has: (id: string) => job === id,
+    hasDraft: () => dirty };
 }

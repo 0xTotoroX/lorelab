@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器 DOM API（Document、MutationObserver、InputEvent、KeyboardEvent）
- * [OUTPUT]: 编辑器定位、已恢复草稿的逐段核对、安全写入和单次发送
+ * [OUTPUT]: 定位实际输入框，主动总结时清理旧输入，复核内容并只提交一次
  * [POS]: extension/shared 的 Gemini 页面 DOM 适配层，被 gemini.content 调用并由单元测试直接覆盖
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -10,7 +10,7 @@ const EDITOR_SELECTORS = [
   'rich-textarea [role="textbox"][contenteditable="true"]',
   'div.ql-editor[contenteditable="true"]',
   'rich-textarea [contenteditable="true"]',
-  '[role="textbox"][contenteditable="true"]',
+  'input-container [role="textbox"][contenteditable="true"]',
 ];
 
 const SEND_BUTTON_SELECTORS = [
@@ -21,15 +21,17 @@ const SEND_BUTTON_SELECTORS = [
   'button.send-button',
   '.send-button button',
   'div[class*="send-button"] button',
-  'button[aria-label*="发送"]',
-  'button[aria-label*="Send" i]',
+  'button[aria-label="发送消息"]',
+  'button[aria-label="发送提示"]',
+  'button[aria-label="Send prompt" i]',
+  'button[data-test-id="send-button"]',
   'button[data-testid="send-button"]',
-  'button[aria-label*="Submit" i]',
 ];
 
 export interface TriggerSendResult {
   ok: boolean;
   reason?: string;
+  retryFresh?: boolean;
 }
 
 function isEditorCandidate(el: Element): el is HTMLElement {
@@ -39,10 +41,10 @@ function isEditorCandidate(el: Element): el is HTMLElement {
   if (el.classList.contains('ql-clipboard')) {
     return false;
   }
-  if (el.getAttribute('aria-hidden') === 'true') {
+  if (el.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')) {
     return false;
   }
-  return true;
+  return el.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) ?? true;
 }
 
 /**
@@ -76,12 +78,16 @@ export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
   return lines.join('\n') === prompt.replace(/\r\n?/g, '\n');
 }
 
+const previews = 'file-preview, uploader-file-preview, attachment-preview, [data-test-id="file-preview"]';
+
+function composerFor(editor: HTMLElement) {
+  return editor.closest('input-container') ?? editor.closest('input-area-v2, rich-textarea') ?? editor;
+}
+
 export function hasAttachment(editor: HTMLElement): boolean {
-  const composer = editor.closest('input-container') ?? editor;
-  return !!composer.querySelector(
-    'file-preview, uploader-file-preview, attachment-preview, [data-test-id="file-preview"], ' +
-    'rich-textarea img, rich-textarea [contenteditable="false"]',
-  ) || [...composer.querySelectorAll<HTMLInputElement>('input[type="file"]')].some(input => input.files?.length);
+  const composer = composerFor(editor);
+  return !!composer.querySelector(previews) || !!editor.querySelector('img, [contenteditable="false"]')
+    || [...composer.querySelectorAll<HTMLInputElement>('input[type="file"]')].some(input => input.files?.length);
 }
 
 export function hasDraft(editor: HTMLElement | null): boolean {
@@ -104,16 +110,17 @@ export function isButtonActionable(btn: HTMLElement): boolean {
     return false;
   }
   if (btn.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
-  if (/停止|stop|cancel/i.test(btn.getAttribute('aria-label') ?? '')) return false;
+  if (/停止|取消|语音|反馈|stop|cancel|microphone|voice|feedback/i.test(btn.getAttribute('aria-label') ?? '')) return false;
   return btn.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
 }
 
 /**
  * 查找 Gemini 页面中的发送按钮（兼容中英文 aria-label 与容器包裹结构）。
  */
-export function findGeminiSendButton(doc: Document): HTMLButtonElement | null {
+export function findGeminiSendButton(doc: Document, editor = findGeminiEditor(doc)): HTMLButtonElement | null {
+  const scope = editor?.closest('input-area-v2, input-container') ?? doc;
   for (const selector of SEND_BUTTON_SELECTORS) {
-    const matches = doc.querySelectorAll(selector);
+    const matches = scope.querySelectorAll(selector);
     for (const el of matches) {
       if (el instanceof HTMLButtonElement && isButtonActionable(el)) {
         return el;
@@ -130,7 +137,7 @@ export function waitForGeminiEditor(
   doc: Document,
   timeoutMs = 10_000,
 ): Promise<HTMLElement | null> {
-  const readyEditor = () => doc.querySelector('bard-mode-switcher, h1, user-query, model-response')
+  const readyEditor = () => doc.querySelector('bard-mode-switcher, h1, user-query, model-response, input-area-v2 .children-ready')
     ? findGeminiEditor(doc) : null;
   const immediate = readyEditor();
   if (immediate) {
@@ -185,8 +192,8 @@ function dispatchInputEvents(editor: HTMLElement, prompt: string): void {
       new InputEvent('input', {
         bubbles: true,
         cancelable: false,
-        inputType: 'insertText',
-        data: prompt,
+        inputType: prompt ? 'insertText' : 'deleteContentBackward',
+        data: prompt || null,
       }),
     );
   } else {
@@ -233,22 +240,62 @@ export function insertPromptIntoEditor(
   return editor.textContent?.replace(/\s/g, '') === prompt.replace(/\s/g, '');
 }
 
-/** 仅在用户发起总结时调用。已有内容只允许原样复用，绝不拼接、清空或覆盖。 */
-export async function sendSummaryPrompt(
-  doc: Document, editor: HTMLElement, prompt: string, resumeOnly: boolean, isCurrent: () => boolean,
-): Promise<TriggerSendResult> {
-  if (!isCurrent()) return { ok: false, reason: '页面已切换，未发送内容。' };
-  if (!isNewGeminiChat(doc)) return { ok: false, reason: 'Gemini 已进入其他对话，未发送总结。请新建对话后重试。' };
-  const restored = hasDraft(editor);
-  if (resumeOnly && !restored) return { ok: false, reason: '草稿已清空，未重新填入或发送总结。' };
-  if (restored) {
-    if (hasAttachment(editor) || !matchesPrompt(editor, prompt)) {
-      return { ok: false, reason: '输入框里有其他草稿或附件，已保留。请先处理草稿，再点总结。' };
-    }
-  } else if (!insertPromptIntoEditor(doc, editor, prompt)) {
-    return { ok: false, reason: '写入提示词失败，请检查输入框。' };
+// 附件只操作当前编辑区预览上的移除按钮。不能确认移除时绝不连同旧附件提交。
+async function removeAttachments(editor: HTMLElement, current: () => boolean) {
+  const composer = composerFor(editor);
+  for (const preview of composer.querySelectorAll(previews)) {
+    if (!current()) return false;
+    const remove = preview.querySelector<HTMLButtonElement>(
+      'button[aria-label^="移除"], button[aria-label^="Remove" i], button[data-test-id="remove-file-button"]',
+    );
+    if (remove && isButtonActionable(remove)) remove.click();
   }
-  return triggerSend(doc, editor, 3_000, () => isCurrent() && isNewGeminiChat(doc), restored ? prompt : undefined);
+  for (let i = 0; i < 15 && current() && hasAttachment(editor); i++) {
+    await new Promise(resolve => setTimeout(resolve, 80));
+  }
+  return !hasAttachment(editor);
+}
+
+function clearSummaryText(doc: Document, editor: HTMLElement) {
+  editor.focus();
+  const selection = doc.getSelection();
+  if (selection && typeof doc.execCommand === 'function') {
+    const range = doc.createRange();
+    range.selectNodeContents(editor);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    try {
+      doc.execCommand('delete', false);
+    } catch { /* 不支持编辑命令时仍需同步编辑器的输入事件。 */ }
+  }
+  if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) {
+    editor.replaceChildren();
+    dispatchInputEvents(editor, '');
+  }
+}
+
+/** 只有主动发起的新总结进入此路径。自由聊天、引用、恢复已有结果均不清理。 */
+export async function sendSummaryPrompt(
+  doc: Document, editor: HTMLElement, prompt: string, isCurrent: () => boolean,
+): Promise<TriggerSendResult> {
+  if (!isCurrent() || !prompt.trim()) return { ok: false, reason: '来源或输入已变化，未发送内容。' };
+  if (!isNewGeminiChat(doc)) return { ok: false, retryFresh: true, reason: '未能打开 Gemini 新对话，未发送总结。' };
+  const current = () => isCurrent() && isNewGeminiChat(doc) && editor.isConnected;
+  if (!current() || !isEditorCandidate(editor)) {
+    return { ok: false, retryFresh: true, reason: '输入框已切换，未发送总结。' };
+  }
+  const restored = !hasAttachment(editor) && matchesPrompt(editor, prompt);
+  if (!restored) {
+    if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) clearSummaryText(doc, editor);
+    if (hasAttachment(editor) && !await removeAttachments(editor, current)) {
+      return { ok: false, retryFresh: current(), reason: '无法确认旧附件已移除，未发送。请在 Gemini 对话中检查附件。' };
+    }
+    if (!current()) return { ok: false, reason: '来源或输入已变化，未发送总结。' };
+    if (!insertPromptIntoEditor(doc, editor, prompt)) {
+      return { ok: false, retryFresh: current(), reason: '总结内容未能完整写入，未发送。请检查输入框。' };
+    }
+  }
+  return triggerSend(doc, editor, 4_000, current, restored ? prompt : undefined);
 }
 
 /**
@@ -270,12 +317,12 @@ export async function triggerSend(
   do {
     // 冷启动时输入框先出现，发送控件还在初始化和切换。等待加载完成且按钮稳定。
     await new Promise((resolve) => setTimeout(resolve, 150));
-    button = findGeminiSendButton(doc);
+    button = findGeminiSendButton(doc, editor);
     if (button && previous === button && doc.readyState === 'complete') break;
     previous = button;
   } while (Date.now() < deadline);
 
-  if (!isCurrent()) return { ok: false, reason: '页面已切换，未发送内容。' };
+  if (!isCurrent()) return { ok: false, reason: '页面已切换或输入有变化，未发送内容。' };
   if (!editor.isConnected || hasAttachment(editor) || (editor.innerText ?? editor.textContent) !== draft ||
       (restoredPrompt !== undefined && !matchesPrompt(editor, restoredPrompt))) {
     return { ok: false, reason: '输入内容已变化，未发送总结。' };
@@ -283,6 +330,10 @@ export async function triggerSend(
   if (button) {
     button.click();
   } else {
+    const scope = editor.closest('input-area-v2, input-container') ?? doc;
+    if (scope.querySelector(SEND_BUTTON_SELECTORS.join(',') + ', button[aria-label*="停止"], button[aria-label*="Stop" i]')) {
+      return { ok: false, reason: 'Gemini 的发送按钮暂不可用，请检查输入框或等待当前回答结束。' };
+    }
     editor.focus();
     const init = { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true };
     editor.dispatchEvent(new KeyboardEvent('keydown', init));
