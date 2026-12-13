@@ -132,7 +132,7 @@ svg {
   pointer-events: none;
 }
 #floating-dock[data-dragging] #dock-trigger { cursor: grabbing; transform: scale(1.05); }
-#floating-dock[data-dragging], #floating-dock[data-dragging] .dock-bar { transition: none; }
+#floating-dock[data-dragging] { transition: none; }
 
 .dock-bar {
   position: absolute;
@@ -142,20 +142,16 @@ svg {
   max-height: calc(100dvh - 12px);
   visibility: hidden;
   pointer-events: none;
-  opacity: 0;
-  transform-origin: center;
-  transform: scale(.82);
-  transition: opacity 140ms, transform 230ms cubic-bezier(.2,.82,.24,1), visibility 0s 200ms;
 }
 #floating-dock[data-expanded="true"] .dock-bar {
   visibility: visible;
   pointer-events: auto;
-  opacity: 1;
-  transform: none;
-  transition-delay: 0s;
 }
-.dock-commands { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dock-commands {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dock-gap);
   width: calc(100% + 20px);
   margin: -6px -10px;
   padding: 6px 10px;
@@ -181,6 +177,95 @@ svg {
   inset: -8px;
 }
 
+/* 只融合煤球背后的墨滴，保留绒毛、眼睛和按钮图标的清晰轮廓。 */
+.dock-liquid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: url(#dock-ink);
+  stroke: none;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  .dock-liquid stop:first-child { stop-color: #a3a3ac; }
+  .dock-liquid stop:last-child { stop-color: #444448; }
+}
+[data-direction="down"] .dock-liquid { transform: scaleY(-1); }
+.dock-drop {
+  --distance: calc(var(--steps, 1) * (var(--dock-button-size) + var(--dock-gap)));
+  transform-origin: center;
+  translate: 0 0;
+  scale: .36 .54;
+}
+.dock-drop-far { --steps: 2; }
+.dock-drop ellipse { transform-origin: center; }
+[data-expanded="false"] .dock-action { opacity: 0; }
+
+@keyframes dock-pop {
+  0% { scale: 1; }
+  22% { scale: 1.08 .92; }
+  54% { scale: .94 1.09; }
+  78% { scale: 1.03 .98; }
+  100% { scale: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* 两组指令都按从上到下排列。远端先飞出，近端先收回。 */
+  [data-direction="up"] .dock-action:nth-child(odd),
+  [data-direction="down"] .dock-action:nth-child(even),
+  .dock-drop-far {
+    --launch: 35ms;
+    --return: 105ms;
+  }
+  #floating-dock:is([data-direction="up"], [data-direction="down"]):not([data-dragging], :has(:focus-visible)) {
+    --launch: 115ms;
+    --return: 30ms;
+
+    & .dock-liquid { transition: visibility 0s 355ms; }
+    & .dock-drop {
+      transition: translate 240ms cubic-bezier(.56,0,.64,.82) var(--return),
+                  scale 155ms ease-in var(--return), opacity 75ms linear calc(var(--return) - 30ms);
+    }
+    & .dock-drop ellipse { transition: scale 90ms ease-in calc(var(--return) + 110ms); }
+    & .dock-bar { transition: visibility 0s 170ms; }
+    & .dock-action { transition: opacity 90ms ease-out calc(var(--return) - 30ms); }
+    & .dock-action > :is(img, svg) {
+      opacity: 0;
+      scale: .65;
+      transition: opacity 65ms, scale 85ms;
+      transition-delay: calc(var(--return) - 30ms);
+    }
+
+    &[data-expanded="true"] {
+      & #dock-trigger img { animation: dock-pop 370ms ease-out; }
+      & .dock-liquid, & .dock-bar { visibility: visible; transition-delay: 0s; }
+      & .dock-drop {
+        translate: 0 calc(-1 * var(--distance));
+        scale: 1;
+        opacity: 0;
+        transition: translate 285ms cubic-bezier(.32,0,.22,1.09) var(--launch),
+                    scale 170ms cubic-bezier(.18,.85,.3,1.2) calc(var(--launch) + 115ms),
+                    opacity 105ms ease-in calc(var(--launch) + 205ms);
+      }
+      & .dock-drop ellipse {
+        scale: 0;
+        transition: scale 65ms ease-out calc(var(--launch) + 100ms);
+      }
+      & .dock-action { transition: opacity 115ms ease-out calc(var(--launch) + 185ms); }
+      & .dock-action > :is(img, svg) {
+        opacity: 1;
+        scale: 1;
+        transition: opacity 100ms ease-out calc(var(--launch) + 215ms),
+                    scale 150ms cubic-bezier(.22,1.6,.45,1) calc(var(--launch) + 215ms);
+      }
+    }
+    &[data-edge][data-expanded="false"] { transition-delay: 300ms; }
+  }
+}
+
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .dock-action, #dock-notice {
     background: var(--paper);
@@ -189,6 +274,6 @@ svg {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dock-bar, #floating-dock, #dock-trigger { transition: none; }
+  #floating-dock, #dock-trigger { transition: none; }
   .dock-pill button:active:not(:disabled) { transform: none; }
 }

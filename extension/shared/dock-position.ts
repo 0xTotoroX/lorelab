@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页悬浮操作区、视口尺寸和上次位置
- * [OUTPUT]: 四边吸附、位置记忆、展开按钮避边
+ * [OUTPUT]: 四边吸附、位置记忆、展开按钮避边和液滴方向
  * [POS]: 网页内容脚本的悬浮布局
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -31,6 +31,7 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
   const commands = bar.querySelector<HTMLElement>('.dock-commands')!;
   dock.style.setProperty('--dock-edge-inset', `${inset}px`);
+  dock.style.setProperty('--dock-gap', `${gap}px`);
   let saved: Point | undefined;
   let drag: { id: number; start: Point; origin: Point } | undefined;
   let moved = false;
@@ -49,17 +50,20 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
     else if (point.y === 0) dock.dataset.edge = 'top';
     else if (point.y === 1) dock.dataset.edge = 'bottom';
     else delete dock.dataset.edge;
-    if (dock.dataset.expanded !== 'true') return;
+    // 首次悬停前就确定方向，避免读尺寸时提前显示按钮。拖动中只移动煤球。
+    if (drag) return;
 
     const barX = clamp(x + (size - bar.offsetWidth) / 2, width - bar.offsetWidth);
     const above = y - gap;
     const below = height - y - size - gap;
     const placeAbove = above >= commands.scrollHeight || above >= below;
-    bar.style.maxHeight = `${Math.max(0, placeAbove ? above : below)}px`;
+    const available = Math.max(0, placeAbove ? above : below);
+    bar.style.maxHeight = `${available}px`;
     const barY = placeAbove ? above - bar.offsetHeight : y + size + gap;
     bar.style.left = `${barX - x}px`;
     bar.style.top = `${barY - y}px`;
-    bar.style.transformOrigin = `${x + size / 2 - barX}px ${y + size / 2 - barY}px`;
+    // 滚动菜单里的按钮位置不固定，空间不足时直接显示操作区。
+    dock.dataset.direction = commands.scrollHeight > commands.clientHeight ? 'scroll' : placeAbove ? 'up' : 'down';
   }
 
   function position(event: PointerEvent, snap: boolean): Point {

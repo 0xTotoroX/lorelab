@@ -1,5 +1,28 @@
 <aside id="floating-dock" data-expanded="false" aria-label="LoreLab 悬浮操作">
   <div class="dock-pill">
+    <svg class="dock-liquid" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="dock-ink" x2="0" y2="1">
+          <stop stop-color="#343438"/>
+          <stop offset="1" stop-color="#0c0c0d"/>
+        </linearGradient>
+        <filter id="dock-fusion" filterUnits="userSpaceOnUse" x="-8" y="-128" width="64" height="184" color-interpolation-filters="sRGB">
+          <feGaussianBlur stdDeviation="4"/>
+          <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -8"/>
+        </filter>
+      </defs>
+      <g filter="url(#dock-fusion)">
+        <circle cx="24" cy="24" r="17"/>
+        <g class="dock-drop dock-drop-far">
+          <circle cx="24" cy="24" r="23"/>
+          <ellipse cx="24" cy="44" rx="10" ry="16"/>
+        </g>
+        <g class="dock-drop">
+          <circle cx="24" cy="24" r="23"/>
+          <ellipse cx="24" cy="44" rx="10" ry="16"/>
+        </g>
+      </g>
+    </svg>
     <button id="dock-trigger" type="button" aria-label="总结当前页" aria-expanded="false" aria-controls="dock-bar">
       <img data-soot-mark alt="" draggable="false"/>
     </button>

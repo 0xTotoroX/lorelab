@@ -13,8 +13,8 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `shared/prompt.ts`: Gemini 视频及普通网页总结构建器
 - `shared/local-summary.ts`: 受管原生消息连接、任务防重、网页标签页匹配和侧栏会话状态
 - `shared/page-text.ts`: 绑定当前来源 URL 的按需正文读取，可由内容脚本及 executeScript 复用
-- `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆和按钮列避让
-- `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球和两枚圆形按钮
+- `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、按钮列避让和液滴方向
+- `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球、液滴分合动效和两枚圆形按钮
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
 - `entrypoints/page-dock.content.ts`: 顶层网页的煤球、引擎切换、站点可见性以及随侧栏切换的对话操作
