@@ -142,6 +142,26 @@ it('restores the saved Gemini thread without regeneration or sending a prompt', 
   expect(validThread('https://gemini.google.com/app')).toBe(false);
 });
 
+it('checks an already restored draft in its original new-chat frame only on a summary action', async () => {
+  const { src, act, dispatch, dockState } = await mount();
+  const original = element('gemini-frame');
+  const { reply, posted } = handshake();
+  reply({ type: 'FRAME_ROUTE', url: 'https://gemini.google.com/u/1/app' });
+  reply({ type: 'FRAME_DRAFT', dirty: true });
+  await new Promise(r => setTimeout(r, 20));
+  act('new-chat');
+  await vi.waitFor(() => expect(element('status-text').textContent).toContain('草稿'));
+  expect(dispatch).not.toHaveBeenCalled();
+  act('summarize');
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
+  expect(src).toHaveBeenCalledTimes(1);
+  expect(element('gemini-frame')).toBe(original);
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(posted).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'HOST_INJECT_AND_SEND', prompt: '测试总结', resumeOnly: true,
+  }));
+});
+
 it('refuses a stale page action and another tab', async () => {
   const { act, send } = await mount();
   act('summarize', article.url!, 88);

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器 DOM API（Document、MutationObserver、InputEvent、KeyboardEvent）
- * [OUTPUT]: 导出 findGeminiEditor、findGeminiSendButton、isButtonActionable、waitForGeminiEditor、insertPromptIntoEditor、triggerSend
+ * [OUTPUT]: 编辑器定位、已恢复草稿的逐段核对、安全写入和单次发送
  * [POS]: extension/shared 的 Gemini 页面 DOM 适配层，被 gemini.content 调用并由单元测试直接覆盖
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -58,6 +58,39 @@ export function findGeminiEditor(doc: Document): HTMLElement | null {
     }
   }
   return null;
+}
+
+// Quill 把每行放进单独的 p，空行用 <p><br></p>。整框 textContent 会丢掉分段。
+export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
+  if (!prompt.trim()) return false;
+  const lines: string[] = [];
+  for (const node of editor.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (editor.childNodes.length !== 1) return false;
+    } else if (node instanceof HTMLParagraphElement) {
+      if (node.childElementCount && !(node.firstElementChild?.tagName === 'BR'
+          && node.childNodes.length === 1)) return false;
+    } else return false;
+    lines.push(node.textContent ?? '');
+  }
+  return lines.join('\n') === prompt.replace(/\r\n?/g, '\n');
+}
+
+function hasAttachment(editor: HTMLElement): boolean {
+  const composer = editor.closest('input-container') ?? editor;
+  return !!composer.querySelector(
+    'file-preview, uploader-file-preview, attachment-preview, [data-test-id="file-preview"], ' +
+    'rich-textarea img, rich-textarea [contenteditable="false"]',
+  ) || [...composer.querySelectorAll<HTMLInputElement>('input[type="file"]')].some(input => input.files?.length);
+}
+
+export function hasDraft(editor: HTMLElement | null): boolean {
+  return !!editor && (!!editor.textContent?.trim() || hasAttachment(editor));
+}
+
+export function isNewGeminiChat(doc: Document): boolean {
+  return /^\/(?:u\/\d+\/)?app\/?$/.test(doc.location.pathname)
+    && !doc.querySelector('user-query, model-response');
 }
 
 /**
@@ -170,9 +203,9 @@ export function insertPromptIntoEditor(
   editor: HTMLElement,
   prompt: string,
 ): boolean {
-  if (editor.textContent?.trim()) return false;
+  if (hasDraft(editor)) return false;
   editor.focus();
-  if (editor.textContent?.trim()) return false;
+  if (hasDraft(editor)) return false;
 
   const selection = doc.getSelection?.();
   if (selection) {
@@ -200,6 +233,24 @@ export function insertPromptIntoEditor(
   return editor.textContent?.replace(/\s/g, '') === prompt.replace(/\s/g, '');
 }
 
+/** 仅在用户发起总结时调用。已有内容只允许原样复用，绝不拼接、清空或覆盖。 */
+export async function sendSummaryPrompt(
+  doc: Document, editor: HTMLElement, prompt: string, resumeOnly: boolean, isCurrent: () => boolean,
+): Promise<TriggerSendResult> {
+  if (!isCurrent()) return { ok: false, reason: '页面已切换，未发送内容。' };
+  if (!isNewGeminiChat(doc)) return { ok: false, reason: 'Gemini 已进入其他对话，未发送总结。请新建对话后重试。' };
+  const restored = hasDraft(editor);
+  if (resumeOnly && !restored) return { ok: false, reason: '草稿已清空，未重新填入或发送总结。' };
+  if (restored) {
+    if (hasAttachment(editor) || !matchesPrompt(editor, prompt)) {
+      return { ok: false, reason: '输入框里有其他草稿或附件，已保留。请先处理草稿，再点总结。' };
+    }
+  } else if (!insertPromptIntoEditor(doc, editor, prompt)) {
+    return { ok: false, reason: '写入提示词失败，请检查输入框。' };
+  }
+  return triggerSend(doc, editor, 3_000, () => isCurrent() && isNewGeminiChat(doc), restored ? prompt : undefined);
+}
+
 /**
  * 让编辑器先同步输入状态。只提交一次，等 Gemini 清空输入框再报告成功。
  */
@@ -208,9 +259,10 @@ export async function triggerSend(
   editor: HTMLElement,
   timeoutMs = 3_000,
   isCurrent: () => boolean = () => true,
+  restoredPrompt?: string,
 ): Promise<TriggerSendResult> {
-  const draft = editor.textContent?.trim();
-  if (!draft) return { ok: false, reason: '输入框为空' };
+  const draft = editor.innerText ?? editor.textContent;
+  if (!draft?.trim()) return { ok: false, reason: '输入框为空' };
 
   const deadline = Date.now() + timeoutMs;
   let button: HTMLButtonElement | null;
@@ -224,8 +276,9 @@ export async function triggerSend(
   } while (Date.now() < deadline);
 
   if (!isCurrent()) return { ok: false, reason: '页面已切换，未发送内容。' };
-  if (!editor.isConnected || editor.textContent?.replace(/\s/g, '') !== draft.replace(/\s/g, '')) {
-    return { ok: false, reason: '输入内容已变化' };
+  if (!editor.isConnected || hasAttachment(editor) || (editor.innerText ?? editor.textContent) !== draft ||
+      (restoredPrompt !== undefined && !matchesPrompt(editor, restoredPrompt))) {
+    return { ok: false, reason: '输入内容已变化，未发送总结。' };
   }
   if (button) {
     button.click();

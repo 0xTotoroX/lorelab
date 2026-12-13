@@ -206,7 +206,7 @@ async function run(source: SummarySource, mode: SummaryMode) {
     if (!await samePage(source)) return;
     const previous = await lookup(source, mode);
     if (task !== id) return;
-    if (mode === 'gemini' && gemini.hasDraft()) {
+    if (mode === 'gemini' && gemini.hasDraft() && !gemini.canCheckDraft()) {
       showGemini();
       return notice('请先处理 Gemini 中未发送的草稿，再点总结。', true);
     }

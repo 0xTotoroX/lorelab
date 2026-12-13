@@ -63,7 +63,7 @@ export type RuntimeMessage =
 export type HostToFrameMessage =
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_SET_THEME'; dark: boolean }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_CANCEL_SEND'; jobId: string }
-  | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string };
+  | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string; resumeOnly: boolean };
 
 export type FrameToHostMessage =
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_READY' }

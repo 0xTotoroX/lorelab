@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildYouTubeSummaryPrompt } from '../shared/prompt';
 import {
   findGeminiEditor,
   findGeminiSendButton,
   insertPromptIntoEditor,
   isButtonActionable,
+  matchesPrompt,
+  sendSummaryPrompt,
   triggerSend,
   waitForGeminiEditor,
 } from '../shared/geminiDom';
@@ -169,4 +172,90 @@ it('does not submit a prepared prompt after the source changed', async () => {
   const result = await triggerSend(document, editor, 100, () => false);
   expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('页面已切换') });
   expect(clicked).not.toHaveBeenCalled();
+});
+
+describe('Gemini restores a draft into a new conversation', () => {
+  const prompt = buildYouTubeSummaryPrompt('https://www.youtube.com/watch?v=abcDEF12345', '视频');
+  let editor: HTMLElement;
+  let click: ReturnType<typeof vi.fn>;
+  const send = (resumeOnly = false) => sendSummaryPrompt(document, editor, prompt, resumeOnly, () => true);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/u/1/app');
+    document.body.innerHTML = '<input-container><rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea><button aria-label="发送"></button></input-container>';
+    editor = document.querySelector('.ql-editor')!;
+    for (const line of prompt.split('\n')) {
+      const p = document.createElement('p');
+      p.append(line || document.createElement('br'));
+      editor.append(p);
+    }
+    click = vi.fn(() => editor.replaceChildren());
+    document.querySelector('button')!.onclick = click;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    history.replaceState(null, '', '/');
+    document.body.replaceChildren();
+  });
+
+  it.each([false, true])('uses an exact restored prompt once without writing (already open %s)', async resumeOnly => {
+    const input = vi.fn();
+    editor.addEventListener('input', input);
+    const result = send(resumeOnly);
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual({ ok: true });
+    expect(input).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('also inserts and submits the requested prompt once in a blank editor', async () => {
+    editor.replaceChildren();
+    const result = send();
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual({ ok: true });
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('preserves user edits, whitespace, other video links and attachments', async () => {
+    expect(matchesPrompt(editor, prompt.replace('abcDEF12345', 'xyzDEF12345'))).toBe(false);
+    expect(matchesPrompt(editor, prompt.replace('\n\n', '\n'))).toBe(false);
+    expect(matchesPrompt(editor, prompt.replace('核心洞察', '核心 洞察'))).toBe(false);
+    const extra = document.createTextNode('我的补充');
+    editor.appendChild(extra);
+    expect((await send()).ok).toBe(false);
+    expect(editor.lastChild).toBe(extra);
+    extra.remove();
+    editor.parentElement!.append(document.createElement('file-preview'));
+    expect((await send(true)).ok).toBe(false);
+    expect(matchesPrompt(editor, prompt)).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not reinsert a draft that was cleared before checking it', async () => {
+    editor.replaceChildren();
+    expect((await send(true)).ok).toBe(false);
+    expect(editor.textContent).toBe('');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not send when a thread is already open or a previous message exists', async () => {
+    history.replaceState(null, '', '/app/abc');
+    expect((await send()).ok).toBe(false);
+    history.replaceState(null, '', '/app');
+    document.body.append(document.createElement('user-query'));
+    expect((await send()).ok).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it.each(['draft', 'route', 'attachment'])('rechecks the %s immediately before clicking', async change => {
+    const result = send(true);
+    if (change === 'draft') editor.firstElementChild!.append(' ');
+    if (change === 'route') history.replaceState(null, '', '/app/100');
+    if (change === 'attachment') editor.parentElement!.append(document.createElement('file-preview'));
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+  });
 });

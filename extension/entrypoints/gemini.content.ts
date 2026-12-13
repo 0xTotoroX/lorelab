@@ -7,8 +7,8 @@
 
 import {
   findGeminiEditor,
-  insertPromptIntoEditor,
-  triggerSend,
+  hasDraft,
+  sendSummaryPrompt,
   waitForGeminiEditor,
 } from '../shared/geminiDom';
 import {
@@ -51,7 +51,7 @@ export default defineContentScript({
 
     let dirty = false;
     const reportDraft = () => {
-      const next = Boolean(findGeminiEditor(document)?.textContent?.trim());
+      const next = hasDraft(findGeminiEditor(document));
       if (dirty === next) return;
       dirty = next;
       replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_DRAFT', dirty });
@@ -95,7 +95,8 @@ export default defineContentScript({
     }
 
     let sending: string | undefined;
-    const handleInjectAndSend = async (jobId: string, prompt: string) => {
+    const handleInjectAndSend = async (jobId: string, prompt: string, resumeOnly: boolean) => {
+      if (sending === jobId) return;
       sending = jobId;
       const editor = await waitForGeminiEditor(document, 10_000);
       if (ctx.isInvalid || sending !== jobId) return;
@@ -110,26 +111,8 @@ export default defineContentScript({
         return;
       }
 
-      if (editor.textContent?.trim() || document.querySelector('user-query') ||
-          !/^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname)) {
-        reportDraft();
-        replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_SEND_RESULT', jobId, ok: false,
-          reason: 'Gemini 已有草稿或其他对话，请先处理后再重试。' });
-        return;
-      }
-      const inserted = insertPromptIntoEditor(document, editor, prompt);
-      if (!inserted) {
-        replyToHost({
-          source: FRAME_MESSAGE_SOURCE,
-          type: 'FRAME_SEND_RESULT',
-          jobId,
-          ok: false,
-          reason: '写入提示词失败',
-        });
-        return;
-      }
-
-      const sendResult = await triggerSend(document, editor, 3_000, () => ctx.isValid && sending === jobId);
+      const sendResult = await sendSummaryPrompt(document, editor, prompt, resumeOnly,
+        () => ctx.isValid && sending === jobId);
       reportDraft();
       replyToHost({
         source: FRAME_MESSAGE_SOURCE,
@@ -165,7 +148,7 @@ export default defineContentScript({
         typeof data.jobId === 'string' &&
         typeof data.prompt === 'string'
       ) {
-        void handleInjectAndSend(data.jobId, data.prompt);
+        void handleInjectAndSend(data.jobId, data.prompt, data.resumeOnly === true);
       }
     };
 
