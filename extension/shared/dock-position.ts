@@ -45,7 +45,7 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
     const y = Math.max(0, point.y * (height - size));
     dock.style.left = `${inset + x}px`;
     dock.style.top = `${inset + y}px`;
-    // 角落只朝一条边收起，保持半颗煤球可见。
+    // 角落只朝一条边收起，眼睛随可见区域内移。
     if (point.x === 0) dock.dataset.edge = 'left';
     else if (point.x === 1) dock.dataset.edge = 'right';
     else if (point.y === 0) dock.dataset.edge = 'top';

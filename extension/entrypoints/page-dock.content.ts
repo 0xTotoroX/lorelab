@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 网页、站点显示偏好和侧栏状态
- * [OUTPUT]: 固定的智能总结、询问 Gemini 和更多操作；按需读取当前页面
+ * [OUTPUT]: 固定三球与短时任务反馈，按需读取当前页面或选区
  * [POS]: 顶层网页的隔离控件，只响应用户操作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { initDockPosition } from '../shared/dock-position';
-import { readPageText } from '../shared/page-text';
+import { readPageText, readSelection } from '../shared/page-text';
 import markup from '../shared/page-dock.html?raw';
 import style from '../shared/page-dock.css?inline';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
@@ -73,8 +73,33 @@ export default defineContentScript({
       placeDock();
     }
 
+    function clearFeedback() {
+      clearTimeout(noticeTimer);
+      notice.hidden = true;
+      delete dock.dataset.reaction;
+    }
+
+    function feedback(state: 'complete' | 'error', message?: string) {
+      clearFeedback();
+      dock.dataset.reaction = state;
+      if (message) {
+        tip.hidden = true;
+        notice.textContent = message;
+        notice.hidden = false;
+      }
+      noticeTimer = setTimeout(clearFeedback, message ? 2700 : 900);
+    }
+
     function setState(state: DockState) {
+      const previous = dock.dataset.state;
       dock.dataset.state = state;
+      if (state !== previous) {
+        clearFeedback();
+        if (previous === 'busy' || previous === 'sent') {
+          if (state === 'complete') feedback('complete');
+          if (state === 'error') feedback('error', '总结失败，点击查看原因');
+        }
+      }
       const idle = getVideoListingPlatform(location.href) ? '选择视频' : identifyVideo(location.href) ? '总结视频' : '总结当前页';
       const label = { busy: '查看进度', idle, complete: '查看总结', sent: '查看对话', error: '查看失败原因' };
       trigger.setAttribute('aria-label', label[state]);
@@ -117,16 +142,13 @@ export default defineContentScript({
     async function openPanel(action: PagePanelAction) {
       if (requesting) return;
       requesting = true;
-      notice.hidden = true;
+      clearFeedback();
       setMore(false);
       try {
         const result = await chrome.runtime.sendMessage({ type: 'PAGE_PANEL_ACTION', action } satisfies RuntimeMessage);
         if (!result?.ok) throw Error(result?.message ?? '无法打开 LoreLab 侧栏。');
       } catch {
-        notice.textContent = '侧栏未打开，请刷新网页后重试。';
-        notice.hidden = false;
-        clearTimeout(noticeTimer);
-        noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
+        feedback('error', '侧栏未打开，请刷新网页后重试');
       } finally {
         requesting = false;
       }
@@ -138,7 +160,7 @@ export default defineContentScript({
       setExpanded(true);
     }
     function showTip(target: HTMLElement) {
-      if (!menu.hidden || dock.dataset.dragging) return;
+      if (!menu.hidden || !notice.hidden || dock.dataset.dragging) return;
       tip.textContent = target.getAttribute('aria-label');
       const box = target.getBoundingClientRect();
       tip.style.top = `${box.top + box.height / 2 - dock.getBoundingClientRect().top}px`;
@@ -183,6 +205,8 @@ export default defineContentScript({
       } else if (event.key === 'Tab' && !event.shiftKey && event.target === trigger) reveal();
       event.stopPropagation();
     });
+    // 点对话按钮时保留网页上刚选中的文字。仅在用户点「引用当前页」后读取。
+    chat.addEventListener('mousedown', event => event.preventDefault());
     dock.addEventListener('click', event => {
       event.stopPropagation();
       if (!event.isTrusted) return;
@@ -201,7 +225,8 @@ export default defineContentScript({
     };
     const onCapture: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (message, sender, reply) => {
       if (sender.id !== chrome.runtime.id || sender.tab || message?.type !== 'CAPTURE_PAGE_TEXT') return false;
-      reply({ text: readPageText(message.limit, message.url) });
+      const read = message.selectionOnly ? readSelection : readPageText;
+      reply({ text: read(message.limit, message.url) });
       return false;
     };
     chrome.storage.onChanged.addListener(onSettings);

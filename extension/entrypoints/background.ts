@@ -1,17 +1,18 @@
 /**
  * [INPUT]: 网页、封面、快捷键和弹窗发起的用户动作
- * [OUTPUT]: 侧栏一次性领取动作；按当前来源准备 Gemini 材料或启动本地任务
+ * [OUTPUT]: 一次性领取动作，按来源提供选区、正文或字幕，或启动本地任务
  * [POS]: 保留打开侧栏的用户手势。仅允许侧栏索取正文和调用原生主机
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { buildTranscriptPrompt, buildWebpageSummaryPrompt, buildYouTubeSummaryPrompt,
   isSummarizableWebpageUrl, MAX_CONTENT_BYTES } from '../shared/prompt';
 import { collectCaptions, startLocalSummary } from '../shared/local-summary';
-import { readPageText } from '../shared/page-text';
+import { readPageText, readSelection } from '../shared/page-text';
 import { dockState, lookup, selectionKey, sourceFor, updateResult } from '../shared/summary-state';
 import {
   CAPTION_CONSENT, PENDING_JOB_MAX_AGE_MS, pageActionKey, type ActiveTabResult, type CardTarget,
-  type PagePanelAction, type PendingPageAction, type RuntimeMessage, type SummaryDispatchResult,
+  type PagePanelAction, type PendingPageAction, type ReferenceMaterial, type RuntimeMessage,
+  type SummaryDispatchResult, type SummarySource,
 } from '../shared/types';
 import { getVideoListingPlatform, identifyVideo } from '../shared/video';
 
@@ -56,15 +57,42 @@ async function context(tabId?: number): Promise<ActiveTabResult | undefined> {
     isSummarizableWebpage: !video && !listingPlatform && isSummarizableWebpageUrl(url) };
 }
 
-async function captureTabText(tabId: number, url: string) {
+async function captureTabText(tabId: number, url: string, selectionOnly = false) {
   const limit = MAX_CONTENT_BYTES + 1;
-  const response = await chrome.tabs.sendMessage(tabId, { type: 'CAPTURE_PAGE_TEXT', url, limit } satisfies RuntimeMessage,
+  const response = await chrome.tabs.sendMessage(tabId, { type: 'CAPTURE_PAGE_TEXT', url, limit, selectionOnly } satisfies RuntimeMessage,
     { frameId: 0 }).catch(() => undefined) as { text?: string } | undefined;
   if (response) return response.text;
   const results = await chrome.scripting.executeScript({
-    target: { tabId }, func: readPageText, args: [limit, url],
+    target: { tabId }, func: selectionOnly ? readSelection : readPageText, args: [limit, url],
   });
   return results[0]?.result;
+}
+
+async function currentSource(requested: SummarySource) {
+  const tab = await context(requested.tabId);
+  const source = tab && sourceFor(tab, requested);
+  if (source && source.url === requested.url && source.kind === requested.kind && source.pageUrl === requested.pageUrl) {
+    return source;
+  }
+}
+
+async function referenceMaterial(msg: Extract<RuntimeMessage, { type: 'REFERENCE_MATERIAL' }>): Promise<ReferenceMaterial> {
+  const source = await currentSource(msg.source);
+  if (!source) throw Error('当前内容已切换，请重新引用。');
+  if (msg.selectionOnly || source.kind === 'webpage') {
+    const text = await captureTabText(source.tabId, source.pageUrl, msg.selectionOnly)
+      .catch(() => { throw Error('无法读取此页，请刷新网页并检查本站权限。'); });
+    if (!text && !msg.selectionOnly) throw Error('未读到正文，请选中文字后重新引用。');
+    if (text && new TextEncoder().encode(text).length > MAX_CONTENT_BYTES) {
+      throw Error('引用超过 200 KB，请缩小选区后重试。');
+    }
+    return { ok: true, text };
+  }
+  if (source.kind === 'youtube') return { ok: true };
+  if (!msg.allowOnce && !(await chrome.storage.local.get(CAPTION_CONSENT))[CAPTION_CONSENT]) {
+    throw Error('未授权发送 B 站字幕，请重新引用。');
+  }
+  return { ok: true, ...await collectCaptions(source) };
 }
 
 async function currentDockState(tabId: number) {
@@ -78,9 +106,8 @@ async function currentDockState(tabId: number) {
 
 async function prepare(message: Extract<RuntimeMessage, { type: 'SUMMARIZE_CURRENT' }>): Promise<SummaryDispatchResult> {
   const { source: requested, mode, id } = message;
-  const tab = await context(requested.tabId);
-  const source = tab && sourceFor(tab, requested);
-  if (!source || source.url !== requested.url || source.pageUrl !== requested.pageUrl) {
+  const source = await currentSource(requested);
+  if (!source) {
     return { ok: false, message: '当前内容已切换，请重新选择。' };
   }
   const state = await lookup(source, mode);
@@ -162,6 +189,13 @@ export default defineBackground(() => {
       return true;
     }
     if (sender.url?.split('?')[0] !== chrome.runtime.getURL('sidepanel.html')) return false;
+    if (msg.type === 'REFERENCE_MATERIAL') {
+      const bound = new URL(sender.url).searchParams.get('tabId');
+      if (bound && bound !== String(msg.source.tabId)) return false;
+      void referenceMaterial(msg).then(reply, error => reply({ ok: false,
+        message: error instanceof Error ? error.message : '引用失败，请重试。' }));
+      return true;
+    }
     if (msg.type === 'CLAIM_PAGE_PANEL_ACTION') {
       void updatePageAction(msg.tabId, () => claimPageAction(msg.tabId, msg.id, sender.url))
         .then(reply, () => reply(undefined));

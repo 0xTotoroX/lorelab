@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 同步主题、保护草稿、发送并回传已绑定的 Gemini 对话地址
+ * [OUTPUT]: 同步主题、按需引用、保护草稿、发送并回传 Gemini 对话地址
  * [POS]: 仅由侧栏直接嵌入的 Gemini 文档向父窗口移交专用消息端口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,6 +18,7 @@ import {
   type HostToFrameMessage,
 } from '../shared/types';
 import './gemini-panel.css';
+import { createReferenceComposer } from '../shared/reference-composer';
 
 export default defineContentScript({
   matches: ['https://gemini.google.com/*'],
@@ -39,7 +40,9 @@ export default defineContentScript({
       document.documentElement.style.colorScheme = dark ? 'only dark' : 'only light';
     };
     const themeObserver = new MutationObserver(applyTheme);
+    let composer: ReturnType<typeof createReferenceComposer> | undefined;
     ctx.onInvalidated(() => {
+      composer?.destroy();
       themeObserver.disconnect();
       port1.close();
       delete document.documentElement.dataset.lorelabSidepanel;
@@ -64,12 +67,16 @@ export default defineContentScript({
       const url = location.origin + location.pathname;
       if (url !== route) {
         route = url;
+        composer?.routeChanged();
         replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_ROUTE', url });
       }
       reportDraft();
     };
     ctx.addEventListener(window, 'wxt:locationchange', checkEditor);
-    const editorTimer = window.setInterval(() => { if (dirty) reportDraft(); }, 750);
+    const editorTimer = window.setInterval(() => {
+      if (route !== location.origin + location.pathname) checkEditor();
+      else if (dirty) reportDraft();
+    }, 750);
     ctx.onInvalidated(() => clearInterval(editorTimer));
     checkEditor();
 
@@ -124,9 +131,9 @@ export default defineContentScript({
       if (sendResult.ok) trackReply(jobId);
     };
 
-    port1.onmessage = (event: MessageEvent<unknown>) => {
+    port1.onmessage = (event: MessageEvent<HostToFrameMessage>) => {
       if (ctx.isInvalid) return;
-      const data = event.data as Partial<HostToFrameMessage> | null;
+      const data = event.data;
       if (!data || data.source !== HOST_MESSAGE_SOURCE) {
         return;
       }
@@ -134,11 +141,16 @@ export default defineContentScript({
         sending = undefined;
         return;
       }
+      if (data.type === 'HOST_REFERENCE') {
+        void composer?.receive(data);
+        return;
+      }
 
       if (data.type === 'HOST_SET_THEME' && typeof data.dark === 'boolean') {
         dark = data.dark;
         applyTheme();
         document.documentElement.dataset.lorelabSidepanel = '';
+        composer ??= createReferenceComposer(replyToHost);
         themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         return;
       }

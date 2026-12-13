@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 标签页及视频识别结果
- * [OUTPUT]: 页面动作、总结请求、侧栏与 Gemini 的消息协议
+ * [OUTPUT]: 页面动作、总结与引用请求、侧栏与 Gemini 的消息协议
  * [POS]: 扩展各入口共用，跨页面动作只传来源，不带正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -50,22 +50,35 @@ export type SummaryDispatchResult =
   | { ok: true; prompt?: string }
   | { ok: false; message: string; needsPageAccess?: boolean };
 
+export type ReferenceMaterial = { ok: true; text?: string; title?: string } | { ok: false; message: string };
+export type ReferenceRequest = { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_REFERENCE';
+  id: string; action: 'pick' | 'allow' | 'prepare' | 'cancel' | 'sent'; route: string };
+export type ReferenceUpdate = { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_REFERENCE'; id: string } & (
+  | { state: 'ready' | 'consent'; label: string }
+  | { state: 'content'; text: string }
+  | { state: 'error'; message: string }
+  | { state: 'reset' }
+);
+
 export type RuntimeMessage =
   | { type: 'VIDEO_CARD_SUMMARIZE_REQUEST'; url: string; title?: string }
   | { type: 'REGISTER_VIDEO_PANEL' }
   | { type: 'GET_DOCK_STATE' }
   | { type: 'PAGE_PANEL_ACTION'; action: PagePanelAction; tabId?: number; url?: string }
   | { type: 'CLAIM_PAGE_PANEL_ACTION'; tabId: number; id: string }
-  | { type: 'CAPTURE_PAGE_TEXT'; url: string; limit: number }
+  | { type: 'CAPTURE_PAGE_TEXT'; url: string; limit: number; selectionOnly?: boolean }
+  | { type: 'REFERENCE_MATERIAL'; source: SummarySource; selectionOnly: boolean; allowOnce?: boolean }
   | { type: 'GET_ACTIVE_TAB'; tabId?: number }
   | { type: 'SUMMARIZE_CURRENT'; source: SummarySource; mode: SummaryMode; id: string };
 
 export type HostToFrameMessage =
+  | ReferenceUpdate
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_SET_THEME'; dark: boolean }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_CANCEL_SEND'; jobId: string }
   | { source: typeof HOST_MESSAGE_SOURCE; type: 'HOST_INJECT_AND_SEND'; jobId: string; prompt: string; resumeOnly: boolean };
 
 export type FrameToHostMessage =
+  | ReferenceRequest
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_READY' }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_DRAFT'; dirty: boolean }
   | { source: typeof FRAME_MESSAGE_SOURCE; type: 'FRAME_ROUTE'; url: string }

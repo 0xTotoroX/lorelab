@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 当前来源、一次性用户动作和按来源保存的任务状态
- * [OUTPUT]: 全高 Gemini 对话、本地阅读页、授权与失败恢复
+ * [OUTPUT]: 全高 Gemini 对话、按页引用、本地阅读页、授权与失败恢复
  * [POS]: 所有总结入口在此决定查看或生成。发送前再次核对标签和来源
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -13,6 +13,7 @@ import { dockState, isRunning, lookup, selectionKey, sourceFor, summaryKey, upda
 import { identifyVideo } from '../../shared/video';
 import { renderSummaryMarkdown } from './summary-markdown';
 import { connectGemini } from './gemini';
+import { createReferences, rememberReference } from './references';
 
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;
@@ -83,10 +84,11 @@ function showGemini() {
 const gemini = connectGemini((id, thread, answered) => {
   if (latestGemini?.state.id !== id) return;
   const { source, state } = latestGemini;
+  if (state.thread !== thread) void rememberReference(thread, source).catch(() => {});
   state.thread = thread;
   state.phase = answered ? 'complete' : 'sent';
   void updateResult(source, { ...state }).catch(() => notice('无法保存本次对话地址。', true));
-});
+}, createReferences(() => !task && !framePane.hidden ? selected : undefined, samePage));
 
 async function openChat(fresh: boolean) {
   if (task) return notice('正在准备总结，请稍后再打开对话。');
@@ -95,6 +97,7 @@ async function openChat(fresh: boolean) {
 }
 
 function showSource(source?: SummarySource, state?: SummaryState) {
+  if (!framePane.hidden) gemini.clearReference();
   hideNotice();
   panel.hidden = false;
   framePane.hidden = true;
@@ -264,6 +267,7 @@ async function choose(tab: ActiveTabResult, action: PagePanelAction, card?: Card
   const source = card ? sourceFor(tab, card) : selected;
   if (!source) return showSource();
   if (card) {
+    gemini.clearReference();
     selected = source;
     await chrome.storage.session.set({ [selectionKey(tab)]: card });
   }

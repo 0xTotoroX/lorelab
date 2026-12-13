@@ -156,3 +156,39 @@ it('keeps the popup action bound to the page the user clicked on', async () => {
   await new Promise(resolve => handle({ ...req, url: tab.url }, sender, resolve));
   expect(stored['lorelabPageAction:9']).toMatchObject({ url: tab.url, action: 'summarize' });
 });
+
+it('restricts reference material to the bound side panel and verifies URL and bytes on read', async () => {
+  const { tab, handle, read } = await mount('https://example.org/a');
+  const source = { kind: 'webpage', tabId: 9, pageUrl: tab.url, url: tab.url };
+  const msg = { type: 'REFERENCE_MATERIAL', source, selectionOnly: true };
+  const sender = { url: 'chrome-extension://test/sidepanel.html?tabId=9' };
+  expect(handle(msg, { url: tab.url }, vi.fn())).toBe(false);
+  expect(handle(msg, { url: 'chrome-extension://test/sidepanel.html?tabId=3' }, vi.fn())).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  const request = () => new Promise<any>(resolve => handle(msg, sender, resolve));
+  read.mockResolvedValueOnce({ text: '只读选中部分' });
+  expect(await request()).toEqual({ ok: true, text: '只读选中部分' });
+  expect(read).toHaveBeenCalledWith(9, expect.objectContaining({ selectionOnly: true }), { frameId: 0 });
+  read.mockResolvedValueOnce({ text: '中'.repeat(70000) });
+  expect((await request()).message).toContain('200 KB');
+  tab.url += '/another';
+  expect((await request()).message).toContain('切换');
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('asks for captions only with permission and only for the chosen Bilibili part', async () => {
+  const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
+  const { handle, read, postMessage, emit, prefs } = await mount(url);
+  const source = { kind: 'bilibili', url, pageUrl: url, tabId: 9 };
+  const request = (allowOnce: boolean) => new Promise<any>(resolve =>
+    handle({ type: 'REFERENCE_MATERIAL', source, selectionOnly: false, allowOnce },
+      { url: 'chrome-extension://test/sidepanel.html?tabId=9' }, resolve));
+  expect((await request(false)).ok).toBe(false);
+  expect(postMessage).not.toHaveBeenCalled();
+  const response = request(true);
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith({ url, action: 'captions' }));
+  emit({ phase: 'captions', title: '第二讲', url, text: '测试字幕' });
+  expect(await response).toEqual({ ok: true, title: '第二讲', text: '测试字幕' });
+  expect(prefs.lorelabShareBiliCaptions).toBeUndefined();
+  expect(read).not.toHaveBeenCalled();
+});

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 独立 Gemini iframe、账号偏好、专用消息端口
- * [OUTPUT]: 空白对话、一次性发送、按对话地址恢复
+ * [OUTPUT]: 空白对话、一次性发送、按对话地址恢复和引用消息转交
  * [POS]: 只有当前侧栏持有的窗口能接收正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,6 +8,7 @@ import {
   GEMINI_APP_URL, GEMINI_ORIGIN, FRAME_MESSAGE_SOURCE, HOST_MESSAGE_SOURCE,
   type FrameToHostMessage, type HostToFrameMessage,
 } from '../../shared/types';
+import type { createReferences } from './references';
 
 const accountKey = 'gemini-browser-app-url';
 
@@ -39,7 +40,8 @@ export function validThread(raw: string) {
     && !url.username && !url.password && !url.search && !url.hash;
 }
 
-export function connectGemini(onThread: (id: string, url: string, answered: boolean) => void) {
+export function connectGemini(onThread: (id: string, url: string, answered: boolean) => void,
+  references: ReturnType<typeof createReferences>) {
   let frame = document.getElementById('gemini-frame') as HTMLIFrameElement;
   let port: MessagePort | undefined;
   let job: string | undefined;
@@ -58,13 +60,22 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     const candidate = event.ports[0];
     if (event.origin !== GEMINI_ORIGIN || !event.source || event.source !== frame.contentWindow ||
         event.data?.source !== FRAME_MESSAGE_SOURCE || event.data.type !== 'FRAME_READY' || !candidate) return;
+    references.reset();
     port?.close();
     port = candidate;
     candidate.addEventListener('close', () => { if (port === candidate) port = undefined; });
     candidate.onmessage = ({ data }: MessageEvent<FrameToHostMessage>) => {
       if (candidate !== port || data?.source !== FRAME_MESSAGE_SOURCE) return;
       if (data.type === 'FRAME_DRAFT') dirty = data.dirty;
-      if (data.type === 'FRAME_ROUTE') route = data.url;
+      if (data.type === 'FRAME_ROUTE') {
+        route = data.url;
+        references.onRoute(route);
+      }
+      if (data.type === 'FRAME_REFERENCE') {
+        void references.handle(data, update => {
+          if (candidate === port) candidate.postMessage(update);
+        });
+      }
       if (data.type === 'FRAME_SEND_RESULT' && data.jobId === job) {
         result?.(data.ok ? undefined : data.reason || '未确认发送，请检查 Gemini 对话。');
       }
@@ -106,6 +117,7 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
   }
 
   async function send(id: string, prompt: string, check: () => Promise<boolean>) {
+    clearReference();
     const resumeOnly = dirty;
     if (resumeOnly) {
       if (!canCheckDraft()) throw Error('Gemini 中有未发送的草稿，请先处理草稿。');
@@ -135,7 +147,14 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     });
   }
 
+  function clearReference() {
+    references.reset();
+    port?.postMessage({ source: HOST_MESSAGE_SOURCE, type: 'HOST_REFERENCE',
+      id: '', state: 'reset' } satisfies HostToFrameMessage);
+  }
+
   function interrupt() {
+    clearReference();
     generation++;
     if (job && result) port?.postMessage({
       source: HOST_MESSAGE_SOURCE, type: 'HOST_CANCEL_SEND', jobId: job,
@@ -145,5 +164,5 @@ export function connectGemini(onThread: (id: string, url: string, answered: bool
     result?.('页面已切换，请检查原对话。');
   }
 
-  return { open, send, interrupt, canCheckDraft, has: (id: string) => job === id, hasDraft: () => dirty };
+  return { open, send, interrupt, clearReference, canCheckDraft, has: (id: string) => job === id, hasDraft: () => dirty };
 }

@@ -76,7 +76,7 @@ export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
   return lines.join('\n') === prompt.replace(/\r\n?/g, '\n');
 }
 
-function hasAttachment(editor: HTMLElement): boolean {
+export function hasAttachment(editor: HTMLElement): boolean {
   const composer = editor.closest('input-container') ?? editor;
   return !!composer.querySelector(
     'file-preview, uploader-file-preview, attachment-preview, [data-test-id="file-preview"], ' +

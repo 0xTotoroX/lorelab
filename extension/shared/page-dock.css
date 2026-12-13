@@ -29,7 +29,7 @@
     --dock-hover: #414244;
     --dock-shadow: 0 2px 10px #0006;
   }
-  #dock-trigger img { filter: drop-shadow(0 1px 6px #ffffff4d); }
+  #floating-dock #dock-trigger img { filter: brightness(0) drop-shadow(0 1px 5px #ffffff54); }
 }
 
 button {
@@ -61,22 +61,23 @@ svg {
 #dock-notice {
   position: absolute;
   z-index: 1;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 8px);
+  right: calc(100% + 10px);
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
   width: max-content;
   max-width: min(240px, calc(100vw - 32px));
   padding: 8px 12px;
   border-radius: 12px;
   font: 13px/1.5 system-ui, sans-serif;
 }
-#floating-dock[data-edge="left"] #dock-notice { inset-inline: 0 auto; }
-#floating-dock[data-edge="top"] #dock-notice { inset-block: calc(100% + 8px) auto; }
+#floating-dock[data-inward="right"] #dock-notice { right: auto; left: calc(100% + 10px); }
 
 /* 以小煤球为拖动手柄，展开时保留锚点。 */
 #floating-dock {
   --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
   --dock-icon-size: calc(var(--dock-button-size) / 2);
-  --dock-peek-offset: calc(50% + var(--dock-edge-inset));
+  --dock-peek-offset: calc(35% + var(--dock-edge-inset));
   position: absolute;
   pointer-events: auto;
   bottom: 16px;
@@ -84,7 +85,7 @@ svg {
   width: var(--dock-button-size);
   height: var(--dock-button-size);
   user-select: none;
-  transition: translate 160ms ease-out, opacity 160ms ease-out, filter 160ms ease-out;
+  transition: translate 160ms ease-out;
 }
 #floating-dock::before {
   content: "";
@@ -97,10 +98,12 @@ svg {
 #floating-dock[data-edge="right"] { --dock-peek-x: var(--dock-peek-offset); }
 #floating-dock[data-edge="top"] { --dock-peek-y: calc(-1 * var(--dock-peek-offset)); }
 #floating-dock[data-edge="bottom"] { --dock-peek-y: var(--dock-peek-offset); }
-#floating-dock[data-edge][data-expanded="false"]:not([data-dragging], :active, :has(:focus-visible)) {
+#floating-dock[data-edge][data-expanded="false"]:not([data-dragging], [data-reaction], [data-state="busy"], :active, :has(:focus-visible)) {
   translate: var(--dock-peek-x, 0px) var(--dock-peek-y, 0px);
-  opacity: .62;
-  filter: saturate(.55);
+  &[data-edge="left"] { --face-x: 7px; }
+  &[data-edge="right"] { --face-x: -6px; }
+  &[data-edge="top"] { --face-y: 7px; }
+  & .eye { scale: .88; }
 }
 .dock-pill { position: relative; height: 100%; }
 #dock-trigger,
@@ -124,6 +127,7 @@ svg {
 }
 #dock-trigger:hover:not(:disabled),
 #dock-trigger:active:not(:disabled) { background: transparent; }
+#dock-trigger img { filter: brightness(0); }
 #dock-trigger img,
 .dock-action > :is(svg, img) {
   width: var(--dock-icon-size);
@@ -266,7 +270,10 @@ svg {
                     scale 150ms cubic-bezier(.22,1.6,.45,1) calc(var(--launch) + 215ms);
       }
     }
-    &[data-edge][data-expanded="false"] { transition-delay: 300ms; }
+    &[data-edge][data-expanded="false"]:not([data-reaction], [data-state="busy"]) {
+      transition-delay: 300ms;
+      & .eye { transition-delay: 300ms; }
+    }
   }
 }
 
@@ -279,6 +286,7 @@ svg {
 }
 @media (prefers-reduced-motion: reduce) {
   #floating-dock, #dock-trigger { transition: none; }
+  #floating-dock[data-dragging] #dock-trigger { transform: none; }
   .dock-pill button:active:not(:disabled) { transform: none; }
 }
 
@@ -298,6 +306,7 @@ svg {
   height: 27%;
   background: black;
   border-radius: 50%;
+  translate: var(--face-x, 0) var(--face-y, 0);
 }
 .eye + .eye { left: 50%; }
 .eye::before, .eye::after {
@@ -312,15 +321,6 @@ svg {
   background: black;
   translate: var(--look-x, .7px) var(--look-y, -.35px);
 }
-#dock-trigger::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border: 2px solid transparent;
-  border-radius: 50%;
-}
-[data-state="busy"] #dock-trigger::after { border-top-color: var(--ink); border-right-color: var(--ink); }
-[data-state="error"] #dock-trigger::after { border-bottom-color: #df6645; }
 #dock-more, #dock-tip {
   position: absolute;
   z-index: 2;
@@ -379,18 +379,24 @@ svg {
   #dock-more svg { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .eye { transition: translate 160ms ease-out, scale 160ms ease-out; }
   .eye::after { transition: translate 80ms; }
-  [data-expanded="false"]:not([data-dragging]) .eye::before { animation: blink 8.4s infinite; }
-  [data-state="busy"] #dock-trigger::after { animation: orbit 1.2s linear infinite; }
-  [data-state="busy"] #dock-trigger { animation: breathe 2.2s ease-in-out infinite; }
-  [data-state="complete"] #dock-trigger { animation: nod .46s ease-out; }
+  [data-expanded="false"]:not([data-dragging], [data-reaction]) .eye::before { animation: blink 8.4s infinite; }
+  :is([data-state="busy"], [data-state="sent"]):not([data-dragging]) #dock-trigger { animation: breathe 1.8s ease-in-out infinite; }
+  :is([data-state="busy"], [data-state="sent"])[data-expanded="false"]:not([data-dragging]) .eye::after { animation: glance 2.4s ease-in-out infinite; }
+  [data-reaction="complete"] #dock-trigger { animation: nod .46s ease-out 120ms; }
+  [data-reaction="error"] #dock-trigger { animation: shake .42s ease-out 130ms; }
+  [data-reaction="error"] .eye::before { animation: squint 1.2s ease-out; }
+  [data-reaction="error"] .eye::after { translate: 0 1.7px; }
   #dock-more button { animation: unfold .22s cubic-bezier(.2,.8,.28,1.18) backwards; }
   #dock-more button:nth-child(2) { animation-delay: 35ms; }
   #dock-more button:nth-child(3) { animation-delay: 70ms; }
   #dock-tip { animation: reveal-tip 100ms 230ms backwards; }
 }
 @keyframes blink { 0%, 76%, 78%, 100% { scale: 1; } 77% { scale: 1 .05; } }
-@keyframes orbit { to { rotate: 1turn; } }
+@keyframes glance { 0%, 100% { translate: -2px -1px; } 50% { translate: 2px -1px; } }
+@keyframes shake { 25%, 75% { rotate: -7deg; } 50% { rotate: 7deg; } }
+@keyframes squint { 15%, 75% { scale: 1 .6; } }
 @keyframes breathe { 50% { scale: .93; } }
 @keyframes nod { 40% { translate: 0 -4px; } 75% { translate: 0 1px; } }
 @keyframes unfold { from { opacity: 0; scale: .47 .8; } }
