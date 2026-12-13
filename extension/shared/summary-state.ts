@@ -16,6 +16,7 @@ export interface SummaryState {
   markdown?: string;
   thread?: string;
   message?: string;
+  failedAt?: 'collecting' | 'sending';
   needsPageAccess?: boolean;
 }
 

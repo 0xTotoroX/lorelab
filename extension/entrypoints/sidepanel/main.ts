@@ -102,10 +102,15 @@ function showSource(source?: SummarySource, state?: SummaryState) {
   panel.dataset.phase = state?.phase ?? 'idle';
   const video = source && identifyVideo(source.url);
   const part = video?.platform === 'bilibili' && video.url ? `第 ${video.part} P` : '';
+  const captions = source?.kind === 'bilibili' && state?.mode !== 'lorelab-local'
+    && (!state || state.phase === 'collecting' || state.failedAt === 'collecting');
+  const title = state?.title || source?.title;
+  const displayTitle = source?.kind === 'bilibili' ? title?.replace(/\s*[_-]哔哩哔哩_bilibili\s*$/i, '') : title;
   element('source-title').textContent = source
-    ? state?.title || source.title || source.url : active?.listingPlatform ? '选择要总结的视频' : '当前页面无法总结';
+    ? displayTitle || source.url : active?.listingPlatform ? '选择要总结的视频' : '当前页面无法总结';
   element('source-detail').textContent = source ? [
-    new URL(source.url).hostname, part, state?.mode === 'lorelab-local' ? '本地总结 · Codex' : 'Gemini',
+    source.kind === 'bilibili' ? 'B 站' : new URL(source.url).hostname, part,
+    captions ? 'LoreLab 字幕' : state?.mode === 'lorelab-local' ? '本地总结 · Codex' : 'Gemini',
   ].filter(Boolean).join(' · ') : active?.listingPlatform ? '鼠标移到视频封面，点击左上角的小煤球' :
     (active?.video?.url === null ? active.video.reason : '请打开网页或视频');
   const messages = {
@@ -239,6 +244,7 @@ async function run(source: SummarySource, mode: SummaryMode) {
     if (task === id) hideNotice();
   } catch (error) {
     if (!state) return report(error);
+    if (state.phase === 'collecting' || state.phase === 'sending') state.failedAt = state.phase;
     state.phase = 'error';
     state.message = reason(error);
     await updateResult(source, state).catch(() => {});

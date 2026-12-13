@@ -165,7 +165,7 @@ it('does not reprocess a previous listing selection with the edge button', async
 
 it('keeps the local result for the selected part and asks before sharing a new part', async () => {
   const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
-  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const tab = { ...article, title: '课程_哔哩哔哩_bilibili', url, video: identifyVideo(url), isSummarizableWebpage: false };
   const { navigate, act, dispatch, prefs } = await mount(tab, { ...saved, mode: 'lorelab-local',
     thread: undefined, title: '第二节', markdown: '# 第二节\n\n正文' });
   expect(element('source-detail').textContent).toContain('第 2 P');
@@ -182,6 +182,8 @@ it('keeps the local result for the selected part and asks before sharing a new p
   expect(prefs.lorelabShareBiliCaptions).toBe(true);
   expect(dispatch.mock.calls[0][0].source.url).toBe(next);
   expect(element('local-status').textContent).toBe('未找到字幕');
+  expect(element('source-detail').textContent).toBe('B 站 · 第 3 P · LoreLab 字幕');
+  expect(element('source-title').textContent).toBe('课程');
   navigate(url);
   await vi.waitFor(() => expect(element('local-result').hidden).toBe(false));
   expect(element('source-title').textContent).toBe('第二节');
@@ -244,5 +246,6 @@ it('stops a pending send if subtitle consent is revoked before Gemini loads', as
   prefs.lorelabShareBiliCaptions = false;
   const { posted } = handshake();
   await vi.waitFor(() => expect(element('summary-pane').dataset.phase).toBe('error'));
+  expect(element('source-detail').textContent).toContain('Gemini');
   expect(posted).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND' }));
 });

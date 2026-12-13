@@ -148,33 +148,81 @@ def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path)
         raise SummaryError("无法读取 Codex 的总结，请检查本机 Codex CLI。") from exc
 
 
-def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: Path, *, captions_only: bool = False) -> None:
-    emit("collecting")
+def preparation_error(result: dict) -> dict:
+    for item in (result.get("data") or {}).get("items", []):
+        for error in item.get("errors", []):
+            if error.get("message"):
+                return error
+    return result
+
+
+def bridge_needed(error: dict) -> bool:
+    # 自动采集在浏览器连接不可用时可能只返回最后一个来源的登录错误。
+    message = str(error.get("message") or "")
+    reason = (error.get("details") or {}).get("reason")
+    if reason:
+        return reason == "bridge_unavailable"
+    return (
+        ("yt-dlp" in message and "需要登录" in message)
+        or "OpenCLI Browser Bridge" in message
+        or "OpenCLI 守护进程未运行" in message
+        or "OpenCLI 与正在运行的守护进程版本不同" in message
+    )
+
+
+def connect_bilibili_browser(lorelab: str, cwd: Path) -> None:
+    result = lorelab_json(
+        [lorelab, "tool", "soota", "--", "runtime", "connect", "--json"],
+        cwd=cwd, timeout=60, action="连接浏览器",
+    )
+    if result.get("ok") and (result.get("data") or {}).get("extension_connected") is True:
+        return
+    if "仍有会话" in str(result.get("message")):
+        raise SummaryError("浏览器连接正在被其他任务使用，请等任务结束后重试。")
+    raise SummaryError("LoreLab 未能连接浏览器。请确认已登录 B 站的浏览器中启用了 OpenCLI 扩展，再点重试。")
+
+
+def prepare_source(lorelab: str, url: str, source: str | Webpage, cwd: Path) -> dict:
     action = "字幕采集"
-    prepare_args = [lorelab, "content", "prepare-summary"]
+    args = [url]
+    is_bv = isinstance(source, str) and source.startswith("bilibili:video:BV")
     if isinstance(source, Webpage):
         # Only read the browser snapshot. Never let a page URL select a network or filesystem target.
         snapshot = cwd / "webpage.txt"
         snapshot.write_bytes(source.text.encode("utf-8"))
-        prepare_args += [str(snapshot), "--provider", "local"]
+        args = [str(snapshot), "--provider", "local"]
         action = "网页正文提取"
-    else:
-        prepare_args.append(url)
-        if url.startswith("https://www.bilibili.com/") and "?p=" in url:
-            prepare_args += ["--provider", "opencli", "--source-id", source]
-    prepared = lorelab_json(
-        [*prepare_args, "--max-cost", "0", "--json"], cwd=cwd, timeout=240, action=action,
-    )
-    if prepared.get("code") != "waiting_summary":
-        items = (prepared.get("data") or {}).get("items", [])
-        for item in items:
-            for error in item.get("errors", []):
-                if error.get("message"):
-                    raise SummaryError(f"{action}失败。{str(error['message'])[:300]}")
-        message = prepared.get("message") or f"{action}失败。"
-        raise SummaryError(str(message)[:350])
+    elif url.startswith("https://www.bilibili.com/") and "?p=" in url:
+        args += ["--provider", "opencli", "--source-id", source]
 
-    data = prepared["data"]
+    def prepare(options: list[str]) -> dict:
+        return lorelab_json(
+            [lorelab, "content", "prepare-summary", *options, "--max-cost", "0", "--json"],
+            cwd=cwd, timeout=240, action=action,
+        )
+
+    prepared = prepare(args)
+    if is_bv and prepared.get("code") != "waiting_summary" and bridge_needed(preparation_error(prepared)):
+        # OpenCLI 仅支持 BV。连接恢复后只重取一次同一分 P 的字幕，不重放总结或发送。
+        connect_bilibili_browser(lorelab, cwd)
+        prepared = prepare([url, "--provider", "opencli", "--source-id", source])
+    if prepared.get("code") != "waiting_summary":
+        error = preparation_error(prepared)
+        message = str(error.get("message") or "请稍后重试。")
+        if is_bv:
+            if bridge_needed(error):
+                raise SummaryError("浏览器连接未恢复，请检查 OpenCLI 扩展后重试。")
+            if (error.get("details") or {}).get("reason") == "login_required" or "登录" in message:
+                raise SummaryError("B 站需要登录才能读取字幕。请在连接 OpenCLI 的浏览器中登录 B 站，再点重试。")
+            if "已确认没有可采集的字幕轨道" in message:
+                raise SummaryError("B 站当前分 P 没有可用字幕，无法生成视频总结。")
+        raise SummaryError(f"{action}失败。{message[:300]}")
+    return prepared["data"]
+
+
+def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: Path, *, captions_only: bool = False) -> None:
+    emit("collecting")
+    data = prepare_source(lorelab, url, source, cwd)
     request_path = Path(data["summary_request"])
     request = json.loads(request_path.read_text(encoding="utf-8"))
     extraction = json.loads(Path(data["extraction"]).read_text(encoding="utf-8"))

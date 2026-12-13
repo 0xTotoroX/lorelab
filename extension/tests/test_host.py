@@ -16,6 +16,8 @@ sys.path.pop(0)
 
 URL = "https://www.bilibili.com/video/BV1C3tAegE3u?p=2"
 SOURCE_ID = "bilibili:video:BV1C3tAegE3u-p2"
+CONNECTED = {"ok": True, "data": {"extension_connected": True}}
+PUBLIC_LOGIN = {"code": "auth_budget", "message": "B 站字幕需要登录；请检查 yt-dlp 使用的浏览器 Cookie。"}
 
 
 def read(payload):
@@ -34,9 +36,10 @@ class NativeHostTests(unittest.TestCase):
         self.extraction = self.cwd / "extraction.json"
         self.fixture()
         self.cli = self.mock("lorelab_json")
+        self.ready = {"code": "waiting_summary", "data": {
+            "summary_request": str(self.request), "extraction": str(self.extraction)}}
         self.cli.side_effect = [
-            {"code": "waiting_summary", "data": {
-                "summary_request": str(self.request), "extraction": str(self.extraction)}},
+            self.ready,
             {"ok": True, "data": {"summary_markdown": "本地结果"}},
         ]
         self.codex = self.mock("summarize_with_codex")
@@ -74,6 +77,62 @@ class NativeHostTests(unittest.TestCase):
         self.assertEqual(args[3:], [URL, "--provider", "opencli", "--source-id", SOURCE_ID, "--max-cost", "0", "--json"])
         self.codex.assert_not_called()
         self.emit.assert_called_with("captions", url=URL, title="第二讲", text="开头\n结尾")
+
+    def test_public_login_failure_recovers_first_part_once_using_browser(self):
+        url = URL.split("?")[0]
+        identity = SOURCE_ID.removesuffix("-p2")
+        self.fixture(identity)
+        self.cli.side_effect = [
+            {"code": "blocked", "data": {"items": [{"errors": [PUBLIC_LOGIN]}]}}, CONNECTED, self.ready,
+        ]
+        host.run_summary("lorelab", "codex", url, identity, self.cwd, captions_only=True)
+        calls = [call.args[0] for call in self.cli.call_args_list]
+        self.assertEqual(calls[0][3:], [url, "--max-cost", "0", "--json"])
+        self.assertEqual(calls[1], ["lorelab", "tool", "soota", "--", "runtime", "connect", "--json"])
+        self.assertEqual(calls[2][3:], [url, "--provider", "opencli", "--source-id", identity,
+                                        "--max-cost", "0", "--json"])
+        self.emit.assert_called_with("captions", url=url, title="第二讲", text="开头\n结尾")
+        self.codex.assert_not_called()
+
+    def test_disconnected_bridge_retries_same_part_but_never_replays_model(self):
+        error = {"code": "provider_unavailable", "message": "OpenCLI Browser Bridge 扩展未连接。"}
+        self.cli.side_effect = [error, CONNECTED, self.ready, {"ok": True, "data": {"summary_markdown": "结果"}}]
+        self.run_host(captions_only=False)
+        self.assertEqual(self.cli.call_args_list[0], self.cli.call_args_list[2])
+        self.codex.assert_called_once()
+        self.assertIn("write-summary", self.cli.call_args.args[0])
+
+    def test_stops_on_unavailable_bridge_or_failed_retry(self):
+        for results in ([PUBLIC_LOGIN, {"ok": True, "data": {"extension_connected": False}}],
+                        [PUBLIC_LOGIN, CONNECTED, PUBLIC_LOGIN]):
+            with self.subTest(attempts=len(results)):
+                self.cli.reset_mock()
+                self.cli.side_effect = results
+                with self.assertRaisesRegex(host.SummaryError, "连接") as caught:
+                    self.run_host()
+                self.assertNotIn("Cookie", str(caught.exception))
+                self.assertEqual(self.cli.call_count, len(results))
+                self.codex.assert_not_called()
+
+    def test_no_reconnect_for_missing_track_or_actual_account_error(self):
+        for failure, hint in [
+            ({"message": "已确认没有可采集的字幕轨道；未下载音频或自动转写。"}, "当前分 P 没有可用字幕"),
+            ({"message": "OpenCLI 需要有效的网站登录状态。", "details": {"reason": "login_required"}}, "登录 B 站"),
+        ]:
+            with self.subTest(hint=hint):
+                self.cli.reset_mock()
+                self.cli.side_effect = [failure]
+                with self.assertRaisesRegex(host.SummaryError, hint):
+                    self.run_host()
+                self.cli.assert_called_once()
+                self.codex.assert_not_called()
+
+    def test_youtube_never_tries_bilibili_recovery(self):
+        self.cli.side_effect = [{"message": "yt-dlp 需要登录"}]
+        with self.assertRaises(host.SummaryError):
+            host.run_summary("lorelab", "codex", "https://www.youtube.com/watch?v=abcDEF12345",
+                             "youtube:video:abcDEF12345", self.cwd)
+        self.cli.assert_called_once()
 
     def test_rejects_other_part(self):
         self.fixture(SOURCE_ID.replace("-p2", "-p3"))

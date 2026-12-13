@@ -61,7 +61,9 @@ npm run dev
 
 升级开发版时重新构建，在 `chrome://extensions/` 重新加载扩展，再刷新要显示煤球的已打开网页。扩展 ID、源码位置或 CLI 安装路径变化后重新登记。快捷键可在 `chrome://extensions/shortcuts` 修改。
 
-B 站需要登录才能获取的字幕走 Soota 的已有 OpenCLI 浏览器连接。多 P 需要支持 `prepare-summary --source-id` 的 LoreLab CLI 及 `bilibili video/subtitle --page` 的受管 OpenCLI，分 P 字幕分别保存。若浏览器已登录而 Soota 仍提示字幕需要登录，先运行 `lorelab tool soota -- runtime connect --json`，等 `extension_connected` 为 `true` 后重试。
+B 站需要登录才能获取的字幕使用 Soota 的 OpenCLI 浏览器连接。多 P 需要支持 `prepare-summary --source-id` 的 LoreLab CLI 及 `bilibili video/subtitle --page` 的受管 OpenCLI，分 P 字幕分别保存。
+
+BV 视频遇到 yt-dlp 要求登录或 OpenCLI 断连时，扩展会尝试连接浏览器。连接成功后，只重取一次原分 P 的字幕，仍使用零付费额度。没有字幕、需要登录 B 站或浏览器连接被其他任务占用时，按照侧栏提示处理。若一直无法连接，确认登录 B 站的浏览器已启用 OpenCLI 扩展，运行 `lorelab tool soota -- runtime connect --json` 核对 `extension_connected` 是否为 `true`。连接成功只表示可以访问浏览器，仍需核对原视频的字幕能否返回。
 
 浏览器启动的进程如果读不到 Soota 原来配置的代理节点，可先核验现有本机代理的实际监听地址，存入临时环境变量，再给登记命令加 `--capture-proxy-env VARIABLE`。该地址只用于这个桥接进程，保存在用户可读的启动文件里，Soota 的常规设置仍由其自身管理。
 

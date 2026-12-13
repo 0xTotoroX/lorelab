@@ -33,7 +33,7 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini �
 - `public/icon/{16,32,48,128}.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球多尺寸 PNG 图标（无白底框）
 - `public/icon/soot-mark.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球 `128×128` 标识（用于页内悬浮入口、空状态和两站煤球按钮）
 - `native/install.py`: 在用户选定浏览器登记固定扩展 ID 的原生消息主机，无 Codex 时仅启用字幕提取
-- `native/host.py`: 验证 YouTube 或 B 站视频身份与网页正文快照，单独提取字幕，或编排 LoreLab 提取、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
+- `native/host.py`: 验证视频身份与网页正文快照，处理 B 站浏览器重连与同分 P 字幕重取，单独返回字幕或编排 LoreLab 提取、Codex 总结和校验
 - `native/public_captions.py`: 可选的 yt-dlp 公开字幕入口，使用原参数和出口，关闭浏览器 Cookie 库读取
 - `tests/`: Vitest 检查网页、封面、总结状态和 Gemini 消息，Python unittest 检查原生消息、分 P 与字幕边界
 - `package.json` / `package-lock.json`: 扩展子包 npm 依赖与版本锁
