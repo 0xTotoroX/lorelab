@@ -5,3 +5,12 @@ html[data-lorelab-sidepanel] chat-app .main-content,
 html[data-lorelab-sidepanel] input-container.input-gradient {
   background: transparent !important;
 }
+
+/* 仅收起回答提示。窄屏下 Gemini 自行隐藏外层，沿用原有输入框间距。 */
+html[data-lorelab-sidepanel] input-container > hallucination-disclaimer:has(> .capabilities-disclaimer) {
+  height: max(14px, env(safe-area-inset-bottom)) !important;
+
+  & > .capabilities-disclaimer {
+    display: none !important;
+  }
+}
