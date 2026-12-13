@@ -14,20 +14,19 @@
         <span>在此网站显示煤球 <small id="site"></small></span>
         <input id="show-dock" type="checkbox" role="switch" disabled/>
       </label>
-      <div class="engines" aria-label="默认总结引擎">
-        <label class="setting">
-          <span>网页总结</span>
-          <select id="webpage-mode" disabled><option value="gemini">Gemini</option><option value="lorelab-local">Soota</option></select>
-        </label>
-        <label class="setting">
-          <span>YouTube 总结</span>
-          <select id="youtube-mode" disabled><option value="gemini">Gemini</option><option value="lorelab-local">Soota</option></select>
-        </label>
-      </div>
+      <label class="setting">
+        <span>允许发送 B 站字幕给 Gemini</span>
+        <input id="share-captions" type="checkbox" role="switch" disabled/>
+      </label>
       <div class="panel-actions">
-        <button id="open-panel" type="button" disabled>打开侧栏</button>
-        <button id="new-chat" type="button" hidden>新对话</button>
+        <button id="open-panel" type="button" disabled>打开 Gemini</button>
+        <button id="summarize" type="button" disabled>智能总结</button>
       </div>
+      <div class="panel-actions secondary">
+        <button id="local" type="button" disabled>本地总结</button>
+        <button id="new-chat" type="button" disabled>新建对话</button>
+      </div>
+      <p class="privacy">本地总结通过本机 Codex 将正文或字幕发送给模型服务。</p>
       <p id="notice" role="status" hidden></p>
     </main>
     <script type="module" src="./main.ts"></script>

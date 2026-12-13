@@ -2,7 +2,7 @@
 
 > L2 | 父级: ../AGENTS.md
 
-WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTube 和普通网页的 LoreLab / Gemini 双引擎总结、B 站本地字幕总结。独立维护 npm lockfile，不并入 Python CLI / Skill 安装或组件同步链路。
+WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini 为默认对话和总结入口，LoreLab 补充 B 站字幕和按需本地总结。独立维护 npm lockfile，不并入 Python CLI / Skill 安装或组件同步链路。
 
 ## 成员清单
 
@@ -10,18 +10,20 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `shared/youtube.ts`: YouTube 视频链接识别与标准 watch URL 规范化工具
 - `shared/video.ts`: 视频站与列表识别、B 站分 P 规范化
 - `shared/cover-summary.ts`: 两站封面煤球的样式、悬停与点击行为，以及异步列表更新
-- `shared/prompt.ts`: Gemini 视频及普通网页总结构建器
-- `shared/local-summary.ts`: 受管原生消息连接、任务防重、网页标签页匹配和侧栏会话状态
+- `shared/prompt.ts`: Gemini 视频链接、字幕及普通网页的提示词构建器
+- `shared/local-summary.ts`: 受管原生消息连接、字幕交接和本地总结进度
+- `shared/summary-state.ts`: 当前来源、列表选择、单篇任务状态和会话内结果恢复
 - `shared/page-text.ts`: 绑定当前来源 URL 的按需正文读取，可由内容脚本及 executeScript 复用
 - `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、按钮列避让和液滴方向
-- `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球、液滴分合动效和两枚圆形按钮
+- `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球表情、液滴分合动效、对话按钮和更多操作菜单
 - `shared/geminiDom.ts`: Gemini 网页编辑器定位、安全写入与发送按钮/回车提交封装
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
-- `entrypoints/page-dock.content.ts`: 顶层网页的煤球、引擎切换、站点可见性以及随侧栏切换的对话操作
-- `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关、默认总结引擎与对话操作
+- `entrypoints/page-dock.content.ts`: 顶层网页的固定总结、对话和更多入口、站点可见性、眼神跟随与状态提示
+- `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关、字幕授权与快捷操作
 - `entrypoints/sidepanel/index.html`: 来源、总结和对话入口、本地结果及 Gemini 对话
 - `entrypoints/sidepanel/style.css`: 深浅主题、状态提示和长文阅读排版
-- `entrypoints/sidepanel/main.ts`: 领取当前标签页操作，展示本地结果，连接网页煤球并与内嵌 Gemini 握手发送
+- `entrypoints/sidepanel/main.ts`: 领取当前标签页操作，管理来源、授权、总结与结果恢复，连接网页煤球
+- `entrypoints/sidepanel/gemini.ts`: Gemini 账号选择、专用端口握手、草稿保护与对话恢复
 - `entrypoints/sidepanel/summary-markdown.ts`: 禁用原始 HTML、图片和链接的本地总结 Markdown 渲染
 - `entrypoints/gemini.content.ts`: 校验直接父窗口为扩展后向侧栏移交当前 Gemini 文档的 MessagePort，同步主题并处理总结请求
 - `entrypoints/gemini-panel.css`: 透出浏览器侧栏底色，只应用于完成侧栏握手的 Gemini 页面
@@ -30,10 +32,10 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展支持 YouTub
 - `public/rules.json`: MV3 `declarativeNetRequest` 静态规则，仅对 `sub_frame` 移除 `gemini.google.com` 防嵌入响应头
 - `public/icon/{16,32,48,128}.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球多尺寸 PNG 图标（无白底框）
 - `public/icon/soot-mark.png`: 满占画布纯黑透明底 1.75× 放大眼 G3 小煤球 `128×128` 标识（用于页内悬浮入口、空状态和两站煤球按钮）
-- `native/install.py`: 在用户选定浏览器登记固定扩展 ID 的原生消息主机
-- `native/host.py`: 验证 YouTube 或 B 站视频身份与网页正文快照，编排 LoreLab 提取、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
+- `native/install.py`: 在用户选定浏览器登记固定扩展 ID 的原生消息主机，无 Codex 时仅启用字幕提取
+- `native/host.py`: 验证 YouTube 或 B 站视频身份与网页正文快照，单独提取字幕，或编排 LoreLab 提取、Codex 总结和 LoreLab 校验，逐阶段回传侧栏
 - `native/public_captions.py`: 可选的 yt-dlp 公开字幕入口，使用原参数和出口，关闭浏览器 Cookie 库读取
-- `tests/`: URL、Gemini 提示词和 DOM 适配，以及本地总结安全渲染的 Vitest 检查
+- `tests/`: Vitest 检查网页、封面、总结状态和 Gemini 消息，Python unittest 检查原生消息、分 P 与字幕边界
 - `package.json` / `package-lock.json`: 扩展子包 npm 依赖与版本锁
 - `wxt.config.ts` / `tsconfig.json` / `vitest.config.ts`: WXT Manifest V3 配置、严格 TypeScript 配置与 happy-dom 测试配置
 - `README.md`: 构建、测试与加载到 Ego Lite 的使用说明

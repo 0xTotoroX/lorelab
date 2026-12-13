@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖 shared/geminiDom 的编辑器定位、安全写入与发送工具，以及 shared/types 的跨框架消息契约
- * [OUTPUT]: 在扩展内嵌 Gemini 中同步主题、透出侧栏底色、写入并发送提示词
+ * [OUTPUT]: 同步主题、保护草稿、发送并回传已绑定的 Gemini 对话地址
  * [POS]: 仅由侧栏直接嵌入的 Gemini 文档向父窗口移交专用消息端口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
 import {
+  findGeminiEditor,
   insertPromptIntoEditor,
   triggerSend,
   waitForGeminiEditor,
@@ -48,9 +49,56 @@ export default defineContentScript({
       if (ctx.isValid) port1.postMessage(msg);
     };
 
-    const handleInjectAndSend = async (jobId: string, prompt: string) => {
-      const editor = await waitForGeminiEditor(document, 10_000);
+    let dirty = false;
+    const reportDraft = () => {
+      const next = Boolean(findGeminiEditor(document)?.textContent?.trim());
+      if (dirty === next) return;
+      dirty = next;
+      replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_DRAFT', dirty });
+    };
+    ctx.addEventListener(document, 'input', reportDraft, true);
+    // Gemini 清空编辑器不一定触发 input，单页切换历史会话也不会重载 iframe。
+    let route = '';
+    const checkEditor = () => {
       if (ctx.isInvalid) return;
+      const url = location.origin + location.pathname;
+      if (url !== route) {
+        route = url;
+        replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_ROUTE', url });
+      }
+      reportDraft();
+    };
+    ctx.addEventListener(window, 'wxt:locationchange', checkEditor);
+    const editorTimer = window.setInterval(() => { if (dirty) reportDraft(); }, 750);
+    ctx.onInvalidated(() => clearInterval(editorTimer));
+    checkEditor();
+
+    // 只绑定发送后创建的首个会话，不跟随后续手动切换的历史对话。
+    function trackReply(jobId: string) {
+      let thread: string | undefined;
+      const deadline = Date.now() + 240_000;
+      const observe = () => {
+        if (Date.now() > deadline) { clearInterval(timer); return; }
+        const url = location.origin + location.pathname;
+        if (!/^\/(?:u\/\d+\/)?app\/[a-zA-Z0-9_-]+\/?$/.test(location.pathname)) return;
+        if (thread && thread !== url) { clearInterval(timer); return; }
+        const answered = Boolean(document.querySelector('model-response')?.textContent?.trim() &&
+          !document.querySelector('button[aria-label*="停止"], button[aria-label*="Stop" i], .stop-container button'));
+        if (thread && !answered) return;
+        thread = url;
+        replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_THREAD', jobId, url, answered });
+        if (answered) clearInterval(timer);
+      };
+      const timer = window.setInterval(observe, 500);
+      ctx.onInvalidated(() => clearInterval(timer));
+      observe();
+    }
+
+    let sending: string | undefined;
+    const handleInjectAndSend = async (jobId: string, prompt: string) => {
+      sending = jobId;
+      const editor = await waitForGeminiEditor(document, 10_000);
+      if (ctx.isInvalid || sending !== jobId) return;
       if (!editor) {
         replyToHost({
           source: FRAME_MESSAGE_SOURCE,
@@ -62,6 +110,13 @@ export default defineContentScript({
         return;
       }
 
+      if (editor.textContent?.trim() || document.querySelector('user-query') ||
+          !/^\/(?:u\/\d+\/)?app\/?$/.test(location.pathname)) {
+        reportDraft();
+        replyToHost({ source: FRAME_MESSAGE_SOURCE, type: 'FRAME_SEND_RESULT', jobId, ok: false,
+          reason: 'Gemini 已有草稿或其他对话，请先处理后再重试。' });
+        return;
+      }
       const inserted = insertPromptIntoEditor(document, editor, prompt);
       if (!inserted) {
         replyToHost({
@@ -74,7 +129,8 @@ export default defineContentScript({
         return;
       }
 
-      const sendResult = await triggerSend(document, editor, 3_000);
+      const sendResult = await triggerSend(document, editor, 3_000, () => ctx.isValid && sending === jobId);
+      reportDraft();
       replyToHost({
         source: FRAME_MESSAGE_SOURCE,
         type: 'FRAME_SEND_RESULT',
@@ -82,12 +138,17 @@ export default defineContentScript({
         ok: sendResult.ok,
         reason: sendResult.reason,
       });
+      if (sendResult.ok) trackReply(jobId);
     };
 
     port1.onmessage = (event: MessageEvent<unknown>) => {
       if (ctx.isInvalid) return;
       const data = event.data as Partial<HostToFrameMessage> | null;
       if (!data || data.source !== HOST_MESSAGE_SOURCE) {
+        return;
+      }
+      if (data.type === 'HOST_CANCEL_SEND' && sending === data.jobId) {
+        sending = undefined;
         return;
       }
 

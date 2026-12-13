@@ -1,656 +1,348 @@
 /**
- * [INPUT]: 后台任务调度、本地总结状态、当前标签页、Gemini 普通标签页的账号路径与内嵌对话的专用消息端口
- * [OUTPUT]: 侧栏总结与全高 Gemini 对话，连接网页煤球的对话操作
- * [POS]: extension/entrypoints/sidepanel 的主控制器，与 background 和 gemini.content 协同工作
+ * [INPUT]: 当前来源、一次性用户动作和按来源保存的任务状态
+ * [OUTPUT]: 全高 Gemini 对话、本地阅读页、授权与失败恢复
+ * [POS]: 所有总结入口在此决定查看或生成。发送前再次核对标签和来源
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-
 import {
-  getLocalSummaryForTab,
-  LOCAL_SUMMARY_STORAGE_KEY,
-  type LocalSummaryState,
-} from '../../shared/local-summary';
-import { identifyVideo } from '../../shared/video';
-import {
-  DOCK_CHAT_PORT,
-  type ChatPanelState,
-  FRAME_MESSAGE_SOURCE,
-  GEMINI_APP_URL,
-  GEMINI_ORIGIN,
-  HOST_MESSAGE_SOURCE,
-  PENDING_JOB_MAX_AGE_MS,
-  PENDING_JOB_STORAGE_KEY,
-  pageActionKey,
-  type PendingPageAction,
-  WEBPAGE_MODE_STORAGE_KEY,
-  YOUTUBE_MODE_STORAGE_KEY,
-  type ActiveTabResult,
-  type FrameToHostMessage,
-  type HostToFrameMessage,
-  type RuntimeMessage,
-  type SummarizeJob,
-  type SummaryDispatchResult,
-  type SummaryMode,
+  CAPTION_CONSENT, DOCK_CHAT_PORT, pageActionKey, type ActiveTabResult, type CardTarget,
+  type DockState, type PagePanelAction, type PendingPageAction, type RuntimeMessage, type SummaryDispatchResult,
+  type SummaryMode, type SummarySource,
 } from '../../shared/types';
+import { dockState, isRunning, lookup, selectionKey, sourceFor, summaryKey, updateResult, type SummaryState } from '../../shared/summary-state';
+import { identifyVideo } from '../../shared/video';
 import { renderSummaryMarkdown } from './summary-markdown';
+import { connectGemini } from './gemini';
 
-type StatusKind = 'info' | 'success' | 'error';
-
-const READY_TIMEOUT_MS = 15_000;
-const SEND_TIMEOUT_MS = 18_000;
-const GEMINI_ACCOUNT_SESSION_KEY = 'gemini-browser-app-url';
-const tabParam = new URLSearchParams(window.location.search).get('tabId');
+const element = (id: string) => document.getElementById(id)!;
+const button = (id: string) => element(id) as HTMLButtonElement;
+const panel = element('summary-pane');
+const framePane = element('gemini-pane');
+const statusBar = element('status-bar');
+const statusText = element('status-text');
+const localResult = element('local-result');
+const localSource = element('local-source') as HTMLAnchorElement;
+const start = button('start-summary-btn');
+const chat = button('open-chat-btn');
+const permission = button('grant-site');
+const alternative = button('other-action');
+const copy = button('copy-summary');
+const tabParam = new URLSearchParams(location.search).get('tabId');
 const panelTabId = tabParam && /^\d+$/.test(tabParam) ? Number(tabParam) : undefined;
+let active: ActiveTabResult | undefined;
+let selected: SummarySource | undefined;
+let visibleKey: string | undefined;
+let dock: chrome.runtime.Port | undefined;
+let task: string | undefined;
+let revision = 0;
+let actionRevision = 0;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+let lastRendered = '';
+let latestGemini: { source: SummarySource; state: SummaryState } | undefined;
 
-const localSourceLabel = document.getElementById('local-source-label') as HTMLSpanElement;
-const summaryControls = document.getElementById('summary-controls') as HTMLDivElement;
-const startSummaryBtn = document.getElementById('start-summary-btn') as HTMLButtonElement;
-const openChatBtn = document.getElementById('open-chat-btn') as HTMLButtonElement;
-const statusBar = document.getElementById('status-bar') as HTMLDivElement;
-const statusText = document.getElementById('status-text') as HTMLSpanElement;
-const grantSite = document.getElementById('grant-site') as HTMLButtonElement;
-const statusCloseBtn = document.getElementById('status-close-btn') as HTMLButtonElement;
-const geminiPane = document.getElementById('gemini-pane') as HTMLElement;
-const summaryPane = document.getElementById('summary-pane') as HTMLElement;
-const sourceTitle = document.getElementById('source-title') as HTMLElement;
-const sourceDetail = document.getElementById('source-detail') as HTMLElement;
-const localStatus = document.getElementById('local-status') as HTMLParagraphElement;
-const localResult = document.getElementById('local-result') as HTMLElement;
-const localSource = document.getElementById('local-source') as HTMLAnchorElement;
-let geminiFrame = document.getElementById('gemini-frame') as HTMLIFrameElement;
+const send = (message: RuntimeMessage) => chrome.runtime.sendMessage(message);
+const currentTab = (): Promise<ActiveTabResult | undefined> => send({ type: 'GET_ACTIVE_TAB', tabId: panelTabId });
+const reason = (error: unknown) => error instanceof Error ? error.message : '操作未完成，请重试。';
 
-let framePort: MessagePort | undefined;
-let dockChatPort: chrome.runtime.Port | undefined;
-const modes: Record<string, SummaryMode> = {
-  [YOUTUBE_MODE_STORAGE_KEY]: 'gemini',
-  [WEBPAGE_MODE_STORAGE_KEY]: 'gemini',
-};
-let statusHideTimer: ReturnType<typeof setTimeout> | null = null;
-let activeTab: ActiveTabResult | undefined;
-let localSummary: LocalSummaryState | undefined;
-let refreshingTab = 0;
-let startingSummary = false;
-let canStartSummary = false;
-let renderedMarkdown = '';
-const handledJobIds = new Set<string>();
-const jobQueue: SummarizeJob[] = [];
-let drainingQueue = false;
-
-const readyWaiters = new Set<() => void>();
-const sendWaiters = new Map<
-  string,
-  (result: { ok: boolean; reason?: string }) => void
->();
-
-function clearStatusTimer(): void {
-  if (statusHideTimer !== null) {
-    clearTimeout(statusHideTimer);
-    statusHideTimer = null;
-  }
-}
-
-function hideStatus(): void {
-  clearStatusTimer();
+function hideNotice() {
+  clearTimeout(noticeTimer);
   statusBar.hidden = true;
 }
 
-function showStatus(
-  message: string,
-  kind: StatusKind,
-  autoHideMs?: number,
-): void {
-  clearStatusTimer();
-  grantSite.hidden = true;
-  statusBar.dataset.kind = kind;
+function notice(message: string, error = false) {
+  hideNotice();
   statusText.textContent = message;
+  statusBar.dataset.kind = error ? 'error' : 'info';
   statusBar.hidden = false;
-  if (autoHideMs !== undefined) {
-    statusHideTimer = setTimeout(hideStatus, autoHideMs);
-  }
+  if (!error) noticeTimer = setTimeout(hideNotice, 2600);
+}
+button('status-close-btn').onclick = hideNotice;
+
+function setDock(state: DockState) {
+  dock?.postMessage({ state });
 }
 
-function selectedMode(tab?: ActiveTabResult): SummaryMode | undefined {
-  const platform = tab?.video?.platform ?? tab?.listingPlatform;
-  if (platform === 'youtube') return modes[YOUTUBE_MODE_STORAGE_KEY];
-  if (platform === 'bilibili') return 'lorelab-local';
-  if (tab?.isSummarizableWebpage) return modes[WEBPAGE_MODE_STORAGE_KEY];
+function attachDock(tabId: number) {
+  dock?.disconnect();
+  const channel = chrome.tabs.connect(tabId, { name: DOCK_CHAT_PORT, frameId: 0 });
+  dock = channel;
+  channel.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (dock === channel) dock = undefined;
+  });
 }
 
-function engineLabel(mode: SummaryMode | null): string {
-  if (mode === 'lorelab-local') return 'LoreLab';
-  if (mode === 'gemini') return 'Gemini';
-  return '无可用引擎';
+function showGemini() {
+  visibleKey = undefined;
+  panel.hidden = true;
+  framePane.hidden = false;
+  hideNotice();
 }
 
-function showChat(open: boolean): void {
-  summaryPane.hidden = open || !activeTab;
-  geminiPane.hidden = !open;
-  if (!open) {
-    dockChatPort?.disconnect();
-    dockChatPort = undefined;
-    return;
-  }
+// 发送确认和收到实际回答分开记录。迟到的回执只能更新其原来的来源。
+const gemini = connectGemini((id, thread, answered) => {
+  if (latestGemini?.state.id !== id) return;
+  const { source, state } = latestGemini;
+  state.thread = thread;
+  state.phase = answered ? 'complete' : 'sent';
+  void updateResult(source, { ...state }).catch(() => notice('无法保存本次对话地址。', true));
+});
 
-  const tabId = panelTabId ?? activeTab?.tabId;
-  if (tabId === undefined) return;
-  if (!dockChatPort) {
-    const port = chrome.tabs.connect(tabId, { name: DOCK_CHAT_PORT, frameId: 0 });
-    dockChatPort = port;
-    port.onMessage.addListener((action: unknown) => {
-      if (dockChatPort === port) runChatAction(action);
-    });
-    port.onDisconnect.addListener(() => {
-      // 未注入煤球时由工具栏弹窗提供相同的操作。
-      void chrome.runtime.lastError;
-      if (dockChatPort === port) dockChatPort = undefined;
-    });
-  }
-  dockChatPort.postMessage({ newChatDisabled: drainingQueue } satisfies ChatPanelState);
+async function openChat(fresh: boolean) {
+  if (task) return notice('正在准备总结，请稍后再打开对话。');
+  showGemini();
+  await gemini.open(fresh ? 'new' : 'chat');
 }
 
-function runChatAction(action: unknown): boolean {
-  if (geminiPane.hidden) return false;
-  if (action === 'return-to-summary') {
-    showChat(false);
-    hideStatus();
-    openChatBtn.focus();
-    return true;
-  }
-  if (action === 'new-chat' && !drainingQueue) {
-    hideStatus();
-    void loadGeminiFrame('new');
-    return true;
-  }
-  return false;
-}
-
-function openChat(): void {
-  showChat(true);
-  if (!drainingQueue) void loadGeminiFrame('open');
-}
-
-function geminiAppUrl(url: string | undefined): string | undefined {
-  const page = url && URL.parse(url);
-  if (!page || page.origin !== GEMINI_ORIGIN) return;
-
-  const route = /^(?:\/u\/(\d+))?\/app(?:\/|$)/.exec(page.pathname);
-  if (!route) return;
-
-  const account = route[1] ?? page.searchParams.get('authuser');
-  return account && /^\d+$/.test(account) ? `${GEMINI_ORIGIN}/u/${account}/app` : GEMINI_APP_URL;
-}
-
-async function preferredGeminiAppUrl(): Promise<string> {
-  const tabs = await chrome.tabs.query({ url: `${GEMINI_ORIGIN}/*` }).catch(() => []);
-  const orderedTabs = tabs.sort((a, b) =>
-    (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0) || Number(b.active) - Number(a.active));
-  for (const tab of orderedTabs) {
-    const url = geminiAppUrl(tab.url);
-    if (url) {
-      await chrome.storage.session.set({ [GEMINI_ACCOUNT_SESSION_KEY]: url }).catch(() => {});
-      return url;
-    }
-  }
-  const session = await chrome.storage.session.get(GEMINI_ACCOUNT_SESSION_KEY).catch(() => ({}));
-  const previous = (session as Record<string, unknown>)[GEMINI_ACCOUNT_SESSION_KEY];
-  return (typeof previous === 'string' && geminiAppUrl(previous)) || GEMINI_APP_URL;
-}
-
-async function loadGeminiFrame(action: 'open' | 'new' | 'summarize'): Promise<void> {
-  const appUrl = await preferredGeminiAppUrl();
-  if (action !== 'summarize' && (drainingQueue || geminiPane.hidden)) return;
-  const currentUrl = geminiFrame.getAttribute('src');
-  if (!currentUrl) {
-    geminiFrame.src = appUrl;
-    return;
-  }
-  if (currentUrl === appUrl && action !== 'new') return;
-
-  // 新窗口有独立的消息来源，旧会话迟到的握手会被忽略。
-  framePort?.close();
-  framePort = undefined;
-  const next = geminiFrame.cloneNode(false) as HTMLIFrameElement;
-  next.src = appUrl;
-  geminiFrame.replaceWith(next);
-  geminiFrame = next;
-}
-
-function refreshPanel(): void {
-  if (!activeTab) {
-    return;
-  }
-
-  const { video, listingPlatform: listing, isSummarizableWebpage } = activeTab;
-  const platform = video?.platform ?? listing;
-  const mode = selectedMode(activeTab);
-  const local = mode === 'lorelab-local';
-  const state = local ? getLocalSummaryForTab(localSummary, activeTab) : undefined;
-  const target = listing && state ? identifyVideo(state.url) : video;
-  const part = target?.platform === 'bilibili' && target.url ? target.part : 1;
-  const blocked = video?.url === null ? video.reason : undefined;
-  const phase = state?.phase;
-  const running = phase === 'collecting' || phase === 'summarizing' || phase === 'validating';
-  const complete = state?.phase === 'complete';
-  const unsupported = !platform && !isSummarizableWebpage;
-  const listingNeedsPick = Boolean(listing && !state);
-  const busy = startingSummary || running || drainingQueue;
-
-  showChat(!geminiPane.hidden);
-  canStartSummary = !blocked && !listingNeedsPick && !unsupported && !busy;
-  summaryControls.hidden = unsupported;
-  startSummaryBtn.hidden = Boolean(blocked) || listingNeedsPick;
-  startSummaryBtn.disabled = !canStartSummary;
-  startSummaryBtn.textContent = isSummarizableWebpage ? '总结网页' : part > 1 ? `总结第 ${part} P` : '总结视频';
-
-  summaryPane.dataset.phase = blocked ? 'error' : phase ?? 'idle';
-  localStatus.hidden = !blocked && (!phase || complete);
+function showSource(source?: SummarySource, state?: SummaryState) {
+  hideNotice();
+  panel.hidden = false;
+  framePane.hidden = true;
+  visibleKey = source && state ? summaryKey(source, state.mode) : undefined;
+  panel.dataset.phase = state?.phase ?? 'idle';
+  const video = source && identifyVideo(source.url);
+  const part = video?.platform === 'bilibili' && video.url ? `第 ${video.part} P` : '';
+  element('source-title').textContent = source
+    ? state?.title || source.title || source.url : active?.listingPlatform ? '选择要总结的视频' : '当前页面无法总结';
+  element('source-detail').textContent = source ? [
+    new URL(source.url).hostname, part, state?.mode === 'lorelab-local' ? '本地总结 · Codex' : 'Gemini',
+  ].filter(Boolean).join(' · ') : active?.listingPlatform ? '鼠标移到视频封面，点击左上角的小煤球' :
+    (active?.video?.url === null ? active.video.reason : '请打开网页或视频');
   const messages = {
-    collecting: isSummarizableWebpage ? '正在提取网页正文…' : part > 1 ? `正在采集第 ${part} P 字幕…` : '正在采集视频字幕…',
-    summarizing: '正在生成总结…',
-    validating: '正在核对总结…',
+    collecting: source?.kind === 'webpage' ? '正在提取网页正文…' : '正在提取视频字幕…',
+    sending: '正在连接 Gemini…', summarizing: '正在生成本地总结…', validating: '正在核对总结…',
+    sent: '已发送到 Gemini。', complete: '', error: state?.message ?? '',
   };
-  localStatus.textContent =
-    blocked ?? (state?.phase === 'error' ? state.message : running ? messages[phase] : '');
-
-  const title =
-    state?.title || activeTab.title?.replace(/\s*[-_]\s*(YouTube|哔哩哔哩_bilibili)$/, '').trim();
-  const site =
-    platform === 'youtube'
-      ? 'YouTube'
-      : platform === 'bilibili'
-        ? '哔哩哔哩'
-        : isSummarizableWebpage && activeTab.url
-          ? new URL(activeTab.url).hostname
-          : '';
-  sourceTitle.textContent = title || site;
-  const provider = mode ? engineLabel(mode) : '';
-  sourceDetail.textContent = [site, part > 1 ? `第 ${part} P` : '', provider]
-    .filter(Boolean)
-    .join(' · ');
-  if (listingNeedsPick) {
-    sourceTitle.textContent = '选择要总结的视频';
-    sourceDetail.textContent = '鼠标移到封面，点击左上角的小煤球';
-  } else if (unsupported) {
-    sourceTitle.textContent = '当前页面无法总结';
-    sourceDetail.textContent = '请打开网页或视频';
-  }
-
-  localResult.hidden = !complete;
-  localSource.hidden = !complete;
-  if (complete) {
-    // 默认模板已补齐原标题，侧栏的来源区只展示一次。
-    const heading = `# ${state.title}\n`;
-    const body = state.markdown.startsWith(heading) ? state.markdown.slice(heading.length) : state.markdown;
-    if (renderedMarkdown !== body) {
+  const status = element('local-status');
+  status.textContent = state ? messages[state.phase] : '';
+  status.hidden = !status.textContent;
+  const markdown = state?.markdown;
+  localSource.hidden = localResult.hidden = copy.hidden = !markdown;
+  if (markdown && source) {
+    const heading = `# ${state?.title}\n`;
+    const body = markdown.startsWith(heading) ? markdown.slice(heading.length) : markdown;
+    if (body !== lastRendered) {
       localResult.replaceChildren(renderSummaryMarkdown(body));
-      renderedMarkdown = body;
-      summaryPane.scrollTop = 0;
+      lastRendered = body;
+      panel.scrollTop = 0;
     }
-    localSourceLabel.textContent = isSummarizableWebpage ? '查看原网页' : '查看原视频';
-    localSource.href = state.url;
+    localSource.href = source.url;
+    element('local-source-label').textContent = video ? '查看原视频' : '查看原网页';
+    copy.onclick = () => void navigator.clipboard.writeText(markdown)
+      .then(() => notice('已复制总结'), () => notice('复制失败，请手动选择文字。', true));
   }
-
-}
-
-async function refreshActiveTabContext(): Promise<void> {
-  if (typeof chrome?.runtime?.sendMessage !== 'function') {
-    return;
-  }
-  const revision = ++refreshingTab;
-  try {
-    const res = (await chrome.runtime.sendMessage({
-      type: 'GET_ACTIVE_TAB',
-      tabId: panelTabId,
-    } satisfies RuntimeMessage)) as ActiveTabResult | undefined;
-
-    if (revision !== refreshingTab) return;
-    if (res) {
-      const previousUrl = activeTab?.video?.url ?? activeTab?.url;
-      if (activeTab && (activeTab.tabId !== res.tabId || previousUrl !== (res.video?.url ?? res.url))) {
-        showChat(false);
-        hideStatus();
-        summaryPane.scrollTop = 0;
-      }
-      activeTab = res;
-      refreshPanel();
-      void checkPageAction(res);
-      return;
-    }
-  } catch {
-    // 短暂断连时保留已经显示的结果。
-  }
-  if (!activeTab && revision === refreshingTab) {
-    showStatus('无法读取当前标签页，请重新打开侧栏。', 'error');
-  }
-}
-
-const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
-function syncFrameTheme(): void {
-  framePort?.postMessage({
-    source: HOST_MESSAGE_SOURCE,
-    type: 'HOST_SET_THEME',
-    dark: colorPreference.matches,
-  } satisfies HostToFrameMessage);
-}
-colorPreference.addEventListener('change', syncFrameTheme);
-
-function waitForFrameReady(timeoutMs = READY_TIMEOUT_MS): Promise<boolean> {
-  if (framePort) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const onReady = () => {
-      clearTimeout(timer);
-      resolve(true);
-    };
-    const timer = setTimeout(() => {
-      readyWaiters.delete(onReady);
-      resolve(false);
-    }, timeoutMs);
-    readyWaiters.add(onReady);
-  });
-}
-
-function dispatchToFrame(
-  job: SummarizeJob,
-  timeoutMs = SEND_TIMEOUT_MS,
-): Promise<{ ok: boolean; reason?: string }> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      sendWaiters.delete(job.id);
-      resolve({ ok: false, reason: '等待 Gemini 响应超时' });
-    }, timeoutMs);
-
-    sendWaiters.set(job.id, (result) => {
-      clearTimeout(timer);
-      resolve(result);
-    });
-
-    framePort?.postMessage({
-      source: HOST_MESSAGE_SOURCE,
-      type: 'HOST_INJECT_AND_SEND',
-      jobId: job.id,
-      prompt: job.prompt,
-    } satisfies HostToFrameMessage);
-  });
-}
-
-async function copyFallback(prompt: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(prompt);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function processJob(job: SummarizeJob): Promise<void> {
-  showStatus('正在发送至 Gemini…', 'info');
-
-  await loadGeminiFrame('summarize');
-  const ready = await waitForFrameReady();
-  if (!ready) {
-    const copied = await copyFallback(job.prompt);
-    const hint = copied
-      ? 'Gemini 页面尚未就绪，已将总结提示词复制到剪贴板，请直接粘贴发送。'
-      : 'Gemini 页面尚未就绪，请检查登录状态后重试。';
-    showStatus(hint, 'error');
-    return;
-  }
-
-  const result = await dispatchToFrame(job);
-  if (result.ok) {
-    showStatus('已发送至 Gemini', 'success', 2000);
-    return;
-  }
-
-  const copied = await copyFallback(job.prompt);
-  const detail = result.reason ? `（${result.reason}）` : '';
-  const hint = copied
-    ? `自动发送未完成${detail}。提示词已复制，请先检查对话，再按需粘贴。`
-    : `自动发送未完成${detail}，请检查对话后重试。`;
-  showStatus(hint, 'error');
-}
-
-async function drainQueue(): Promise<void> {
-  if (drainingQueue) {
-    return;
-  }
-  drainingQueue = true;
-  refreshPanel();
-  try {
-    while (jobQueue.length > 0) {
-      const next = jobQueue.shift();
-      if (next) {
-        await processJob(next);
-      }
-    }
-  } finally {
-    drainingQueue = false;
-    refreshPanel();
-  }
-}
-
-function enqueueJob(job: SummarizeJob): void {
-  if (!job?.id || job.mode !== 'gemini' || handledJobIds.has(job.id)) {
-    return;
-  }
-  if (Date.now() - job.createdAt > PENDING_JOB_MAX_AGE_MS) {
-    return;
-  }
-
-  const contextTabId = panelTabId ?? activeTab?.tabId;
-  if (job.panelPath && chrome.runtime.getURL(job.panelPath) !== window.location.href) return;
-  if (job.tabId !== undefined && contextTabId !== undefined && job.tabId !== contextTabId) return;
-
-  showChat(true);
-  handledJobIds.add(job.id);
-  jobQueue.push(job);
-  void chrome?.storage?.session
-    ?.remove(PENDING_JOB_STORAGE_KEY)
-    .catch(() => {});
-  void drainQueue();
-}
-
-// 只接受当前 iframe 主动交接的端口，空白页和后续跳转的文档都收不到提示词。
-window.addEventListener('message', (event: MessageEvent<unknown>) => {
-  if (event.origin !== GEMINI_ORIGIN || !event.source || event.source !== geminiFrame.contentWindow) return;
-  const data = event.data as Partial<FrameToHostMessage> | null;
-  const port = event.ports[0];
-  if (data?.source !== FRAME_MESSAGE_SOURCE || data.type !== 'FRAME_READY' || !port) return;
-
-  framePort?.close();
-  framePort = port;
-  port.addEventListener('close', () => {
-    if (framePort === port) framePort = undefined;
-  });
-  port.onmessage = (reply: MessageEvent<unknown>) => {
-    const result = reply.data as Partial<FrameToHostMessage> | null;
-    if (port !== framePort || result?.source !== FRAME_MESSAGE_SOURCE) return;
-    if (result.type !== 'FRAME_SEND_RESULT' || typeof result.jobId !== 'string' || typeof result.ok !== 'boolean') return;
-    const waiter = sendWaiters.get(result.jobId);
-    if (waiter) {
-      sendWaiters.delete(result.jobId);
-      waiter({ ok: result.ok, reason: result.reason });
-    }
+  start.hidden = !source || isRunning(state);
+  start.textContent = state?.phase === 'error' ? '重试' : state?.mode === 'lorelab-local' ? '重新本地总结' : '重新总结';
+  start.onclick = () => { if (source && state) void run(source, state.mode); };
+  permission.hidden = !state?.needsPageAccess;
+  permission.onclick = async () => {
+    if (!source || !state) return;
+    const { protocol, hostname } = new URL(source.url);
+    if (await chrome.permissions.request({ origins: [protocol + '//' + hostname + '/*'] }).catch(() => false)
+        && selected === source) void run(source, state.mode);
   };
-  syncFrameTheme();
-  for (const resolve of readyWaiters) resolve();
-  readyWaiters.clear();
-});
+  alternative.hidden = true;
+  if (state?.phase === 'error' && state.thread && source) {
+    alternative.hidden = false;
+    alternative.textContent = '查看上次对话';
+    alternative.onclick = () => void restore(source, { ...state, phase: 'complete' }).catch(report);
+  }
+  chat.hidden = state?.phase === 'sending';
+}
 
-startSummaryBtn.addEventListener('click', () => { void startSummary(); });
-openChatBtn.addEventListener('click', openChat);
+function report(error: unknown) {
+  notice(reason(error), true);
+}
 
-async function handlePageAction(tab: ActiveTabResult, pending?: PendingPageAction): Promise<void> {
-  if (tab.tabId === undefined || !pending?.id || pending.url !== tab.url) return;
-  if (pending.panelPath && chrome.runtime.getURL(pending.panelPath) !== location.href) return;
-  const action = (await chrome.runtime.sendMessage({
-    type: 'CLAIM_PAGE_PANEL_ACTION', tabId: tab.tabId, id: pending.id,
-  } satisfies RuntimeMessage).catch(() => undefined)) as PendingPageAction | undefined;
-  if (!action || activeTab?.tabId !== tab.tabId || activeTab?.url !== action.url) return;
+function askForCaptions(source: SummarySource) {
+  showSource(source);
+  element('local-status').hidden = false;
+  element('local-status').textContent = '允许后，每次总结 B 站视频时，LoreLab 会把当前分 P 的字幕、标题和网址发给 Gemini。可在工具栏设置中关闭。选择本地总结会通过本机 Codex 发送给模型服务。';
+  start.textContent = '允许并总结';
+  start.onclick = async () => {
+    try {
+      await chrome.storage.local.set({ [CAPTION_CONSENT]: true });
+      if (selected === source) void run(source, 'gemini');
+    } catch { notice('无法保存字幕授权，请重试。', true); }
+  };
+  alternative.hidden = false;
+  alternative.textContent = '本地总结';
+  alternative.onclick = () => void run(source, 'lorelab-local');
+  chat.hidden = true;
+}
 
-  if (action.action === 'chat') {
-    openChat();
+async function restore(source: SummarySource, state: SummaryState) {
+  if (state.mode === 'lorelab-local' || state.phase === 'error' || isRunning(state)) {
+    if (isRunning(state) && !task && (state.mode === 'gemini' || Date.now() - state.updated > 540_000)) {
+      showSource(source, { ...state, phase: 'error', message: '上次任务中断，请检查后重试。' });
+    } else showSource(source, state);
     return;
   }
-  showChat(false);
-  refreshPanel();
-  await startSummary();
+  if (!state.thread && !gemini.has(state.id)) {
+    showSource(source, { ...state, phase: 'error', message: '上次已发送，但未取得对话地址。请先查看 Gemini 最近对话。' });
+    return;
+  }
+  showGemini();
+  await gemini.open('summary', state.id, state.thread);
 }
 
-async function checkPageAction(tab: ActiveTabResult): Promise<void> {
-  if (tab.tabId === undefined) return;
-  const key = pageActionKey(tab.tabId);
-  const stored = await chrome.storage.session.get(key).catch(() => undefined);
-  if (activeTab?.tabId === tab.tabId && activeTab?.url === tab.url) {
-    await handlePageAction(tab, stored?.[key] as PendingPageAction | undefined);
-  }
+async function samePage(source: SummarySource) {
+  const tab = await currentTab();
+  return !!tab && tab.tabId === source.tabId && tab.url === source.pageUrl &&
+    selected?.url === source.url && active?.tabId === source.tabId;
 }
 
-statusCloseBtn.addEventListener('click', hideStatus);
-
-grantSite.addEventListener('click', async () => {
-  if (!activeTab?.isSummarizableWebpage || !activeTab.url) return;
-  const { tabId, url } = activeTab;
-  const { protocol, hostname } = new URL(url);
-  const allowed = await chrome.permissions.request({ origins: [protocol + '//' + hostname + '/*'] })
-    .catch(() => false);
-  if (activeTab?.tabId !== tabId || activeTab?.url !== url) return;
-  if (allowed && selectedMode(activeTab) === 'lorelab-local') {
-    void startSummary();
-  } else {
-    hideStatus();
-  }
-});
-
-async function startSummary(): Promise<void> {
-  if (!canStartSummary) return;
-  startingSummary = true;
-  showStatus('正在准备总结…', 'info');
-  refreshPanel();
+async function run(source: SummarySource, mode: SummaryMode) {
+  if (task) return notice('已有总结正在准备。');
+  const id = crypto.randomUUID();
+  task = id;
+  let state: SummaryState | undefined;
   try {
-    const mode = selectedMode(activeTab);
-    const listingState =
-      activeTab?.listingPlatform && mode === 'lorelab-local'
-        ? getLocalSummaryForTab(localSummary, activeTab)
-        : undefined;
-    const result = (await chrome.runtime.sendMessage({
-      type: 'SUMMARIZE_CURRENT',
-      tabId: panelTabId ?? activeTab?.tabId,
-      mode,
-      pageUrl: activeTab?.isSummarizableWebpage ? activeTab.url ?? undefined : undefined,
-      video: listingState
-        ? { url: listingState.url, title: listingState.title, listing: listingState.listing }
-        : undefined,
-    } satisfies RuntimeMessage)) as SummaryDispatchResult | undefined;
-
-    if (!result?.ok) {
-      showStatus(result?.message ?? '无法开始总结，请重试。', 'error');
-      grantSite.hidden = !result?.needsPageAccess;
+    if (!await samePage(source)) return;
+    const previous = await lookup(source, mode);
+    if (task !== id) return;
+    if (mode === 'gemini' && gemini.hasDraft()) {
+      showGemini();
+      return notice('请先处理 Gemini 中未发送的草稿，再点总结。', true);
+    }
+    if (mode === 'gemini' && source.kind === 'bilibili' &&
+        !(await chrome.storage.local.get(CAPTION_CONSENT))[CAPTION_CONSENT]) {
+      if (task === id) askForCaptions(source);
       return;
     }
-    if (result.job) {
-      enqueueJob(result.job);
-      return;
+    if (task !== id) return;
+    state = { id, mode, title: source.title, updated: Date.now(), phase: 'collecting',
+      markdown: previous?.markdown, thread: previous?.thread };
+    await updateResult(source, state);
+    if (task !== id) throw Error('页面已切换，未发送内容。');
+    if (mode === 'lorelab-local' || source.kind === 'bilibili') showSource(source, state);
+    else { showGemini(); notice('正在准备总结…'); }
+    const res: SummaryDispatchResult = await send({ type: 'SUMMARIZE_CURRENT', source, mode, id });
+    if (!res?.ok) {
+      state.needsPageAccess = res?.needsPageAccess;
+      throw Error(res?.message ?? '无法开始总结。');
     }
-    showChat(false);
-    hideStatus();
-  } catch {
-    showStatus('无法读取当前标签页信息，请重试', 'error');
+    if (mode === 'lorelab-local') return;
+    if (!res.prompt || !await samePage(source) || task !== id) throw Error('页面已切换，未发送内容。');
+    state.phase = 'sending';
+    await updateResult(source, state);
+    if (task !== id) throw Error('页面已切换，未发送内容。');
+    showGemini();
+    notice('正在发送给 Gemini…');
+    const next = { ...state, thread: undefined };
+    latestGemini = { source, state: next };
+    await gemini.send(id, res.prompt, async () =>
+      await samePage(source) && task === id && (source.kind !== 'bilibili' ||
+        (await chrome.storage.local.get(CAPTION_CONSENT))[CAPTION_CONSENT] === true));
+    if (next.phase === 'sending') next.phase = 'sent';
+    await updateResult(source, { ...next });
+    if (task === id) hideNotice();
+  } catch (error) {
+    if (!state) return report(error);
+    state.phase = 'error';
+    state.message = reason(error);
+    await updateResult(source, state).catch(() => {});
+    if (task === id) {
+      if (gemini.hasDraft()) { showGemini(); report(error); }
+      else showSource(source, state);
+    }
   } finally {
-    startingSummary = false;
-    refreshPanel();
+    if (task === id) task = undefined;
   }
 }
 
-chrome?.runtime?.onMessage?.addListener((message: RuntimeMessage, sender, sendResponse) => {
-  if (message?.type === 'PANEL_CHAT_CONTROL' && sender.url === chrome.runtime.getURL('popup.html') &&
-      message.tabId === (panelTabId ?? activeTab?.tabId) && !geminiPane.hidden) {
-    if (message.action) sendResponse(runChatAction(message.action));
-    else sendResponse({ newChatDisabled: drainingQueue } satisfies ChatPanelState);
-    return;
+async function choose(tab: ActiveTabResult, action: PagePanelAction, card?: CardTarget) {
+  const ticket = ++actionRevision;
+  if (action === 'chat' || action === 'new-chat') return openChat(action === 'new-chat');
+  if (task) return notice('已有总结正在准备，请稍后再试。');
+  const source = card ? sourceFor(tab, card) : selected;
+  if (!source) return showSource();
+  if (card) {
+    selected = source;
+    await chrome.storage.session.set({ [selectionKey(tab)]: card });
   }
-  if (message?.type === 'PENDING_JOB_AVAILABLE' && message.job) {
-    enqueueJob(message.job);
-    return;
-  }
-  if (message?.type === 'SUMMARY_ERROR_NOTICE' && typeof message.message === 'string') {
-    const contextTabId = panelTabId ?? activeTab?.tabId;
-    if (message.tabId !== undefined && contextTabId !== undefined && message.tabId !== contextTabId) {
-      return;
-    }
-    showStatus(message.message, 'error');
-  }
-});
-
-chrome?.storage?.onChanged?.addListener((changes, areaName) => {
-  if (areaName === 'session') {
-    if (activeTab?.tabId !== undefined) {
-      const pending = changes[pageActionKey(activeTab.tabId)]?.newValue as PendingPageAction | undefined;
-      if (pending) void handlePageAction(activeTab, pending);
-    }
-    if (LOCAL_SUMMARY_STORAGE_KEY in changes) {
-      localSummary = changes[LOCAL_SUMMARY_STORAGE_KEY].newValue as LocalSummaryState | undefined;
-      if (getLocalSummaryForTab(localSummary, activeTab)?.phase === 'collecting') showChat(false);
-      refreshPanel();
-    }
-    const entry = changes[PENDING_JOB_STORAGE_KEY];
-    if (entry?.newValue) {
-      enqueueJob(entry.newValue as SummarizeJob);
-    }
-    return;
-  }
-
-  if (areaName === 'local') {
-    for (const key of Object.keys(modes)) {
-      if (key in changes) {
-        modes[key] = changes[key].newValue === 'lorelab-local' ? 'lorelab-local' : 'gemini';
-        refreshPanel();
-      }
-    }
-  }
-});
-
-chrome?.tabs?.onActivated?.addListener(() => {
-  void refreshActiveTabContext();
-});
-
-chrome?.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
-  const currentTabId = panelTabId ?? activeTab?.tabId;
-  if (currentTabId !== undefined && currentTabId !== tabId) return;
-  if (changeInfo.url || changeInfo.title || changeInfo.status === 'complete') {
-    void refreshActiveTabContext();
-  }
-});
-
-if (chrome?.storage?.local) {
-  void chrome.storage.local
-    .get(Object.keys(modes))
-    .then((stored) => {
-      for (const key of Object.keys(modes)) {
-        modes[key] = stored[key] === 'lorelab-local' ? 'lorelab-local' : 'gemini';
-      }
-      refreshPanel();
-      void refreshActiveTabContext();
-    })
-    .catch(() => {
-      void refreshActiveTabContext();
-    });
-} else {
-  void refreshActiveTabContext();
+  const existing = await lookup(source, action === 'local' ? 'lorelab-local' : undefined);
+  if (ticket !== actionRevision || tab.tabId !== active?.tabId || tab.url !== active.url) return;
+  setDock(dockState(existing));
+  if (existing && (action !== 'regenerate' || isRunning(existing))) return restore(source, existing);
+  if (tab.listingPlatform && !card && action === 'summarize') return showSource();
+  return run(source, action === 'local' ? 'lorelab-local' : 'gemini');
 }
 
-if (chrome?.storage?.session) {
-  void chrome.storage.session
-    .get([PENDING_JOB_STORAGE_KEY, LOCAL_SUMMARY_STORAGE_KEY])
-    .then((stored) => {
-      localSummary = stored[LOCAL_SUMMARY_STORAGE_KEY] as LocalSummaryState | undefined;
-      refreshPanel();
-      const pending = stored[PENDING_JOB_STORAGE_KEY] as
-        | SummarizeJob
-        | undefined;
-      if (pending) {
-        enqueueJob(pending);
-      }
-    })
-    .catch(() => {});
+async function claim(tab: ActiveTabResult, pending?: PendingPageAction) {
+  if (!pending?.id || (pending.url && pending.url !== tab.url)) return false;
+  if (pending.panelPath && chrome.runtime.getURL(pending.panelPath) !== location.href) return false;
+  const action: PendingPageAction | undefined = await send({
+    type: 'CLAIM_PAGE_PANEL_ACTION', tabId: tab.tabId, id: pending.id,
+  });
+  if (!action || tab.tabId !== active?.tabId || (action.url && action.url !== active.url)) return false;
+  await choose(tab, action.action, action.video);
+  return true;
 }
+
+async function refreshTab(reconnect = false) {
+  const serial = ++revision;
+  const tab = await currentTab();
+  if (serial !== revision) return;
+  if (!tab) {
+    if (!active) notice('无法读取当前标签页，请重新打开侧栏。', true);
+    return;
+  }
+  const changed = tab.tabId !== active?.tabId || tab.url !== active.url;
+  const key = pageActionKey(tab.tabId);
+  const saved = await chrome.storage.session.get([key, selectionKey(tab)]);
+  if (serial !== revision) return;
+  const reattach = changed || reconnect || !dock;
+  if (reattach) attachDock(tab.tabId);
+  const hadPage = Boolean(active);
+  active = tab;
+  if (changed) {
+    if (hadPage) {
+      task = undefined;
+      gemini.interrupt();
+    }
+    actionRevision++;
+    selected = sourceFor(tab, saved[selectionKey(tab)] as CardTarget | undefined);
+    visibleKey = undefined;
+    panel.scrollTop = 0;
+    const ticket = actionRevision;
+    const state = selected && await lookup(selected);
+    if (ticket !== actionRevision || serial !== revision) return;
+    setDock(dockState(state));
+    if (await claim(tab, saved[key] as PendingPageAction | undefined)) return;
+    if (ticket !== actionRevision || serial !== revision) return;
+    if (gemini.hasDraft()) {
+      showGemini();
+      notice('保留了上一页未发送的 Gemini 草稿。', true);
+    } else if (selected && state) await restore(selected, state);
+    else if (!task) await openChat(hadPage);
+  } else if (saved[key]) await claim(tab, saved[key] as PendingPageAction);
+  else if (reattach && selected) {
+    const state = await lookup(selected);
+    if (serial === revision) setDock(dockState(state));
+  }
+}
+
+chat.onclick = () => void openChat(false).catch(report);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'session' || !active) return;
+  const pending = changes[pageActionKey(active.tabId)]?.newValue as PendingPageAction | undefined;
+  if (pending) {
+    if (pending.url && active.url !== pending.url) void refreshTab().catch(report);
+    else void claim(active, pending).catch(report);
+  }
+  if (!selected) return;
+  for (const mode of ['gemini', 'lorelab-local'] as const) {
+    const key = summaryKey(selected, mode);
+    const state = changes[key]?.newValue as SummaryState | undefined;
+    if (!state) continue;
+    setDock(dockState(state));
+    if (key === visibleKey && mode === 'lorelab-local') showSource(selected, state);
+  }
+});
+chrome.tabs.onActivated.addListener(() => { void refreshTab().catch(report); });
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if ((panelTabId ?? active?.tabId) !== id) return;
+  if (change.url || change.title || change.status === 'complete') void refreshTab(change.status === 'complete').catch(report);
+});
+void refreshTab().catch(report);

@@ -1,284 +1,248 @@
-import type { Window as HappyWindow } from 'happy-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import panel from '../entrypoints/sidepanel/index.html?raw';
-import { LOCAL_SUMMARY_STORAGE_KEY } from '../shared/local-summary';
-import { DOCK_CHAT_PORT, pageActionKey, WEBPAGE_MODE_STORAGE_KEY, type ActiveTabResult, type PagePanelAction, type PendingPageAction } from '../shared/types';
+import { sourceFor, summaryKey, type SummaryState } from '../shared/summary-state';
+import { pageActionKey, type ActiveTabResult, type PagePanelAction, type PendingPageAction } from '../shared/types';
+import { identifyVideo } from '../shared/video';
+import { validThread } from '../entrypoints/sidepanel/gemini';
 
 const element = (id: string) => document.getElementById(id)!;
+const article: ActiveTabResult = {
+  tabId: 4, title: '长文', url: 'https://example.org/a', listingPlatform: null, video: null, isSummarizableWebpage: true,
+};
+const thread = 'https://gemini.google.com/u/1/app/aabbcc';
+const saved: SummaryState = { id: 'saved', updated: 1, mode: 'gemini', phase: 'complete', thread };
+const ports: MessagePort[] = [];
 
 afterEach(() => {
-  vi.useRealTimers();
-  document.body.replaceChildren();
+  ports.splice(0).forEach(p => p.close());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
+  document.body.replaceChildren();
 });
 
-async function mount(tab: ActiveTabResult, session = {}) {
+async function mount(tab = { ...article }, prior?: SummaryState, card?: {url: string; title: string}) {
   const template = document.createElement('template');
   template.innerHTML = panel;
-  template.content.querySelectorAll('script, link').forEach((node) => node.remove());
+  template.content.querySelectorAll('script, link').forEach(node => node.remove());
   document.body.replaceChildren(template.content);
-  const sendMessage = vi.fn().mockResolvedValue(tab);
+  const attrs = new WeakMap<HTMLIFrameElement, string>();
+  const src = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(function(this: HTMLIFrameElement, value) {
+    attrs.set(this, value);
+    this.setAttribute('src', 'about:blank');
+  });
+  const store: Record<string, unknown> = {};
+  if (prior) store[summaryKey(sourceFor(tab, card)!, prior.mode)] = prior;
+  if (card) store[`lorelabCard:${tab.tabId}:${tab.url}`] = card;
+  const changes = vi.fn();
   const updated = vi.fn();
-  const queryTabs = vi.fn().mockResolvedValue([]);
-  const changed = vi.fn();
-  const runtimeMessage = vi.fn();
-  const dockMessage = vi.fn();
-  const dockPort = {
-    postMessage: vi.fn(), disconnect: vi.fn(),
-    onMessage: { addListener: dockMessage }, onDisconnect: { addListener: vi.fn() },
-  };
-  const connect = vi.fn().mockReturnValue(dockPort);
+  const dockState = vi.fn();
+  const prefs: Record<string, unknown> = { lorelabWebpageSummaryMode: 'lorelab-local' };
+  const mockTabs = vi.fn().mockResolvedValue([{ url: 'https://gemini.google.com/u/1/app/foo' }]);
+  let pending: PendingPageAction | undefined;
+  let next = 0;
+  const dispatch = vi.fn().mockResolvedValue({ ok: true, prompt: '测试总结' });
+  const send = vi.fn(async msg => {
+    if (msg.type === 'GET_ACTIVE_TAB') return { ...tab };
+    if (msg.type === 'CLAIM_PAGE_PANEL_ACTION') return pending;
+    return dispatch(msg);
+  });
   vi.stubGlobal('chrome', {
-    runtime: {
-      sendMessage,
-      getURL: (path: string) => `chrome-extension://test/${path}`,
-      onMessage: { addListener: runtimeMessage },
-    },
-    tabs: { query: queryTabs, connect, onUpdated: { addListener: updated } },
-    storage: {
-      onChanged: { addListener: changed },
-      local: { get: async () => ({}) },
-      session: {
-        get: async () => session,
-        set: async (values: object) => { Object.assign(session, values); },
-        remove: vi.fn().mockResolvedValue(undefined),
-      },
-    },
+    runtime: { sendMessage: send, getURL: (path: string) => 'chrome-extension://test/' + path },
+    tabs: { query: mockTabs, onUpdated: { addListener: updated }, onActivated: { addListener: vi.fn() },
+      connect: () => ({ onDisconnect: { addListener: vi.fn() }, disconnect: vi.fn(), postMessage: dockState }) },
+    storage: { onChanged: { addListener: changes },
+      local: { get: async () => prefs, set: async (v: object) => Object.assign(prefs, v) },
+      session: { get: async () => ({ ...store }), set: async (v: Record<string, unknown>) => {
+        Object.assign(store, v);
+        const [key] = Object.keys(v);
+        changes.mock.calls[0][0]({ [key]: { newValue: v[key] } }, 'session');
+      } } },
   });
   await import('../entrypoints/sidepanel/main');
-  await vi.waitFor(() => expect(element('summary-pane').hidden).toBe(false));
-  const storageChanged = changed.mock.calls[0][0];
-  function pageAction(action: PagePanelAction, url = tab.url!, targetTabId = tab.tabId!) {
-    const pending: PendingPageAction = { id: crypto.randomUUID(), action, url, createdAt: Date.now() };
-    storageChanged({ [pageActionKey(targetTabId)]: { newValue: pending } }, 'session');
-    return pending;
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalled());
+  function act(action: PagePanelAction, url = tab.url!, id = tab.tabId, video?: typeof card) {
+    pending = { id: String(++next), action, url, createdAt: Date.now(), video };
+    changes.mock.calls[0][0]({ [pageActionKey(id)]: { newValue: pending } }, 'session');
   }
-  return {
-    sendMessage, queryTabs, pageAction, storageChanged, dockPort, connect,
-    dockAction: (action: string) => dockMessage.mock.calls.at(-1)![0](action),
-    popupMessage: runtimeMessage.mock.calls[0][0], update: updated.mock.calls[0][0],
-  };
+  function navigate(url: string) {
+    tab.url = url;
+    tab.video = identifyVideo(url);
+    updated.mock.calls[0][0](tab.tabId, { url });
+  }
+  return { act, src, store, navigate, dispatch, prefs, dockState, send, mockTabs };
 }
 
-it('gives Gemini the full sidebar and puts chat commands on the source tab', async () => {
-  const { sendMessage, connect, dockPort, dockAction } = await mount({
-    tabId: 1, url: 'https://example.org/guide', title: '阅读指南',
-    listingPlatform: null, video: null, isSummarizableWebpage: true,
-  });
-  expect(document.querySelector('header, .toolbar')).toBeNull();
-  expect(element('floating-dock')).toBeNull();
-  expect(Array.from(element('gemini-pane').children)).toEqual([element('gemini-frame')]);
-  expect(connect).not.toHaveBeenCalled();
-  expect(element('source-title').textContent).toBe('阅读指南');
-  expect(element('source-detail').textContent).toContain('Gemini');
-  expect(element('open-chat-btn').closest('[hidden]')).toBeNull();
-  expect(element('gemini-frame').hasAttribute('src')).toBe(false);
-  expect(sendMessage.mock.calls[0][0].captureText).toBeUndefined();
-  const frame = element('gemini-frame') as HTMLIFrameElement;
-  const assign = vi.spyOn(frame, 'src', 'set');
-  assign.mockImplementation(() => {});
-  element('open-chat-btn').click();
-  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/app'));
-  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB']);
-  expect(element('gemini-pane').hidden).toBe(false);
-  expect(connect).toHaveBeenCalledExactlyOnceWith(1, { name: DOCK_CHAT_PORT, frameId: 0 });
-  expect(dockPort.postMessage).toHaveBeenCalledWith({ newChatDisabled: false });
-  dockAction('return-to-summary');
-  expect(element('summary-pane').hidden).toBe(false);
-  expect(element('gemini-pane').hidden).toBe(true);
-  expect(dockPort.disconnect).toHaveBeenCalledTimes(1);
-  expect(document.activeElement).toBe(element('open-chat-btn'));
-});
-
-it('starts a YouTube summary once from the sidebar without a webpage click', async () => {
-  const url = 'https://www.youtube.com/watch?v=c1IyktsGSNU';
-  const { sendMessage } = await mount({
-    tabId: 9, url, title: '测试视频', listingPlatform: null,
-    video: { platform: 'youtube', url }, isSummarizableWebpage: false,
-  });
-  const button = element('start-summary-btn') as HTMLButtonElement;
-  expect(button.closest('[hidden]')).toBeNull();
-  expect(button.textContent).toBe('总结视频');
-  sendMessage.mockResolvedValueOnce({ ok: false, message: '测试提示' });
-  button.click();
-  button.click();
-  expect(button.disabled).toBe(true);
-  await vi.waitFor(() => expect(button.disabled).toBe(false));
-  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB', 'SUMMARIZE_CURRENT']);
-  expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-    type: 'SUMMARIZE_CURRENT', mode: 'gemini', tabId: 9,
-  }));
-  expect(element('status-text').textContent).toBe('测试提示');
-});
-
-it('uses the account from the most recently used Gemini tab and keeps it for new chats', async ({ onTestFinished }) => {
-  const settings = (window as unknown as HappyWindow).happyDOM.settings;
-  const original = settings.fetch.interceptor;
-  settings.fetch.interceptor = {
-    beforeAsyncRequest: async ({ window }) => new window.Response('<title>Gemini fixture</title>', {
-      headers: { 'Content-Type': 'text/html' },
-    }),
-  };
-  onTestFinished(() => { settings.fetch.interceptor = original; });
-  const { queryTabs, sendMessage, pageAction, dockAction, popupMessage } = await mount({
-    tabId: 8, url: 'https://example.org/post', title: '长文',
-    listingPlatform: null, video: null, isSummarizableWebpage: true,
-  });
-  const frame = element('gemini-frame');
-  queryTabs.mockResolvedValue([
-    { url: 'https://gemini.google.com/app', lastAccessed: 5 },
-    { url: 'https://gemini.google.com/u/1/app/a-conversation', lastAccessed: 10 },
-    { url: 'https://example.org/u/2/app', lastAccessed: 15 },
-  ]);
-  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/post' });
-  pageAction('chat');
-  await vi.waitFor(() => expect(frame.getAttribute('src')).toBe('https://gemini.google.com/u/1/app'));
-  expect(queryTabs).toHaveBeenCalledWith({ url: 'https://gemini.google.com/*' });
-
-  queryTabs.mockResolvedValue([]);
-  dockAction('new-chat');
-  await vi.waitFor(() => expect(element('gemini-frame')).not.toBe(frame));
-  const next = element('gemini-frame');
-  expect(next.getAttribute('src')).toBe('https://gemini.google.com/u/1/app');
-
-  queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app', lastAccessed: 20 }]);
-  const popupSender = { url: 'chrome-extension://test/popup.html' };
-  const respond = vi.fn();
-  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 9, action: 'return-to-summary' }, popupSender, respond);
-  expect(respond).not.toHaveBeenCalled();
-  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 8 }, popupSender, respond);
-  expect(respond).toHaveBeenCalledWith({ newChatDisabled: false });
-  popupMessage({ type: 'PANEL_CHAT_CONTROL', tabId: 8, action: 'return-to-summary' }, popupSender, respond);
-  expect(respond).toHaveBeenLastCalledWith(true);
-  sendMessage.mockResolvedValueOnce({ action: 'chat', url: 'https://example.org/post' });
-  pageAction('chat');
-  await vi.waitFor(() => expect(element('gemini-frame').getAttribute('src')).toBe('https://gemini.google.com/app'));
-});
-
-it('ignores page actions for another tab or a page that has since navigated', async () => {
-  const url = 'https://example.org/after';
-  const { sendMessage, pageAction } = await mount({
-    tabId: 5, url, title: '文章', listingPlatform: null, video: null, isSummarizableWebpage: true,
-  });
-  pageAction('summarize', url, 6);
-  pageAction('chat', 'https://example.org/before');
-  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['GET_ACTIVE_TAB']);
-  expect(element('gemini-frame').hasAttribute('src')).toBe(false);
-});
-
-it('claims a webpage click and dispatches one summary through the Gemini port', async () => {
-  const tab: ActiveTabResult = {
-    tabId: 8, url: 'https://example.org/post', title: '长文',
-    listingPlatform: null, video: null, isSummarizableWebpage: true,
-  };
-  const { sendMessage, pageAction, queryTabs } = await mount(tab);
-  queryTabs.mockResolvedValue([{ url: 'https://gemini.google.com/app?authuser=1&pageId=none' }]);
-
-  const frame = element('gemini-frame') as HTMLIFrameElement;
-  const assign = vi.spyOn(frame, 'src', 'set');
-  assign.mockImplementation(() => {});
+function handshake(origin = 'https://gemini.google.com', foreign = false) {
   const { port1, port2 } = new MessageChannel();
-  const postMessage = vi.spyOn(port1, 'postMessage');
-  port2.onmessage = ({ data }) => {
-    if (data.type === 'HOST_INJECT_AND_SEND') {
-      port2.postMessage({
-        source: 'gemini-sidepanel-frame', type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: true,
-      });
-    }
-  };
+  ports.push(port1, port2);
+  const posted = vi.spyOn(port1, 'postMessage');
+  const frame = element('gemini-frame') as HTMLIFrameElement;
   const child = { postMessage: vi.fn() } as unknown as Window;
   Object.defineProperty(frame, 'contentWindow', { configurable: true, value: child });
-  const ready = (origin: string, source: Window, ports: MessagePort[]) =>
-    window.dispatchEvent(new MessageEvent('message', {
-      origin, source, ports, data: { source: 'gemini-sidepanel-frame', type: 'FRAME_READY' },
-    }));
+  const reply = (message: object) => port2.postMessage({ source: 'gemini-sidepanel-frame', ...message });
+  port2.onmessage = ({ data }) => {
+    if (data.type !== 'HOST_INJECT_AND_SEND') return;
+    reply({ type: 'FRAME_SEND_RESULT', jobId: data.jobId, ok: true });
+    reply({ type: 'FRAME_THREAD', jobId: data.jobId, url: thread, answered: true });
+  };
+  window.dispatchEvent(new MessageEvent('message', {
+    origin, source: foreign ? window : child, ports: [port1],
+    data: { source: 'gemini-sidepanel-frame', type: 'FRAME_READY' },
+  }));
+  return { reply, posted };
+}
 
-  sendMessage.mockResolvedValueOnce({ action: 'summarize', url: tab.url }).mockResolvedValueOnce({
-    ok: true,
-    job: {
-      id: 'job-1',
-      tabId: 8,
-      url: tab.url,
-      title: tab.title,
-      prompt: '总结提示词',
-      targetKind: 'webpage',
-      mode: 'gemini',
-      createdAt: Date.now(),
-    },
-  });
-
-  pageAction('summarize');
-  await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://gemini.google.com/u/1/app'));
-  expect(child.postMessage).not.toHaveBeenCalled();
-  ready('https://example.org', child, [port1]);
-  ready('https://gemini.google.com', window, [port1]);
-  ready('https://gemini.google.com', child, []);
-  expect(postMessage).not.toHaveBeenCalled();
-  ready('https://gemini.google.com', child, [port1]);
-  await vi.waitFor(() => expect(element('status-text').textContent).toBe('已发送至 Gemini'));
-  port1.close();
-  port2.close();
-  expect(element('gemini-pane').hidden).toBe(false);
-  expect(sendMessage).toHaveBeenLastCalledWith({
-    type: 'SUMMARIZE_CURRENT',
-    tabId: 8,
-    mode: 'gemini',
-    pageUrl: tab.url,
-    video: undefined,
-  });
-  expect(postMessage).toHaveBeenCalledTimes(2);
-  expect(postMessage).toHaveBeenCalledWith(
-    expect.objectContaining({ type: 'HOST_SET_THEME', dark: expect.any(Boolean) }),
-  );
-  expect(postMessage).toHaveBeenCalledWith(
-    expect.objectContaining({ type: 'HOST_INJECT_AND_SEND', jobId: 'job-1', prompt: '总结提示词' }),
-  );
+it('opens a full-height free chat, retains the account and does not auto-send', async () => {
+  const { src, act, mockTabs, dispatch } = await mount();
+  expect(element('summary-pane').hidden).toBe(true);
+  expect(Array.from(element('gemini-pane').children)).toEqual([element('gemini-frame')]);
+  expect(src).toHaveBeenCalledWith('https://gemini.google.com/u/1/app');
+  const original = element('gemini-frame');
+  act('chat');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(1));
+  mockTabs.mockResolvedValue([]);
+  act('new-chat');
+  await vi.waitFor(() => expect(element('gemini-frame')).not.toBe(original));
+  expect(src).toHaveBeenLastCalledWith('https://gemini.google.com/u/1/app');
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
-it('shows just one title for a completed local summary and clears it on part change', async () => {
+it('sends once to the correct frame, resumes later, and does not overwrite drafts', async () => {
+  const { act, src, dispatch, dockState, store } = await mount();
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  expect(handshake('https://example.org').posted).not.toHaveBeenCalled();
+  expect(handshake(undefined, true).posted).not.toHaveBeenCalled();
+  const { reply, posted } = handshake();
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
+  expect(posted).toHaveBeenCalledTimes(2);
+  expect(posted).toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND', prompt: '测试总结' }));
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ mode: 'gemini', source: sourceFor(article) }));
+  expect(store[summaryKey(sourceFor(article)!, 'gemini')]).toMatchObject({ phase: 'complete', thread });
+  act('summarize');
+  await new Promise(r => setTimeout(r, 20));
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  reply({ type: 'FRAME_DRAFT', dirty: true });
+  await new Promise(r => setTimeout(r, 20));
+  act('regenerate');
+  await vi.waitFor(() => expect(element('status-text').textContent).toContain('草稿'));
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it('restores the saved Gemini thread without regeneration or sending a prompt', async () => {
+  const { src, dispatch, act } = await mount({ ...article }, saved);
+  expect(src).toHaveBeenCalledWith(thread);
+  act('new-chat');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenLastCalledWith(thread));
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(validThread('https://evil.example/app/123')).toBe(false);
+  expect(validThread('https://gemini.google.com/app')).toBe(false);
+});
+
+it('refuses a stale page action and another tab', async () => {
+  const { act, send } = await mount();
+  act('summarize', article.url!, 88);
+  act('summarize', 'https://example.org/old');
+  await new Promise(r => setTimeout(r, 25));
+  expect(send.mock.calls.every(([m]) => m.type === 'GET_ACTIVE_TAB')).toBe(true);
+});
+
+it('does not reprocess a previous listing selection with the edge button', async () => {
+  const video = { url: 'https://www.youtube.com/watch?v=abcDEF12345', title: '视频 A' };
+  const tab = { ...article, url: 'https://www.youtube.com/', isSummarizableWebpage: false, listingPlatform: 'youtube' as const };
+  const { act, dispatch } = await mount(tab, saved, video);
+  act('summarize');
+  await new Promise(r => setTimeout(r, 25));
+  expect(dispatch).not.toHaveBeenCalled();
+  dispatch.mockResolvedValue({ ok: false, message: '测试错误' });
+  act('summarize', tab.url, 4, { ...video, url: video.url.replace('abc','xyz') });
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+  expect(dispatch.mock.calls[0][0].source.url).toContain('xyz');
+});
+
+it('keeps the local result for the selected part and asks before sharing a new part', async () => {
   const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
-  const tab: ActiveTabResult = {
-    tabId: 2, url, title: '课程', isSummarizableWebpage: false,
-    video: { platform: 'bilibili', url, part: 2 }, listingPlatform: null,
-  };
-  const { sendMessage, update } = await mount(tab, {
-    [LOCAL_SUMMARY_STORAGE_KEY]: { url, phase: 'complete', title: '第二节', markdown: '# 第二节\n\n正文' },
-  });
-  expect(element('source-title').textContent).toBe('第二节');
+  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const { navigate, act, dispatch, prefs } = await mount(tab, { ...saved, mode: 'lorelab-local',
+    thread: undefined, title: '第二节', markdown: '# 第二节\n\n正文' });
   expect(element('source-detail').textContent).toContain('第 2 P');
   expect(element('local-result').textContent?.trim()).toBe('正文');
-  expect(element('local-source').getAttribute('href')).toBe(url);
   const next = url.replace('p=2', 'p=3');
-  sendMessage.mockResolvedValue({ ...tab, url: next, video: { platform: 'bilibili', url: next, part: 3 } });
-  update(2, { url: next });
-  await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
-  expect(element('source-detail').textContent).toContain('第 3 P');
-  expect(element('local-source').hidden).toBe(true);
+  navigate(next);
+  await vi.waitFor(() => expect(element('summary-pane').hidden).toBe(true));
+  act('summarize');
+  await vi.waitFor(() => expect(element('start-summary-btn').textContent).toBe('允许并总结'));
+  expect(dispatch).not.toHaveBeenCalled();
+  dispatch.mockResolvedValue({ ok: false, message: '未找到字幕' });
+  element('start-summary-btn').click();
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+  expect(prefs.lorelabShareBiliCaptions).toBe(true);
+  expect(dispatch.mock.calls[0][0].source.url).toBe(next);
+  expect(element('local-status').textContent).toBe('未找到字幕');
+  navigate(url);
+  await vi.waitFor(() => expect(element('local-result').hidden).toBe(false));
+  expect(element('source-title').textContent).toBe('第二节');
 });
 
-it('remembers the LoreLab webpage choice separately and only shows results for this tab and URL', async () => {
-  const url = 'https://example.org/article';
-  const tab = {
-    tabId: 4, url, title: '文章', isSummarizableWebpage: true, listingPlatform: null, video: null,
-  };
-  const { sendMessage, pageAction, storageChanged, update } = await mount(tab, {
-    [LOCAL_SUMMARY_STORAGE_KEY]: { url, pageTabId: 4, phase: 'complete', title: '文章', markdown: '网页总结' },
-  });
-  expect(element('local-result').hidden).toBe(true);
-  storageChanged({ [WEBPAGE_MODE_STORAGE_KEY]: { newValue: 'lorelab-local' } }, 'local');
-  expect(element('source-detail').textContent).toBe('example.org · LoreLab');
-  expect(element('local-result').textContent?.trim()).toBe('网页总结');
-  expect(element('local-source').textContent).toContain('查看原网页');
-  expect(element('gemini-frame').hasAttribute('src')).toBe(false);
-  sendMessage.mockResolvedValueOnce({ action: 'summarize', url }).mockResolvedValueOnce({ ok: true });
-  pageAction('summarize');
-  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3));
-  expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
-    type: 'SUMMARIZE_CURRENT', mode: 'lorelab-local', pageUrl: url, tabId: 4,
-  }));
-  sendMessage.mockResolvedValue({ ...tab, url: url + '/other' });
-  update(4, { url: url + '/other' });
-  await vi.waitFor(() => expect(element('local-result').hidden).toBe(true));
+it('executes the local action only on request and keeps defaults unchanged', async () => {
+  const { act, dispatch, prefs } = await mount();
+  dispatch.mockResolvedValueOnce({ ok: false, message: '请检查本机连接。' });
+  act('local');
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ mode: 'lorelab-local' })));
+  expect(element('local-status').textContent).toBe('请检查本机连接。');
+  expect(prefs).toEqual({ lorelabWebpageSummaryMode: 'lorelab-local' });
+});
+
+it('keeps drafts across navigation and returns to the saved thread after a manual switch', async () => {
+  const { src, act, navigate, dispatch } = await mount({ ...article }, saved);
+  const first = handshake();
+  first.reply({ type: 'FRAME_ROUTE', url: 'https://gemini.google.com/u/1/app/different' });
+  await new Promise(r => setTimeout(r, 20));
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  expect(src).toHaveBeenLastCalledWith(thread);
+  const second = handshake();
+  second.reply({ type: 'FRAME_DRAFT', dirty: true });
+  await new Promise(r => setTimeout(r, 20));
+  navigate('https://example.org/b');
+  await vi.waitFor(() => expect(element('status-text').textContent).toContain('草稿'));
+  expect(src).toHaveBeenCalledTimes(2);
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('drops delayed captions after a part change, leaving the next part available', async () => {
+  const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
+  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const { navigate, act, dispatch, prefs, store, src } = await mount(tab);
+  const previousKey = summaryKey(sourceFor(tab)!, 'gemini');
+  prefs.lorelabShareBiliCaptions = true;
+  let resolve!: (value: object) => void;
+  dispatch.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  act('summarize');
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
+  navigate(url.replace('p=2', 'p=3'));
+  await vi.waitFor(() => expect(element('summary-pane').hidden).toBe(true));
+  resolve({ ok: true, prompt: '第二节的字幕' });
+  await vi.waitFor(() => expect(store[previousKey]).toMatchObject({ phase: 'error' }));
+  expect(src).toHaveBeenCalledTimes(2);
+  dispatch.mockResolvedValueOnce({ ok: false, message: '第三节未找到字幕' });
+  act('summarize');
+  await vi.waitFor(() => expect(element('local-status').textContent).toBe('第三节未找到字幕'));
+  expect(dispatch.mock.calls[1][0].source.url).toContain('?p=3');
+});
+
+it('stops a pending send if subtitle consent is revoked before Gemini loads', async () => {
+  const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
+  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const { act, prefs, src } = await mount(tab);
+  prefs.lorelabShareBiliCaptions = true;
+  act('summarize');
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  prefs.lorelabShareBiliCaptions = false;
+  const { posted } = handshake();
+  await vi.waitFor(() => expect(element('summary-pane').dataset.phase).toBe('error'));
+  expect(posted).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'HOST_INJECT_AND_SEND' }));
 });

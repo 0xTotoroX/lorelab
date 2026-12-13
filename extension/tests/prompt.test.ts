@@ -32,7 +32,7 @@ describe('prompt builders and webpage eligibility', () => {
     expect(prompt).toContain('视频标题：深入理解 Gemini 侧边栏');
   });
 
-  it('builds ordinary webpage summary prompt and truncates long excerpts at 8000 chars', () => {
+  it('builds ordinary webpage summary prompt and preserves the end beyond 8000 chars', () => {
     const longBody = 'A'.repeat(8_500);
     const prompt = buildWebpageSummaryPrompt(
       'https://example.com/article',
@@ -43,7 +43,7 @@ describe('prompt builders and webpage eligibility', () => {
     expect(prompt).toContain('网页链接：https://example.com/article');
     expect(prompt).toContain('《单篇内容总结》');
     expect(prompt).toContain('A'.repeat(8_000));
-    expect(prompt).not.toContain('A'.repeat(8_001));
+    expect(prompt).toContain(longBody);
   });
 
   it('accepts normal http/https pages and rejects chrome, gemini, and youtube video urls', () => {

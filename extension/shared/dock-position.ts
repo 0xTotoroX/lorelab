@@ -29,6 +29,7 @@ function storedPoint(value: unknown): Point | undefined {
 export function initDockPosition(dock: HTMLElement, collapse: () => void, signal: AbortSignal) {
   const trigger = dock.querySelector<HTMLButtonElement>('#dock-trigger')!;
   const bar = dock.querySelector<HTMLElement>('#dock-bar')!;
+  const menu = dock.querySelector<HTMLElement>('#dock-more')!;
   const commands = bar.querySelector<HTMLElement>('.dock-commands')!;
   dock.style.setProperty('--dock-edge-inset', `${inset}px`);
   dock.style.setProperty('--dock-gap', `${gap}px`);
@@ -62,6 +63,11 @@ export function initDockPosition(dock: HTMLElement, collapse: () => void, signal
     const barY = placeAbove ? above - bar.offsetHeight : y + size + gap;
     bar.style.left = `${barX - x}px`;
     bar.style.top = `${barY - y}px`;
+    dock.dataset.inward = x + size / 2 >= width / 2 ? 'left' : 'right';
+    if (!menu.hidden) {
+      const center = barY + bar.offsetHeight / 2;
+      menu.style.top = `${clamp(center - menu.offsetHeight / 2, height - menu.offsetHeight) - y}px`;
+    }
     // 滚动菜单里的按钮位置不固定，空间不足时直接显示操作区。
     dock.dataset.direction = commands.scrollHeight > commands.clientHeight ? 'scroll' : placeAbove ? 'up' : 'down';
   }

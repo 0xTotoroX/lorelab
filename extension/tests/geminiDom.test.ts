@@ -150,3 +150,23 @@ describe('geminiDom helpers', () => {
     }
   });
 });
+
+it('leaves unsent text intact before preparing any automatic summary', () => {
+  const editor = document.createElement('div');
+  editor.textContent = '我的草稿';
+  expect(insertPromptIntoEditor(document, editor, '新的总结')).toBe(false);
+  expect(editor.textContent).toBe('我的草稿');
+});
+
+it('does not submit a prepared prompt after the source changed', async () => {
+  const editor = document.createElement('div');
+  editor.textContent = '待发送的总结';
+  const button = document.createElement('button');
+  button.setAttribute('aria-label', '发送');
+  const clicked = vi.fn();
+  button.addEventListener('click', clicked);
+  document.body.replaceChildren(editor, button);
+  const result = await triggerSend(document, editor, 100, () => false);
+  expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('页面已切换') });
+  expect(clicked).not.toHaveBeenCalled();
+});

@@ -1,106 +1,67 @@
-/** Browser-side native messaging session and side-panel state. */
+/**
+ * [INPUT]: 已核对的网页快照或视频标识
+ * [OUTPUT]: LoreLab 采集的字幕，或本机 Codex 生成的总结
+ * [POS]: 后台唯一原生消息入口。字幕仅返回发起请求的侧栏
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+import { updateResult, type SummaryState } from './summary-state';
+import type { SummarySource } from './types';
+import { MAX_CONTENT_BYTES } from './prompt';
 
-import type { ActiveTabResult } from './types';
+type NativeResult = { title: string; text: string };
+type Progress = (phase: 'collecting' | 'summarizing' | 'validating', title?: string) => void;
 
-export const LOCAL_SUMMARY_STORAGE_KEY = 'lorelabLocalSummary';
-const NATIVE_HOST = 'com.lorelab.local_summary';
-
-type NativeEvent =
-  | { phase: 'collecting' | 'summarizing' | 'validating'; title?: string }
-  | { phase: 'complete'; title: string; markdown: string }
-  | { phase: 'error'; message: string };
-
-export interface LocalSummaryRequest {
-  title?: string;
-  pageTabId?: number;
-  listing?: { tabId: number; pageUrl: string };
-}
-
-export type LocalSummaryState = NativeEvent & LocalSummaryRequest & {
-  url: string;
-};
-
-export type LocalSummaryStart = { ok: true } | { ok: false; message: string };
-
-let running: Pick<LocalSummaryRequest, 'listing' | 'pageTabId'> & { url: string } | undefined;
-let storageWrites: Promise<void> = Promise.resolve();
-
-export function getLocalSummaryForTab(state?: LocalSummaryState, tab?: ActiveTabResult): LocalSummaryState | undefined {
-  if (!state || !tab) return undefined;
-  if (tab.video?.url === state.url) return state;
-  if (tab.isSummarizableWebpage && tab.url === state.url && tab.tabId !== undefined &&
-      state.pageTabId === tab.tabId) return state;
-  if (tab.listingPlatform && state.listing?.tabId === tab.tabId && state.listing?.pageUrl === tab.url) return state;
-  return undefined;
-}
-
-function isNativeEvent(value: unknown): value is NativeEvent {
-  if (!value || typeof value !== 'object') return false;
-  const event = value as Record<string, unknown>;
-  switch (event.phase) {
-    case 'collecting':
-    case 'summarizing':
-    case 'validating':
-      return event.title === undefined || typeof event.title === 'string';
-    case 'complete':
-      return typeof event.title === 'string' && typeof event.markdown === 'string' && event.markdown.length > 0;
-    case 'error':
-      return typeof event.message === 'string';
-    default:
-      return false;
-  }
-}
-
-export function startLocalSummary(
-  url: string,
-  request: LocalSummaryRequest = {},
-  pageText?: string,
-): LocalSummaryStart {
-  if (running) {
-    const sameTarget = running.url === url && running.pageTabId === request.pageTabId &&
-      running.listing?.tabId === request.listing?.tabId &&
-      running.listing?.pageUrl === request.listing?.pageUrl;
-    return sameTarget ? { ok: true } : { ok: false, message: '已有总结正在进行，请稍后再试。' };
-  }
-  running = { url, listing: request.listing, pageTabId: request.pageTabId };
-  let completed = false;
-
-  const publish = (event: NativeEvent) => {
-    const state: LocalSummaryState = { ...request, ...event, url };
-    storageWrites = storageWrites
-      .then(() => chrome.storage.session.set({ [LOCAL_SUMMARY_STORAGE_KEY]: state }))
-      .catch(() => {});
-  };
-  const finish = (event: NativeEvent) => {
-    if (completed) return;
-    completed = true;
-    publish(event);
-    running = undefined;
-  };
-
-  publish({ phase: 'collecting' });
-  try {
-    const port = chrome.runtime.connectNative(NATIVE_HOST);
-    port.onMessage.addListener((event: unknown) => {
-      if (completed || !isNativeEvent(event)) return;
-      if (event.phase === 'complete' || event.phase === 'error') {
-        finish(event);
-        port.disconnect();
-      } else {
-        publish(event);
-      }
-    });
+function runNative(source: SummarySource, captions: boolean, progress: Progress, pageText?: string) {
+  return new Promise<NativeResult>((resolve, reject) => {
+    const port = chrome.runtime.connectNative('com.lorelab.local_summary');
+    const finish = (result: NativeResult | string) => {
+      if (typeof result === 'string') reject(new Error(result));
+      else resolve(result);
+      port.disconnect();
+    };
     port.onDisconnect.addListener(() => {
       const detail = chrome.runtime.lastError?.message ?? '';
-      const message = /not found|forbidden|access/i.test(detail)
+      reject(new Error(/not found|forbidden|access/i.test(detail)
         ? '浏览器找不到 LoreLab 本地连接，请按扩展安装说明登记后重试。'
-        : 'LoreLab 本地连接中断，请重试。';
-      finish({ phase: 'error', message });
+        : 'LoreLab 本地连接中断，请重试。'));
     });
-    // 网页正文只交给原生主机，状态广播保留标题和来源标识。
-    port.postMessage(pageText === undefined ? { url } : { url, title: request.title, text: pageText });
-  } catch {
-    finish({ phase: 'error', message: '无法启动 LoreLab 本地连接，请检查扩展安装。' });
+    port.onMessage.addListener(event => {
+      const title = typeof event?.title === 'string' ? event.title : source.title;
+      if (['collecting', 'summarizing', 'validating'].includes(event?.phase)) {
+        progress(event.phase, title);
+        return;
+      }
+      if (event?.phase === 'error' && typeof event.message === 'string') return finish(event.message);
+      const text = captions ? event?.text : event?.markdown;
+      if (event?.phase !== (captions ? 'captions' : 'complete') || !title ||
+          typeof text !== 'string' || !text.trim() || (captions &&
+          (event.url !== source.url || new TextEncoder().encode(text).length > MAX_CONTENT_BYTES))) {
+        return finish('LoreLab 未返回与当前来源匹配的内容，请检查本地连接版本。');
+      }
+      finish({ title, text });
+    });
+    const { url } = source;
+    port.postMessage(captions ? { url, action: 'captions' } : pageText === undefined
+      ? { url } : { url, title: source.title || new URL(url).hostname, text: pageText });
+  });
+}
+
+export function collectCaptions(source: SummarySource) {
+  return runNative(source, true, () => {});
+}
+
+// 后台保留连接。关闭侧栏不打断本地任务，只有已完成的正文才进入会话存储。
+export async function startLocalSummary(source: SummarySource, state: SummaryState, text?: string) {
+  let writes = Promise.resolve();
+  const publish = (change: Partial<SummaryState>) => {
+    const next = { ...state, ...change };
+    writes = writes.catch(() => {}).then(() => updateResult(source, next));
+  };
+  try {
+    const result = await runNative(source, false, (phase, title) => publish({ phase, title }), text);
+    publish({ phase: 'complete', title: result.title, markdown: result.text });
+  } catch (error) {
+    publish({ phase: 'error', message: error instanceof Error ? error.message : '本地总结失败，请重试。' });
   }
-  return { ok: true };
+  return writes;
 }

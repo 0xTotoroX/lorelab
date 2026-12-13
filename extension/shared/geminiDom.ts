@@ -170,7 +170,9 @@ export function insertPromptIntoEditor(
   editor: HTMLElement,
   prompt: string,
 ): boolean {
+  if (editor.textContent?.trim()) return false;
   editor.focus();
+  if (editor.textContent?.trim()) return false;
 
   const selection = doc.getSelection?.();
   if (selection) {
@@ -189,16 +191,13 @@ export function insertPromptIntoEditor(
     }
   }
 
-  const expectedPrefix = prompt.trim().slice(0, 16);
-  const currentText = editor.textContent?.trim() ?? '';
-
-  if (!insertedByExec || !currentText.includes(expectedPrefix)) {
+  if (!insertedByExec && !editor.textContent?.trim()) {
     editor.textContent = '';
     editor.appendChild(doc.createTextNode(prompt));
   }
 
   dispatchInputEvents(editor, prompt);
-  return (editor.textContent?.trim().length ?? 0) > 0;
+  return editor.textContent?.replace(/\s/g, '') === prompt.replace(/\s/g, '');
 }
 
 /**
@@ -208,6 +207,7 @@ export async function triggerSend(
   doc: Document,
   editor: HTMLElement,
   timeoutMs = 3_000,
+  isCurrent: () => boolean = () => true,
 ): Promise<TriggerSendResult> {
   const draft = editor.textContent?.trim();
   if (!draft) return { ok: false, reason: '输入框为空' };
@@ -223,6 +223,7 @@ export async function triggerSend(
     previous = button;
   } while (Date.now() < deadline);
 
+  if (!isCurrent()) return { ok: false, reason: '页面已切换，未发送内容。' };
   if (!editor.isConnected || editor.textContent?.replace(/\s/g, '') !== draft.replace(/\s/g, '')) {
     return { ok: false, reason: '输入内容已变化' };
   }

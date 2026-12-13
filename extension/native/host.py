@@ -40,7 +40,7 @@ class Webpage(NamedTuple):
     text: str
 
 
-def read_request() -> tuple[str, str | Webpage]:
+def read_request() -> tuple[str, str | Webpage, bool]:
     header = sys.stdin.buffer.read(FRAME.size)
     if len(header) != FRAME.size:
         raise SummaryError("未收到完整的本地总结请求。")
@@ -52,12 +52,14 @@ def read_request() -> tuple[str, str | Webpage]:
     except (ValueError, UnicodeError) as exc:
         raise SummaryError("本地总结请求格式无效。") from exc
     url = request.get("url") if isinstance(request, dict) else None
-    if isinstance(url, str) and set(request) == {"url"}:
+    captions_only = (isinstance(request, dict) and set(request) == {"url", "action"}
+                     and request.get("action") == "captions")
+    if isinstance(url, str) and (set(request) == {"url"} or captions_only):
         for platform, pattern in VIDEO_URLS.items():
             if match := pattern.fullmatch(url):
                 part = match[2] if platform == "bilibili" else None
                 suffix = f"-p{part}" if part and part != "1" else ""
-                return url, f"{platform}:video:{match[1]}{suffix}"
+                return url, f"{platform}:video:{match[1]}{suffix}", captions_only
     if isinstance(url, str) and set(request) == {"url", "title", "text"}:
         page = urlsplit(url)
         title, text = request["title"], request["text"]
@@ -65,7 +67,7 @@ def read_request() -> tuple[str, str | Webpage]:
                 isinstance(title, str) and title.strip() and isinstance(text, str) and text.strip()):
             if len(text.encode("utf-8")) > MAX_CONTENT_BYTES:
                 raise SummaryError("网页正文超过 LoreLab 单次总结上限（200 KB）。")
-            return url, Webpage(" ".join(title.split())[:500], text)
+            return url, Webpage(" ".join(title.split())[:500], text), False
     raise SummaryError("请提供可识别的视频链接或完整网页正文。")
 
 
@@ -94,7 +96,7 @@ def lorelab_json(args: list[str], *, cwd: Path, timeout: int, action: str) -> di
     return response
 
 
-def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path) -> dict:
+def source_text(extraction: dict) -> tuple[str, str]:
     if extraction.get("kind") == "article":
         body = extraction["text"]
         source = "网页正文"
@@ -106,6 +108,11 @@ def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path)
     if len(body.encode("utf-8")) > MAX_CONTENT_BYTES:
         raise SummaryError(f"{source}超过侧栏单次总结的长度上限。")
 
+    return source, body
+
+
+def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path) -> dict:
+    source, body = source_text(extraction)
     schema = cwd / "summary-output.schema.json"
     schema.write_text(json.dumps(OUTPUT_SCHEMA), encoding="utf-8")
     output = cwd / "agent-summary.json"
@@ -141,7 +148,7 @@ def summarize_with_codex(codex: str, request: dict, extraction: dict, cwd: Path)
         raise SummaryError("无法读取 Codex 的总结，请检查本机 Codex CLI。") from exc
 
 
-def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: Path) -> None:
+def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: Path, *, captions_only: bool = False) -> None:
     emit("collecting")
     action = "字幕采集"
     prepare_args = [lorelab, "content", "prepare-summary"]
@@ -178,6 +185,13 @@ def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: 
     elif request.get("source_id") != source or extraction.get("kind") != "transcript":
         raise SummaryError("采集结果与请求的视频不一致。")
 
+    if captions_only:
+        if not isinstance(source, str):
+            raise SummaryError("字幕提取只支持视频。")
+        _, text = source_text(extraction)
+        emit("captions", url=url, text=text, title=request["title"])
+        return
+
     emit("summarizing", title=request["title"])
     generated = summarize_with_codex(codex, request, extraction, cwd)
     submission = cwd / "summary-submission.json"
@@ -208,16 +222,18 @@ def run_summary(lorelab: str, codex: str, url: str, source: str | Webpage, cwd: 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lorelab", required=True)
-    parser.add_argument("--codex", required=True)
+    parser.add_argument("--codex", default="")
     parser.add_argument("--origin", required=True)
     parser.add_argument("browser_origin")
     args = parser.parse_args()
     try:
         if args.origin != args.browser_origin:
             raise SummaryError("此扩展未登记为 LoreLab 本地总结调用方。")
-        url, source = read_request()
+        url, source, captions_only = read_request()
+        if not captions_only and not args.codex:
+            raise SummaryError("本地总结需要 Codex CLI，请安装并登录后重新登记本机连接。")
         with tempfile.TemporaryDirectory(prefix="lorelab-sidebar-") as temp:
-            run_summary(args.lorelab, args.codex, url, source, Path(temp))
+            run_summary(args.lorelab, args.codex, url, source, Path(temp), captions_only=captions_only)
     except SummaryError as exc:
         emit("error", message=str(exc))
     except (OSError, ValueError, KeyError, TypeError):

@@ -13,8 +13,11 @@
         <div class="mark" aria-hidden="true"><img src="/icon/soot-mark.png" alt="" draggable="false" /></div>
         <h1 id="source-title" dir="auto"></h1>
         <p id="source-detail"></p>
-        <div id="summary-controls" role="group" aria-label="总结操作" hidden>
-          <button id="start-summary-btn" type="button" disabled>开始总结</button>
+        <div id="summary-controls" role="group" aria-label="总结操作">
+          <button id="start-summary-btn" type="button">开始总结</button>
+          <button id="other-action" type="button" hidden></button>
+          <button id="grant-site" type="button" hidden>允许本站</button>
+          <button id="copy-summary" type="button" hidden>复制总结</button>
           <button id="open-chat-btn" type="button" aria-controls="gemini-pane">Gemini 对话</button>
         </div>
         <p id="local-status" role="status" aria-live="polite" hidden></p>
@@ -32,7 +35,6 @@
 
     <div id="status-bar" role="status" aria-live="polite" hidden>
       <span id="status-text"></span>
-      <button id="grant-site" type="button" hidden>允许本站</button>
       <button id="status-close-btn" type="button" aria-label="关闭提示">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>

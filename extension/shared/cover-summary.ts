@@ -1,8 +1,7 @@
 /** Single-click summary controls shared by the two video sites. */
 
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
-import type { LocalSummaryStart } from './local-summary';
-import type { RuntimeMessage } from './types';
+import type { RuntimeMessage, SummaryDispatchResult } from './types';
 import { getVideoListingPlatform, identifyVideo, type VideoPlatform } from './video';
 
 interface CoverLayout {
@@ -64,7 +63,7 @@ function createButton(link: HTMLAnchorElement, layout: CoverLayout): HTMLButtonE
     try {
       const result = (await chrome.runtime.sendMessage({
         type: 'VIDEO_CARD_SUMMARIZE_REQUEST', url: video.url, title,
-      } satisfies RuntimeMessage)) as LocalSummaryStart | undefined;
+      } satisfies RuntimeMessage)) as SummaryDispatchResult | undefined;
       if (!result?.ok) button.title = result?.message ?? '无法开始总结，请刷新页面后重试。';
     } catch {
       button.title = '扩展已更新，请刷新页面后重试。';

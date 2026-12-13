@@ -33,7 +33,7 @@ def main() -> None:
     parser.add_argument("--browser-data-dir", type=Path, required=True)
     parser.add_argument("--extension-id", required=True)
     parser.add_argument("--lorelab", default="lorelab")
-    parser.add_argument("--codex", default="codex")
+    parser.add_argument("--codex", help="本地总结使用的 Codex CLI，提取字幕不需要")
     parser.add_argument("--capture-proxy-env", help="含 Soota 专用代理 URL 的环境变量名称")
     parser.add_argument("--public-captions", action="store_true", help="yt-dlp 只使用公开字幕，不打开浏览器 Cookie 库")
     args = parser.parse_args()
@@ -42,9 +42,12 @@ def main() -> None:
     data_dir = args.browser_data_dir.expanduser().resolve()
     if data_dir.exists() and not data_dir.is_dir():
         parser.error("--browser-data-dir 必须指向浏览器查找本机消息登记的用户数据根目录。")
-    lorelab, codex = (shutil.which(os.path.expanduser(command)) for command in (args.lorelab, args.codex))
-    if not lorelab or not codex:
-        parser.error("找不到 LoreLab 或 Codex CLI，请安装或提供绝对路径。")
+    lorelab = shutil.which(os.path.expanduser(args.lorelab))
+    codex = shutil.which(os.path.expanduser(args.codex or "codex"))
+    if not lorelab:
+        parser.error("找不到 LoreLab CLI，请安装或提供绝对路径。")
+    if args.codex and not codex:
+        parser.error("找不到指定的 Codex CLI，请检查路径。")
     capture_proxy = os.environ.get(args.capture_proxy_env, "") if args.capture_proxy_env else ""
     if args.capture_proxy_env and not capture_proxy:
         parser.error("--capture-proxy-env 指定的环境变量为空。")
@@ -65,7 +68,7 @@ def main() -> None:
     host = Path(__file__).resolve().with_name("host.py")
     command = shlex.join([
         sys.executable, str(host), "--lorelab", os.path.abspath(lorelab),
-        "--codex", os.path.abspath(codex), "--origin", origin,
+        *(["--codex", os.path.abspath(codex)] if codex else []), "--origin", origin,
     ])
     tool_path = os.pathsep.join(path for path in os.get_exec_path() if os.path.isabs(path))
     proxy_export = f"export SOOTA_PROXY_URL={shlex.quote(capture_proxy)}\n" if capture_proxy else ""
@@ -84,6 +87,8 @@ def main() -> None:
         "allowed_origins": [origin],
     }, indent=2) + "\n", 0o600)
     print(manifest)
+    if not codex:
+        print("已启用字幕提取。若要使用本地总结，请安装并登录 Codex CLI 后重新登记。", file=sys.stderr)
 
 
 if __name__ == "__main__":

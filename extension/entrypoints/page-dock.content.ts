@@ -1,26 +1,16 @@
 /**
- * [INPUT]: 当前网页、站点悬浮设置和总结引擎偏好
- * [OUTPUT]: 页内悬浮总结入口，并随侧栏视图切换总结与对话操作
- * [POS]: 顶层网页的隔离悬浮控件，实际总结由扩展侧栏调度
+ * [INPUT]: 网页、站点显示偏好和侧栏状态
+ * [OUTPUT]: 固定的智能总结、询问 Gemini 和更多操作；按需读取当前页面
+ * [POS]: 顶层网页的隔离控件，只响应用户操作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-
 import { initDockPosition } from '../shared/dock-position';
 import { readPageText } from '../shared/page-text';
 import markup from '../shared/page-dock.html?raw';
 import style from '../shared/page-dock.css?inline';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
 import {
-  dockSiteKey,
-  DOCK_CHAT_PORT,
-  SUMMARY_MODE_KEYS,
-  WEBPAGE_MODE_STORAGE_KEY,
-  YOUTUBE_MODE_STORAGE_KEY,
-  type PagePanelAction,
-  type ChatPanelAction,
-  type ChatPanelState,
-  type RuntimeMessage,
-  type SummaryDispatchResult,
+  dockSiteKey, DOCK_CHAT_PORT, type DockState, type PagePanelAction, type RuntimeMessage,
 } from '../shared/types';
 import { getVideoListingPlatform, identifyVideo } from '../shared/video';
 
@@ -29,9 +19,9 @@ export default defineContentScript({
   excludeMatches: ['https://gemini.google.com/*'],
   runAt: 'document_idle',
   async main(ctx) {
+    if (!(document.documentElement instanceof HTMLElement)) return;
     const siteKey = dockSiteKey(location.origin);
-    const keys = [siteKey, ...SUMMARY_MODE_KEYS];
-    const settings = await chrome.storage.local.get(keys).catch(() => ({} as Record<string, unknown>));
+    const settings = await chrome.storage.local.get(siteKey).catch(() => ({} as Record<string, unknown>));
     if (ctx.isInvalid) return;
 
     const host = document.createElement('lorelab-page-dock');
@@ -42,70 +32,72 @@ export default defineContentScript({
     const template = document.createElement('template');
     template.innerHTML = markup;
     root.append(template.content);
-    for (const img of root.querySelectorAll<HTMLImageElement>('[data-soot-mark]')) {
-      img.src = chrome.runtime.getURL('icon/soot-mark.png');
-    }
+    root.querySelector<HTMLImageElement>('[data-soot-mark]')!.src = chrome.runtime.getURL('icon/soot-mark.png');
 
-    const dock = root.querySelector<HTMLElement>('#floating-dock')!;
-    const trigger = root.querySelector<HTMLButtonElement>('#dock-trigger')!;
-    const bar = root.querySelector<HTMLElement>('#dock-bar')!;
-    const chat = root.querySelector<HTMLButtonElement>('#chat-view')!;
-    const engine = root.querySelector<HTMLButtonElement>('#engine-toggle-btn')!;
-    const returnToSummary = root.querySelector<HTMLButtonElement>('#summary-view')!;
-    const newChat = root.querySelector<HTMLButtonElement>('#new-chat-btn')!;
-    const notice = root.querySelector<HTMLElement>('#dock-notice')!;
+    const dock = root.getElementById('floating-dock')!;
+    const trigger = root.getElementById('dock-trigger')!;
+    const bar = root.getElementById('dock-bar')!;
+    const chat = root.getElementById('chat-view')!;
+    const more = root.getElementById('more-btn')!;
+    const menu = root.getElementById('dock-more')!;
+    const tip = root.getElementById('dock-tip')!;
+    const notice = root.getElementById('dock-notice')!;
     const lifetime = new AbortController();
     let collapseTimer: ReturnType<typeof setTimeout> | undefined;
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     let requesting = false;
-    let modeWrite = false;
     let register: Promise<unknown> | undefined;
-    let chatPort: chrome.runtime.Port | undefined;
+    let panelPort: chrome.runtime.Port | undefined;
     const placeDock = initDockPosition(dock, () => setExpanded(false), lifetime.signal);
+
+    function setMore(open: boolean) {
+      tip.hidden = true;
+      menu.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      more.setAttribute('aria-label', open ? '收起操作' : '更多操作');
+      if (open) {
+        placeDock();
+        if (more.matches(':focus-visible')) menu.querySelector('button')?.focus({ preventScroll: true });
+      }
+    }
 
     function setExpanded(expanded: boolean) {
       clearTimeout(collapseTimer);
-      if (!expanded && bar.contains(root.activeElement)) trigger.focus({ preventScroll: true });
+      if (!expanded) {
+        if (bar.contains(root.activeElement) || menu.contains(root.activeElement)) trigger.focus({ preventScroll: true });
+        setMore(false);
+      }
       dock.dataset.expanded = String(expanded);
       trigger.setAttribute('aria-expanded', String(expanded));
       bar.inert = !expanded;
       placeDock();
     }
 
-    function preferenceKey() {
-      const platform = identifyVideo(location.href)?.platform ?? getVideoListingPlatform(location.href);
-      if (platform === 'bilibili') return undefined;
-      return platform === 'youtube' ? YOUTUBE_MODE_STORAGE_KEY : WEBPAGE_MODE_STORAGE_KEY;
+    function setState(state: DockState) {
+      dock.dataset.state = state;
+      const idle = getVideoListingPlatform(location.href) ? '选择视频' : identifyVideo(location.href) ? '总结视频' : '总结当前页';
+      const label = { busy: '查看进度', idle, complete: '查看总结', sent: '查看对话', error: '查看失败原因' };
+      trigger.setAttribute('aria-label', label[state]);
+      if (!tip.hidden && trigger.matches(':hover, :focus-visible')) tip.textContent = label[state];
     }
 
-    function showChatActions(open: boolean) {
-      const focused = root.activeElement;
-      chat.hidden = engine.hidden = open;
-      returnToSummary.hidden = newChat.hidden = !open;
-      if (focused instanceof HTMLButtonElement && focused.hidden) {
-        trigger.focus({ preventScroll: true });
-      }
-      placeDock();
+    // 侧栏关闭后本地任务仍会继续。只取状态，不把结果或字幕带回网页。
+    async function refreshState() {
+      const status = await chrome.runtime.sendMessage({ type: 'GET_DOCK_STATE' } satisfies RuntimeMessage)
+        .catch(() => undefined);
+      if (!panelPort && status?.url === location.href) setState(status.state);
     }
 
-    function onChatConnect(port: chrome.runtime.Port) {
+    function onConnect(port: chrome.runtime.Port) {
       if (port.name !== DOCK_CHAT_PORT) return;
-      chatPort?.disconnect();
-      chatPort = port;
-      newChat.disabled = true;
-      showChatActions(true);
-      port.onMessage.addListener((state: ChatPanelState) => {
-        if (chatPort === port) newChat.disabled = state.newChatDisabled;
+      panelPort?.disconnect();
+      panelPort = port;
+      port.onMessage.addListener(({ state }: { state: DockState }) => {
+        if (panelPort === port) setState(state);
       });
       port.onDisconnect.addListener(() => {
-        if (chatPort !== port) return;
-        chatPort = undefined;
-        showChatActions(false);
+        if (port === panelPort) panelPort = undefined;
       });
-    }
-
-    function chatAction(event: MouseEvent, action: ChatPanelAction) {
-      if (event.isTrusted) chatPort?.postMessage(action);
     }
 
     function render() {
@@ -117,102 +109,104 @@ export default defineContentScript({
       if (!host.isConnected) document.documentElement.append(host);
       register ??= chrome.runtime.sendMessage({ type: 'REGISTER_VIDEO_PANEL' } satisfies RuntimeMessage)
         .catch(() => {});
-      const key = preferenceKey();
-      const local = !key || settings[key] === 'lorelab-local';
-      engine.dataset.engine = local ? 'lorelab-local' : 'gemini';
-      engine.disabled = !key;
-      engine.setAttribute('aria-label', !key ? '当前引擎 Soota' : local
-        ? '当前引擎 Soota，切换到 Gemini' : '当前引擎 Gemini，切换到 Soota');
-      trigger.setAttribute('aria-label', getVideoListingPlatform(location.href)
-        ? '打开侧栏选择要总结的视频' : `使用 ${local ? 'Soota' : 'Gemini'} 总结当前页`);
+      setState('idle');
+      if (!panelPort) void refreshState();
       placeDock();
-    }
-
-    function report(message: string) {
-      notice.textContent = message;
-      notice.hidden = false;
-      clearTimeout(noticeTimer);
-      noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
     }
 
     async function openPanel(action: PagePanelAction) {
       if (requesting) return;
       requesting = true;
       notice.hidden = true;
+      setMore(false);
       try {
-        const result = await chrome.runtime.sendMessage({
-          type: 'PAGE_PANEL_ACTION', action,
-        } satisfies RuntimeMessage) as SummaryDispatchResult | undefined;
-        if (!result?.ok) report(result?.message ?? '无法打开 LoreLab 侧栏。');
+        const result = await chrome.runtime.sendMessage({ type: 'PAGE_PANEL_ACTION', action } satisfies RuntimeMessage);
+        if (!result?.ok) throw Error(result?.message ?? '无法打开 LoreLab 侧栏。');
       } catch {
-        report('请刷新网页后重试。');
+        notice.textContent = '侧栏未打开，请刷新网页后重试。';
+        notice.hidden = false;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
       } finally {
         requesting = false;
       }
     }
 
-    function reveal() { if (!dock.dataset.dragging) setExpanded(true); }
+    function reveal() {
+      if (dock.dataset.dragging) return;
+      if (!panelPort && dock.dataset.state === 'busy') void refreshState();
+      setExpanded(true);
+    }
+    function showTip(target: HTMLElement) {
+      if (!menu.hidden || dock.dataset.dragging) return;
+      tip.textContent = target.getAttribute('aria-label');
+      const box = target.getBoundingClientRect();
+      tip.style.top = `${box.top + box.height / 2 - dock.getBoundingClientRect().top}px`;
+      tip.hidden = false;
+    }
+    for (const target of [trigger, more, chat]) {
+      target.addEventListener('mouseenter', () => showTip(target));
+      target.addEventListener('mouseleave', () => { tip.hidden = true; });
+      target.addEventListener('focus', () => { if (target.matches(':focus-visible')) showTip(target); });
+      target.addEventListener('blur', () => { tip.hidden = true; });
+    }
+    dock.addEventListener('pointermove', event => {
+      if (dock.dataset.dragging || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const box = trigger.getBoundingClientRect();
+      const x = event.clientX - box.left - box.width / 2;
+      const y = event.clientY - box.top - box.height / 2;
+      const distance = Math.max(20, Math.hypot(x, y));
+      trigger.style.setProperty('--look-x', `${(x / distance * 2.2).toFixed(1)}px`);
+      trigger.style.setProperty('--look-y', `${(y / distance * 2.2).toFixed(1)}px`);
+    });
     dock.addEventListener('mouseenter', reveal);
     dock.addEventListener('mouseleave', () => {
+      trigger.style.removeProperty('--look-x');
+      trigger.style.removeProperty('--look-y');
       clearTimeout(collapseTimer);
       collapseTimer = setTimeout(() => {
-        if (!bar.contains(root.activeElement) || !root.activeElement?.matches(':focus-visible')) setExpanded(false);
-      }, 140);
+        if (!root.activeElement?.matches(':focus-visible')) setExpanded(false);
+      }, 160);
     });
-    dock.addEventListener('focusin', (event) => {
-      if (event.target !== trigger && (event.target as HTMLElement).matches(':focus-visible')) reveal();
-    });
-    dock.addEventListener('focusout', (event) => {
+    dock.addEventListener('focusout', event => {
       if (!dock.contains(event.relatedTarget as Node | null) && !dock.matches(':hover')) setExpanded(false);
     });
-    dock.addEventListener('keydown', (event) => {
+    dock.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
-        setExpanded(false);
-        trigger.focus({ preventScroll: true });
-      } else if (event.key === 'Tab' && !event.shiftKey && event.target === trigger) {
-        reveal();
-      }
+        if (menu.hidden) {
+          setExpanded(false);
+          trigger.focus({ preventScroll: true });
+        } else {
+          setMore(false);
+          more.focus({ preventScroll: true });
+        }
+      } else if (event.key === 'Tab' && !event.shiftKey && event.target === trigger) reveal();
       event.stopPropagation();
     });
-    dock.addEventListener('click', (event) => event.stopPropagation());
-    trigger.addEventListener('contextmenu', (event) => { event.preventDefault(); reveal(); });
-    trigger.addEventListener('click', (event) => { if (event.isTrusted) void openPanel('summarize'); });
-    chat.addEventListener('click', (event) => { if (event.isTrusted) void openPanel('chat'); });
-    returnToSummary.addEventListener('click', (event) => chatAction(event, 'return-to-summary'));
-    newChat.addEventListener('click', (event) => chatAction(event, 'new-chat'));
-    engine.addEventListener('click', async (event) => {
-      const key = preferenceKey();
-      if (!event.isTrusted || !key || modeWrite) return;
-      const previous = settings[key];
-      settings[key] = previous === 'lorelab-local' ? 'gemini' : 'lorelab-local';
-      modeWrite = true;
-      render();
-      try {
-        await chrome.storage.local.set({ [key]: settings[key] });
-      } catch {
-        settings[key] = previous;
-        render();
-        report('未能切换引擎，请重试。');
-      } finally {
-        modeWrite = false;
-      }
+    dock.addEventListener('click', event => {
+      event.stopPropagation();
+      if (!event.isTrusted) return;
+      const target = (event.target as Element).closest('button');
+      if (target === more) setMore(menu.hidden);
+      else if (target === trigger) void openPanel('summarize');
+      else if (target === chat) void openPanel('chat');
+      else if (target?.dataset.action && menu.contains(target)) void openPanel(target.dataset.action as PagePanelAction);
     });
-
+    trigger.addEventListener('contextmenu', event => { event.preventDefault(); reveal(); setMore(true); });
     const onSettings: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, area) => {
-      if (area !== 'local') return;
-      for (const key of keys) {
-        if (key in changes) settings[key] = changes[key].newValue;
+      if (area === 'local' && siteKey in changes) {
+        settings[siteKey] = changes[siteKey].newValue;
+        render();
       }
-      render();
     };
-    chrome.storage.onChanged.addListener(onSettings);
     const onCapture: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (message, sender, reply) => {
       if (sender.id !== chrome.runtime.id || sender.tab || message?.type !== 'CAPTURE_PAGE_TEXT') return false;
       reply({ text: readPageText(message.limit, message.url) });
       return false;
     };
+    chrome.storage.onChanged.addListener(onSettings);
     chrome.runtime.onMessage.addListener(onCapture);
-    chrome.runtime.onConnect.addListener(onChatConnect);
+    chrome.runtime.onConnect.addListener(onConnect);
     ctx.addEventListener(window, 'wxt:locationchange', render);
     ctx.onInvalidated(() => {
       lifetime.abort();
@@ -220,8 +214,8 @@ export default defineContentScript({
       clearTimeout(noticeTimer);
       chrome.storage.onChanged.removeListener(onSettings);
       chrome.runtime.onMessage.removeListener(onCapture);
-      chrome.runtime.onConnect.removeListener(onChatConnect);
-      chatPort?.disconnect();
+      chrome.runtime.onConnect.removeListener(onConnect);
+      panelPort?.disconnect();
       host.remove();
     });
     render();
