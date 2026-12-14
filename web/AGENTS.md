@@ -10,7 +10,7 @@ React 18 + TypeScript + Vite + Base UI + Lucide。正式 GUI 包含配置、运�
 - `package.json` / `package-lock.json`：唯一 npm 依赖与版本锁，不引入第二套组件库。
 - `tsconfig.json` / `vite.config.ts`：类型检查、以 src 为根目录的相对资源构建。
 - `README.md`：本地启动、构建、验证及真实后端边界。
-- `DESIGN.md`：已确认的视觉与交互规范。
+- [DESIGN.md](DESIGN.md)：界面规范入口，覆盖主题、控件、配置与运行流程、扩展边界和验收样板。
 - `.gitignore`：依赖、产物、浏览器状态与验证报告不入库。
 
 `npm test` 运行构建、静态与交互检查。涉及视觉变更时另做真实浏览器检查。运行观测只经 `runs/api.ts` GET 本机接口；设置经 `settings/api.ts` 调用同源的读取、版本校验保存、检查与打开位置。设置与组件状态由真实文件及入口投影，账号登录仍由各 CLI 管理。不新增采集、写作、交付或清理的 GUI 执行实现。

@@ -4,6 +4,8 @@
 
 WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini 为默认对话和总结入口，LoreLab 补充 B 站字幕和按需本地总结。独立维护 npm lockfile，不并入 Python CLI / Skill 安装或组件同步链路。
 
+网页煤球、侧边栏与引用操作遵循[界面规范](../web/DESIGN.md#在网页上选中一份资料)。消息、权限与存储协议仍由本模块维护。
+
 ## 成员清单
 
 - `shared/types.ts`: 跨上下文消息、总结与引用动作协议、任务数据结构与域名/存储键常量

@@ -2,6 +2,8 @@
 
 Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / TypeScript 配置台 + WXT / TypeScript 浏览器扩展。
 
+界面工作从[设计系统](web/DESIGN.md)进入。配置台先查[配置与诊断](web/DESIGN.md#配置与诊断)，网页入口与侧边栏先查[来源与交互](web/DESIGN.md#在网页上选中一份资料)。
+
 ## 职责与目录
 
 - `modules/`：自有组件源码，各模块保留独立入口、Skill、测试和许可证。组件原有 AGENTS.md 继续适用。
