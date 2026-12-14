@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机设置白名单与文件位置。
- * [OUTPUT]: 真实设置读取、带版本检查的保存、只读检查和打开已登记位置。
+ * [OUTPUT]: 真实设置读取、带版本检查的保存、只读检查、打开已登记位置和断线提示。
  * [POS]: 配置唯一网络入口；不调用外部服务、不执行任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -20,7 +20,12 @@ export interface Snapshot {
 async function request(path: string, method: string, body?: unknown, token?: string, signal?: AbortSignal) {
   const response = await fetch(path, { method, signal, cache: 'no-store', credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json', 'X-LoreLab-Token': token || '' } : undefined,
-    body: body ? JSON.stringify(body) : undefined });
+    body: body ? JSON.stringify(body) : undefined }).catch((cause: unknown) => {
+      if (signal?.aborted || !(cause instanceof TypeError)) throw cause;
+      // 没收到响应时，保存可能已经完成。沿用草稿和重新读取入口，避免诱导重复提交。
+      const message = method === 'PATCH' ? '暂时无法确认配置是否已保存。' : '无法连接本机配置服务，请检查服务是否已启动。';
+      throw new Error(message, { cause });
+    });
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('尚未连接本机配置服务，请从 LoreLab 本机地址打开界面。');
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || '操作没有完成，请重新读取本机配置。');

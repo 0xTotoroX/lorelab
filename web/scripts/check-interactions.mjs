@@ -79,7 +79,7 @@ const options = {
     w.fetch = async (path, request) => {
       report.network.push(`${request?.method} ${path}`);
       if(path.startsWith('/api/settings')) {
-        if(!settingsOnline) throw new Error('本机配置服务不可用');
+        if(!settingsOnline) throw new w.TypeError('Failed to fetch');
         if(path==='/api/settings/proxy-nodes') return response({source:'shadowrocket',runtime_available:true,nodes:[
           {id:'00000000-0000-0000-0000-000000000001',label:'Test independent',protocol:'Trojan',supported:true,reason:''},
           {id:'00000000-0000-0000-0000-000000000002',label:'Unsupported transport',protocol:'Vmess',supported:false,reason:'暂不支持'},
@@ -102,7 +102,7 @@ const options = {
       }
       assert.equal(request?.method, 'GET');
       assert(['/api/runs', `/api/runs/${firstRun}`, `/api/runs/${secondRun}`].includes(path));
-      if (!monitorOnline) throw new Error('观测服务不可用');
+      if (!monitorOnline) throw new w.TypeError('Failed to fetch');
       const value = path === '/api/runs' ? { readOnly: true, unreadable: 0, runs: monitorEmpty ? [] : [monitorFixture(), monitorFixture(secondRun)] }
         : monitorFixture(path.split('/').at(-1));
       return { ok: true, headers: { get: () => 'application/json' }, json: async () => value };
@@ -176,8 +176,27 @@ try {
     await input(section.getByRole('textbox',{name:'个人提炼要求'}),'Keep evidence.'); await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
     assert.equal(savedSettings.fields.find(f=>f.key==='profile').value,'Keep evidence.');
     await input(section.getByRole('textbox',{name:'个人提炼要求'}),'Discard'); await click('撤销'); assert.equal(section.getByRole('textbox',{name:'个人提炼要求'}).value,'Keep evidence.');
-    settingsOnline=false; await click('重新读取'); await wait(()=>assert(doc.getByRole('alert'))); assert(doc.getByText('/test-only/existing-knowledge/长目录名称/已整理知识')); assert(!doc.queryByText('示例数据'));
+    settingsOnline=false; await click('重新读取');
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('无法连接本机配置服务')));
+    assert(doc.getByText('/test-only/existing-knowledge/长目录名称/已整理知识')); assert(!doc.queryByText('示例数据'));
     settingsOnline=true; await click('重新读取'); await wait(()=>assert(!doc.queryByRole('alert')));
+  });
+  await check('断线时保存结果待核对，保留输入且不自动重发', async()=>{
+    const section=await expand('个人要求');
+    const field=section.getByRole('textbox',{name:'个人提炼要求'});
+    const original=field.value;
+    await input(field,'等待读回');
+    const writes=()=>report.network.filter(request=>request==='PATCH /api/settings').length;
+    const before=writes();
+    settingsOnline=false; await click('保存配置');
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('暂时无法确认配置是否已保存')));
+    assert(doc.getByRole('alert').textContent.includes('重新读取'));
+    assert.equal(field.value,'等待读回');
+    settingsOnline=true; await click('重新读取');
+    await wait(()=>assert(!button('重新读取').disabled && !doc.queryByRole('alert')));
+    assert.equal(field.value,'等待读回');
+    assert.equal(writes(),before+1);
+    await click('撤销'); assert.equal(field.value,original);
   });
   await check('连接概览恢复：点选真实字段，草稿同步完整表单，保存与撤销反映到连线', async()=>{
     await click('连接与服务'); assert.equal(doc.getByRole('tab',{name:'连接概览'}).getAttribute('aria-selected'),'true');
@@ -338,7 +357,9 @@ try {
   });
   await check('断线明确显示旧记录，恢复后可显示真实空态', async()=>{
     monitorOnline=false; await click('刷新');
-    await wait(()=>assert(doc.getByRole('alert').textContent.includes('当前保留上次读取的记录')));
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('未能读取最新记录')));
+    assert(doc.getByRole('alert').textContent.includes('当前保留上次读取的记录'));
+    assert(!doc.getByRole('alert').textContent.includes('Failed to fetch'));
     assert(button('采集原文，已完成'));
     monitorOnline=true; monitorEmpty=true; await click('刷新');
     await wait(()=>assert(doc.getByText('还没有运行记录')));

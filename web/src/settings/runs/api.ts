@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机同源 /api/runs GET 接口。
- * [OUTPUT]: 校验后的只读任务索引和详情。
+ * [OUTPUT]: 校验后的只读任务索引、详情和读取中断提示。
  * [POS]: 运行观测唯一网络入口；没有写入或任意 URL 请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -13,7 +13,11 @@ function isSummary(value: unknown): value is RunSummary {
     && /^[a-f0-9]{24}$/.test(row.id) && statuses.has(row.status) && typeof row.itemCount === 'number';
 }
 async function read(path: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(path, { method: 'GET', signal, cache: 'no-store', credentials: 'same-origin' });
+  const response = await fetch(path, { method: 'GET', signal, cache: 'no-store', credentials: 'same-origin' })
+    .catch((cause: unknown) => {
+      if (signal.aborted || !(cause instanceof TypeError)) throw cause;
+      throw new Error('未能读取最新记录，请检查本机观测服务。', { cause });
+    });
   if (!response.ok) throw new Error(response.status === 404 ? '运行记录已不存在，请刷新。' : '无法读取运行记录，请检查本机观测服务。');
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('尚未连接本机观测服务。');
   return response.json();
