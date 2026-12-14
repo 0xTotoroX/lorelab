@@ -232,6 +232,26 @@ it('preserves new typing during an asynchronous capture', async () => {
   expect(element('status-text').textContent).toContain('新编辑');
 });
 
+it('claims a Bilibili click without the tracking query and survives its removal during extraction', async () => {
+  const clicked = 'https://www.bilibili.com/video/BV1C3tAegE3u/';
+  const url = clicked + '?vd_source=test';
+  const tab = { ...article, url, video: identifyVideo(url), isSummarizableWebpage: false };
+  const { act, navigate, prefs, dispatch, src, dockState } = await mount(tab);
+  prefs.lorelabShareBiliCaptions = true;
+  let resolve!: (value: object) => void;
+  dispatch.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  act('summarize', clicked);
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'SUMMARIZE_CURRENT', source: sourceFor(tab),
+  })));
+  navigate(clicked);
+  resolve({ ok: true, prompt: '第一节的字幕' });
+  await vi.waitFor(() => expect(src).toHaveBeenCalledTimes(2));
+  handshake();
+  await vi.waitFor(() => expect(dockState).toHaveBeenCalledWith({ state: 'complete' }));
+  expect(dispatch).toHaveBeenCalledOnce();
+});
+
 it('refuses a stale page action and another tab', async () => {
   const { act, send } = await mount();
   act('summarize', article.url!, 88);

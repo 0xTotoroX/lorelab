@@ -117,10 +117,11 @@ it('sends the full article to the requested engine, refuses oversize, blank and 
 
 it('gates Bilibili captions and uses the current part without invoking Codex', async () => {
   const url = 'https://www.bilibili.com/video/BV1C3tAegE3u?p=2';
-  const { request, emit, postMessage, prefs, stored } = await mount(url);
+  const { request, emit, postMessage, prefs, stored, tab } = await mount(url);
   expect((await request()).ok).toBe(false);
   expect(postMessage).not.toHaveBeenCalled();
   prefs.lorelabShareBiliCaptions = true;
+  tab.url += '&vd_source=test';
   const answer = request();
   await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith({ url, action: 'captions' }));
   emit({ phase: 'captions', title: '课程', url, text: '测试字幕片段' });

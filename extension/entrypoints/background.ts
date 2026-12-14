@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页、封面、快捷键和弹窗发起的用户动作
- * [OUTPUT]: 一次性领取动作，按来源提供选区、正文或字幕，或启动本地任务
+ * [OUTPUT]: 一次性领取动作，核对来源和分 P 后提供选区、正文或字幕，或启动本地任务
  * [POS]: 保留打开侧栏的用户手势。仅允许侧栏索取正文和调用原生主机
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,7 +14,7 @@ import {
   type PagePanelAction, type PendingPageAction, type ReferenceMaterial, type RuntimeMessage,
   type SummaryDispatchResult, type SummarySource,
 } from '../shared/types';
-import { getVideoListingPlatform, identifyVideo } from '../shared/video';
+import { getVideoListingPlatform, identifyVideo, samePageUrl } from '../shared/video';
 
 const pageActionWrites = new Map<number, Promise<unknown>>();
 
@@ -71,7 +71,8 @@ async function captureTabText(tabId: number, url: string, selectionOnly = false)
 async function currentSource(requested: SummarySource) {
   const tab = await context(requested.tabId);
   const source = tab && sourceFor(tab, requested);
-  if (source && source.url === requested.url && source.kind === requested.kind && source.pageUrl === requested.pageUrl) {
+  if (source && source.url === requested.url && source.kind === requested.kind &&
+      samePageUrl(source.pageUrl, requested.pageUrl)) {
     return source;
   }
 }

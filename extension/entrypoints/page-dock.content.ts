@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 网页、站点显示偏好和侧栏状态
+ * [INPUT]: 网页、站点显示偏好和按视频分 P 匹配的侧栏状态
  * [OUTPUT]: 固定三球、吸附时的鼠标跟随与短时任务反馈，按需读取当前页面或选区
  * [POS]: 顶层网页的隔离控件，只响应用户操作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -12,7 +12,7 @@ import { isSummarizableWebpageUrl } from '../shared/prompt';
 import {
   dockSiteKey, DOCK_CHAT_PORT, type DockState, type PagePanelAction, type RuntimeMessage,
 } from '../shared/types';
-import { getVideoListingPlatform, identifyVideo } from '../shared/video';
+import { getVideoListingPlatform, identifyVideo, samePageUrl } from '../shared/video';
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
@@ -113,7 +113,7 @@ export default defineContentScript({
       if (ctx.isInvalid) return;
       try {
         const status = await chrome.runtime.sendMessage({ type: 'GET_DOCK_STATE' } satisfies RuntimeMessage);
-        if (ctx.isValid && !panelPort && status?.url === location.href) setState(status.state);
+        if (ctx.isValid && !panelPort && status?.url && samePageUrl(status.url, location.href)) setState(status.state);
       } catch {
         // 更新扩展时旧文档的消息 API 可能同步失效。
         if (ctx.isInvalid) host.remove();

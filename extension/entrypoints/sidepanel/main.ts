@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 当前来源、一次性用户动作和按来源保存的任务状态
  * [OUTPUT]: 全高 Gemini 对话、按页引用、本地阅读页、授权与失败恢复
- * [POS]: 所有总结入口在此决定查看或生成。发送前再次核对标签和来源
+ * [POS]: 所有总结入口在此决定查看或生成。领取和发送时核对标签、来源和分 P
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import {
@@ -10,7 +10,7 @@ import {
   type SummaryMode, type SummarySource,
 } from '../../shared/types';
 import { dockState, isRunning, lookup, selectionKey, sourceFor, summaryKey, updateResult, type SummaryState } from '../../shared/summary-state';
-import { identifyVideo } from '../../shared/video';
+import { identifyVideo, samePageUrl } from '../../shared/video';
 import { renderSummaryMarkdown } from './summary-markdown';
 import { connectGemini } from './gemini';
 import { createReferences, rememberReference } from './references';
@@ -196,7 +196,7 @@ async function restore(source: SummarySource, state: SummaryState) {
 
 async function samePage(source: SummarySource) {
   const tab = await currentTab();
-  return !!tab && tab.tabId === source.tabId && tab.url === source.pageUrl &&
+  return !!tab && tab.tabId === source.tabId && samePageUrl(tab.url, source.pageUrl) &&
     selected?.url === source.url && active?.tabId === source.tabId;
 }
 
@@ -269,7 +269,7 @@ async function choose(tab: ActiveTabResult, action: PagePanelAction, card?: Card
     await chrome.storage.session.set({ [selectionKey(tab)]: card });
   }
   const existing = await lookup(source, action === 'local' ? 'lorelab-local' : undefined);
-  if (ticket !== actionRevision || tab.tabId !== active?.tabId || tab.url !== active.url) return;
+  if (ticket !== actionRevision || tab.tabId !== active?.tabId || !samePageUrl(tab.url, active.url)) return;
   setDock(dockState(existing));
   if (existing && (action !== 'regenerate' || isRunning(existing))) return restore(source, existing);
   if (tab.listingPlatform && !card && action === 'summarize') return showSource();
@@ -277,12 +277,12 @@ async function choose(tab: ActiveTabResult, action: PagePanelAction, card?: Card
 }
 
 async function claim(tab: ActiveTabResult, pending?: PendingPageAction) {
-  if (!pending?.id || (pending.url && pending.url !== tab.url)) return false;
+  if (!pending?.id || (pending.url && !samePageUrl(pending.url, tab.url))) return false;
   if (pending.panelPath && chrome.runtime.getURL(pending.panelPath) !== location.href) return false;
   const action: PendingPageAction | undefined = await send({
     type: 'CLAIM_PAGE_PANEL_ACTION', tabId: tab.tabId, id: pending.id,
   });
-  if (!action || tab.tabId !== active?.tabId || (action.url && action.url !== active.url)) return false;
+  if (!action || tab.tabId !== active?.tabId || (action.url && !samePageUrl(action.url, active.url))) return false;
   await choose(tab, action.action, action.video);
   return true;
 }
@@ -295,7 +295,7 @@ async function refreshTab(reconnect = false) {
     if (!active) notice('无法读取当前标签页，请重新打开侧栏。', true);
     return;
   }
-  const changed = tab.tabId !== active?.tabId || tab.url !== active.url;
+  const changed = tab.tabId !== active?.tabId || !samePageUrl(tab.url, active.url);
   const key = pageActionKey(tab.tabId);
   const saved = await chrome.storage.session.get([key, selectionKey(tab)]);
   if (serial !== revision) return;
@@ -335,7 +335,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'session' || !active) return;
   const pending = changes[pageActionKey(active.tabId)]?.newValue as PendingPageAction | undefined;
   if (pending) {
-    if (pending.url && active.url !== pending.url) void refreshTab().catch(report);
+    if (pending.url && !samePageUrl(active.url, pending.url)) void refreshTab().catch(report);
     else void claim(active, pending).catch(report);
   }
   if (!selected) return;

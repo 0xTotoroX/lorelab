@@ -10,7 +10,7 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini �
 
 - `shared/types.ts`: 跨上下文消息、总结与引用动作协议、任务数据结构与域名/存储键常量
 - `shared/youtube.ts`: YouTube 视频链接识别与标准 watch URL 规范化工具
-- `shared/video.ts`: 视频站与列表识别、B 站分 P 规范化
+- `shared/video.ts`: 视频站与列表识别、B 站分 P 规范化与同一播放页判断
 - `shared/cover-summary.ts`: 两站封面煤球的样式、悬停与点击行为，以及异步列表更新
 - `shared/prompt.ts`: Gemini 视频链接、字幕及普通网页的提示词构建器
 - `shared/local-summary.ts`: 受管原生消息连接、字幕交接和本地总结进度
@@ -19,7 +19,7 @@ WXT + TypeScript + Vite + Vitest。LoreLab 浏览器侧边栏扩展以 Gemini �
 - `shared/reference-composer.ts`: 已握手的 Gemini 输入框上方的引用标签、用户发送手势与问题保护
 - `shared/dock-position.ts`: 网页煤球拖动、四边吸附、位置记忆、收起时的视线跟随、按钮列避让和液滴方向
 - `shared/page-dock.{html,css}`: 隔离在网页 Shadow DOM 的煤球表情、液滴分合动效、对话按钮和更多操作菜单
-- `shared/geminiDom.ts`: Gemini 旧输入清理、纯文字段落批量写入、输入框重建时定位与提交前复核
+- `shared/geminiDom.ts`: Gemini 旧输入清理、纯文字段落批量写入、输入框重建时定位与提交前的文字、自动链接复核
 - `entrypoints/background.ts`: MV3 Service Worker，绑定侧栏、转交网页操作、提取正文并调度总结及全局快捷键 `Alt+Shift+Y`
 - `entrypoints/page-dock.content.ts`: 顶层网页的固定总结、对话和更多入口、站点可见性、眼神跟随与状态提示
 - `entrypoints/popup/{index.html,style.css,main.ts}`: 工具栏弹窗、本站悬浮开关、字幕授权与快捷操作

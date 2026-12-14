@@ -52,3 +52,11 @@ export function identifyVideo(rawUrl: string): VideoTarget | null {
   const suffix = part > 1 ? `?p=${part}` : '';
   return { platform: 'bilibili', part, url: `https://www.bilibili.com/video/${videoId}${suffix}` };
 }
+
+// B 站可能只在标签页地址里保留 vd_source 等分享参数。分 P 必须有效且相同。
+export function samePageUrl(left: string | null, right: string | null): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const video = identifyVideo(left);
+  return video?.platform === 'bilibili' && !!video.url && video.url === identifyVideo(right)?.url;
+}

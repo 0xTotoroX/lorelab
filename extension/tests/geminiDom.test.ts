@@ -287,6 +287,26 @@ describe('Gemini restores a draft into a new conversation', () => {
     expect(click).not.toHaveBeenCalled();
   });
 
+  it.each(['exact', 'redirected', 'edited', 'nested'])('checks an %s auto-link in the rebuilt editor', async kind => {
+    const url = 'https://www.bilibili.com/video/BV1C3tAegE3u';
+    const content = '请总结\n' + JSON.stringify({ url, transcript: '这是一段测试字幕' });
+    editor.replaceChildren();
+    const result = sendSummaryPrompt(document, editor, content, () => true);
+    const replacement = editor.cloneNode(true) as HTMLElement;
+    const line = replacement.lastElementChild!;
+    const [before, after] = line.textContent!.split(url);
+    const link = document.createElement('a');
+    link.href = kind === 'redirected' ? 'https://example.org/' : url;
+    link.textContent = kind === 'edited' ? url + '?p=2' : url;
+    if (kind === 'nested') link.append(document.createElement('span'));
+    line.replaceChildren(before, link, after);
+    editor.replaceWith(replacement);
+    editor = replacement;
+    await vi.runAllTimersAsync();
+    expect((await result).ok).toBe(kind === 'exact');
+    expect(click).toHaveBeenCalledTimes(kind === 'exact' ? 1 : 0);
+  });
+
   it('does not click when the side panel declines a late send request', async () => {
     const confirm = vi.fn().mockResolvedValue(false);
     const result = sendSummaryPrompt(document, editor, prompt, () => true, confirm);

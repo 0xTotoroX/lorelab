@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器 DOM API（Document、MutationObserver、InputEvent、KeyboardEvent）
- * [OUTPUT]: 定位当前输入框、整段写入总结、编辑器重建后核对并只提交一次
+ * [OUTPUT]: 定位当前输入框、整段写入总结、编辑器重建后核对原文和自动链接并只提交一次
  * [POS]: extension/shared 的 Gemini 页面 DOM 适配层，被 gemini.content 调用并由单元测试直接覆盖
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -83,8 +83,12 @@ export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
     if (node.nodeType === Node.TEXT_NODE) {
       if (editor.childNodes.length !== 1) return false;
     } else if (node instanceof HTMLParagraphElement) {
-      if (node.childElementCount && !(node.firstElementChild?.tagName === 'BR'
-          && node.childNodes.length === 1)) return false;
+      // Gemini 重建输入框时会把网址变成链接。只接受地址与原文字面一致的纯文本链接。
+      for (const child of node.children) {
+        if (child.tagName === 'BR' && node.childNodes.length === 1) continue;
+        if (!(child instanceof HTMLAnchorElement) || child.childElementCount ||
+            !/^https?:\/\//i.test(child.textContent ?? '') || child.getAttribute('href') !== child.textContent) return false;
+      }
     } else return false;
     lines.push(node.textContent ?? '');
   }

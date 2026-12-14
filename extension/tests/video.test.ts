@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSummarizableWebpageUrl } from '../shared/prompt';
-import { getVideoListingPlatform, identifyVideo } from '../shared/video';
+import { getVideoListingPlatform, identifyVideo, samePageUrl } from '../shared/video';
 
 describe('playback page identity', () => {
   it('keeps the YouTube watch identity', () => {
@@ -23,6 +23,18 @@ describe('playback page identity', () => {
       platform: 'bilibili', part: 2, url: 'https://www.bilibili.com/video/BV1xy4y1y7FJ?p=2',
     });
     expect(isSummarizableWebpageUrl(url)).toBe(false);
+  });
+
+  it('ignores Bilibili tracking parameters only for the same valid video and part', () => {
+    const url = 'https://www.bilibili.com/video/BV1xy4y1y7FJ';
+    expect(samePageUrl(url + '/?vd_source=test&p=2', url + '?p=2')).toBe(true);
+    expect(samePageUrl(url + '?p=2', url)).toBe(false);
+    expect(samePageUrl(url, url + '?p=1&p=2')).toBe(false);
+    expect(samePageUrl(url + '?p=0', url + '?p=0&vd_source=test')).toBe(false);
+    expect(samePageUrl(url, url.replace('7FJ', '7FK'))).toBe(false);
+    expect(samePageUrl(url, url.replace('.com', '.com.example'))).toBe(false);
+    expect(samePageUrl('https://example.org/', 'https://example.org/?vd_source=test')).toBe(false);
+    expect(samePageUrl('https://www.bilibili.com/', 'https://www.bilibili.com/?feed=1')).toBe(false);
   });
 
   it('blocks an ambiguous part from becoming the default part or a Gemini request', () => {
