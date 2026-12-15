@@ -8,6 +8,7 @@ Python 3.12+ 产品层 + Go Cubox CLI + Python Soota / 幕布 CLI + React / Type
 
 - `modules/`：自有组件源码，各模块保留独立入口、Skill、测试和许可证。组件原有 AGENTS.md 继续适用。
 - `src/lorelab/`：产品 CLI、用户工作区、组件定位、安装检查；`content/` 唯一实现语义目标、原件检查、分析提交校验、渲染与整包导出，复用 Soota 采集；`knowledge/` 管理文章、GitHub 项目提取交付、学习与授权清理，内部语义操作调用 `content/`。
+- [src/lorelab/eagle/](src/lorelab/eagle/AGENTS.md)：独立的静态预览交付。读取直链或 Cubox 目录，复用 Soota 有界取图，写入并核对本机 Eagle。
 - `src/lorelab/tracking/`：通用关注名单、跨平台账号核验与成本小样、跨账号目录检查、差异和独立阶段回执，复用 Soota；不内置用户的字幕到文章流程。
 - `web/`：配置与运行管理 GUI 源码；统一灰紫主题、可折叠导航与运行观测。运行观测经 `src/lorelab/monitor/` 只读展示实际任务记录；`settings.py` / `settings_fields.py` 把现有本机配置、个人规则与文件位置映射到 GUI，保留原配置契约与未知字段。运行与验证见 `web/README.md`。
 - `extension/`：LoreLab 浏览器侧边栏扩展源码（WXT + TypeScript），默认由 Gemini 总结网页和 YouTube 视频，B 站经授权由 LoreLab 提取当前分 P 字幕后交给 Gemini。独立登记的原生消息主机仅在用户选择本地总结时调用 Codex CLI。扩展及 npm 依赖独立于 CLI / Skill 安装链路。使用与验证见 `extension/README.md`。

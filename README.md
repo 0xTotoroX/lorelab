@@ -179,6 +179,10 @@ lorelab study verify /path/to/study-job
 
 在 `prepare` 和 `submit` 之间，让 Agent 根据返回的模板整理大纲。`study` 只读选定文章，不重抓来源、不重写文章或清理收藏；原收藏已删除也可以使用。文章完成不会自动触发幕布同步，也不建立幕布返回 Obsidian 的索引。
 
+## 设计参考
+
+使用 `lorelab eagle URL --to 文件夹` 或 `lorelab eagle --cubox-folder 收藏目录 --to 文件夹` 预览，再追加 `--apply` 导入现有 Eagle 图库。视频只取封面。详见 [Eagle 交付与查重](docs/eagle.md)。
+
 ## 数据与交付边界
 
 - **保留人工修改**：分类、查重和合并由 Agent 审阅；`knowledge publish` 仅写新路径或复用相同 bytes，已有同路径文章内容不同时停止，不自动合并或覆盖。

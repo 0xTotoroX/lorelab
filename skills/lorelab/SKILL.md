@@ -1,6 +1,6 @@
 ---
 name: lorelab
-description: 用 LoreLab 处理资料与知识，也用于 Soota 采集网页、公众号、视频和字幕，Cubox 收藏搜索、阅读、保存、分类与管理，幕布（Mubu）文档、节点、附件与导入导出。只提子工具名也适用。支持单来源分析、笔记、文章、按需总结、知识分类与合并、学习大纲、任务恢复、授权清理和安装维护。
+description: 用 LoreLab 处理资料与知识、将直链或 Cubox 设计收藏送入 Eagle，也用于 Soota 采集网页、公众号、视频和字幕，Cubox 收藏搜索、阅读、保存、分类与管理，幕布（Mubu）文档、节点、附件与导入导出。只提子工具名也适用。支持单来源分析、笔记、文章、按需总结、知识分类与合并、学习大纲、任务恢复、授权清理和安装维护。
 ---
 
 # LoreLab
@@ -18,6 +18,10 @@ description: 用 LoreLab 处理资料与知识，也用于 Soota 采集网页、
 例如 `cubox-cli folder list` 对应 `lorelab tool cubox -- folder list`。不要重复命令名或幕布的 `--agent`。查询和采集停在用户要求的结果，不自动总结、发布、清理或付费。整理多源知识、写文章或恢复交付时，使用下方 LoreLab 工作流，不绕过冻结状态重发底层写入或删除。
 
 安装排查用 `lorelab doctor` 和 `lorelab skills list`。前者验证绑定的组件和本机入口，后者只列统一 Skill。入口存在不代表账号或云端交付已验证。
+
+## Eagle 设计参考
+
+用户要求收藏到 Eagle 时，使用 `lorelab eagle URL --to 目标目录` 或 `lorelab eagle --cubox-folder 来源目录 --to 目标目录 --limit 3`。先核对活动图库和候选，再按授权加 `--apply`。可限定 `--card-id`、`--library`，已有标签用 `--tag`。Mac 本机副本须显式 `--local-cubox`。小红书完整图集链接可用 `--ego --slide 2` 选图。视频只取静态封面。原址写进个人 Eagle 库，回复中不展示带参数的私密网址。未确认写入先回读，不删除来源。详情查 `lorelab eagle --help`。
 
 ## 资料与知识
 

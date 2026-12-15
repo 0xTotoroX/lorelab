@@ -1,5 +1,5 @@
 """[INPUT]: 用户命令、独立工作区、受管运行时、通用追踪与内容能力及只读运行观测。
-[OUTPUT]: LoreLab CLI、组件参数透传与统一 Skill 清单。
+[OUTPUT]: LoreLab CLI、组件参数透传与统一 Skill 清单、Eagle 静态预览交付。
 [POS]: 参数路由层；语义内容由外部 Agent 提交。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 """
@@ -60,6 +60,9 @@ def parser() -> argparse.ArgumentParser:
     from .tracking.cli import register as tracking_register
 
     tracking_register(sub)
+    from .eagle.cli import register as eagle_register
+
+    eagle_register(sub)
     return app
 
 
@@ -101,6 +104,10 @@ def doctor() -> dict:
 
 
 def dispatch(args: argparse.Namespace) -> object:
+    if args.command == "eagle":
+        from .eagle.cli import dispatch as eagle_dispatch
+
+        return eagle_dispatch(args)
     if args.command == "tracking":
         from .tracking.cli import dispatch as tracking_dispatch
 
