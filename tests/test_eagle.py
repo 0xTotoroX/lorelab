@@ -116,10 +116,12 @@ def test_uncertain_stops_processing(monkeypatch):
 def test_verify_bookmark_without_response_id(monkeypatch, tmp_path):
     src = sources.Source(URL)
     asset = media.Preview("Video", JPEG, "视频封面", "YouTube")
-    row = {"id": "q", "url": URL, "folders": ["a"], "ext": "url", "name": "Video", "annotation": "clip", "tags": ["A"]}
+    row = {"id": "q", "url": URL, "folders": ["a"], "ext": "url", "name": "Video", "annotation": "", "tags": ["A"]}
     monkeypatch.setattr(library, "library", lambda: tmp_path)
     monkeypatch.setattr(library, "destination", lambda name: FOLDER)
-    monkeypatch.setattr(library, "index", lambda: {sources.key(URL): [row]})
+    snapshots = iter([{}, {sources.key(URL): [row]}])
+    monkeypatch.setattr(library, "index", lambda: next(snapshots))
+    monkeypatch.setattr(library.time, "sleep", lambda delay: None)
     thumb = tmp_path / "images/q.info/t.png"
     thumb.parent.mkdir(parents=True)
     thumb.write_bytes(JPEG)
@@ -133,6 +135,10 @@ def test_verify_bookmark_without_response_id(monkeypatch, tmp_path):
         if endpoint == "item/addBookmark":
             assert opts["data"]["base64"].startswith("data:image/jpeg;base64,")
             return None
+        if endpoint == "item/update":
+            assert opts["data"] == {"id": "q", "annotation": "clip"}
+            row["annotation"] = "clip"
+            return None
         if endpoint == "item/thumbnail":
             return str(thumb)
         assert endpoint == "item/info"
@@ -140,6 +146,7 @@ def test_verify_bookmark_without_response_id(monkeypatch, tmp_path):
 
     monkeypatch.setattr(library, "api", api)
     assert library.deliver(tmp_path, FOLDER, src, asset, "Video", ["A"], "clip") == row
+    assert calls.count("item/update") == 1
     assert calls.count("item/addBookmark") == 1 and calls.count("item/thumbnail") == 2
     with pytest.raises(RuntimeError):
         library.deliver(tmp_path / "other", FOLDER, src, asset, "Video", ["A"], "clip")

@@ -79,7 +79,8 @@ def destination(name):
 
 
 def verify(root, folder, source, asset, title, tags, note, item_id):
-    # Eagle 创建素材后异步生成缩略图。只读轮询，不重发写入。
+    # 新建的书签可能忽略初始备注。核对所有身份字段后只补空白备注一次，不重发导入。
+    filled = False
     for delay in [0, 0.25, 0.5, 1, 2, 3]:
         time.sleep(delay)
         try:
@@ -93,8 +94,14 @@ def verify(root, folder, source, asset, title, tags, note, item_id):
             or row.get("name") != title
             or folder["id"] not in row.get("folders", [])
             or not set(tags) <= set(row.get("tags", []))
-            or row.get("annotation") != note
         ):
+            continue
+        if row.get("annotation") != note:
+            if not filled and note and row["ext"] == "url" and not row.get("annotation"):
+                if library() != root:
+                    raise RuntimeError("核对书签时图库发生变化。")
+                filled = True
+                api("item/update", data={"id": item_id, "annotation": note})
             continue
         try:
             thumb = api("item/thumbnail", id=item_id)
@@ -140,15 +147,23 @@ def deliver(root, folder, source, asset, title, tags, note):
                 data={"folderId": folder["id"], "items": [dict(**meta, path=str(path), website=source.url)]},
             )
             item_id = ids[0] if isinstance(ids, list) and len(ids) == 1 else None
-        if not item_id:
-            # 部分 Eagle 版本只应答成功，不返回 ID。只按精确来源对账，禁止再次写入。
-            matches = [
-                r
-                for r in index().get(key(source.url), [])
-                if r.get("url") == source.url and folder["id"] in r["folders"]
-            ]
-            if len(matches) == 1:
-                item_id = matches[0]["id"]
-        if not isinstance(item_id, str) or not item_id.isalnum():
-            raise RuntimeError("Eagle 未回传明确素材 ID，先核对来源。")
+        item_id = resolve_id(item_id, source, folder, title)
         return verify(root, folder, source, asset, title, tags, note, item_id)
+
+
+def resolve_id(reply, source, folder, title):
+    # 新建书签可能只应答成功。只读查询精确网址、标题、目录，等异步索引完成。
+    if isinstance(reply, str) and reply.isalnum() and len(reply) > 5:
+        return reply
+    for delay in (0, 0.35, 0.75, 1.5, 3):
+        time.sleep(delay)
+        matches = [
+            r
+            for r in index().get(key(source.url), [])
+            if r.get("url") == source.url and folder["id"] in r["folders"] and r.get("name") == title
+        ]
+        if len(matches) > 1:
+            break
+        if len(matches) == 1:
+            return matches[0]["id"]
+    raise RuntimeError("Eagle 未回传明确素材 ID，先核对来源。")
