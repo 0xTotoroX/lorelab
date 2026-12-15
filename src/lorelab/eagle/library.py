@@ -82,7 +82,10 @@ def verify(root, folder, source, asset, title, tags, note, item_id):
     # Eagle 创建素材后异步生成缩略图。只读轮询，不重发写入。
     for delay in [0, 0.25, 0.5, 1, 2, 3]:
         time.sleep(delay)
-        row = api("item/info", id=item_id)
+        try:
+            row = api("item/info", id=item_id)
+        except RuntimeError:
+            continue
         if not row or row.get("id") != item_id:
             continue
         if (
@@ -93,7 +96,10 @@ def verify(root, folder, source, asset, title, tags, note, item_id):
             or row.get("annotation") != note
         ):
             continue
-        thumb = api("item/thumbnail", id=item_id)
+        try:
+            thumb = api("item/thumbnail", id=item_id)
+        except RuntimeError:
+            continue
         if not thumb:
             continue
         path = Path(unquote(thumb))

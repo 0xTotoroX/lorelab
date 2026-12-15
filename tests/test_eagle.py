@@ -124,7 +124,12 @@ def test_verify_bookmark_without_response_id(monkeypatch, tmp_path):
     thumb.parent.mkdir(parents=True)
     thumb.write_bytes(JPEG)
 
+    calls = []
+
     def api(endpoint, **opts):
+        calls.append(endpoint)
+        if endpoint in ("item/info", "item/thumbnail") and calls.count(endpoint) == 1:
+            raise RuntimeError("not indexed")
         if endpoint == "item/addBookmark":
             assert opts["data"]["base64"].startswith("data:image/jpeg;base64,")
             return None
@@ -135,6 +140,7 @@ def test_verify_bookmark_without_response_id(monkeypatch, tmp_path):
 
     monkeypatch.setattr(library, "api", api)
     assert library.deliver(tmp_path, FOLDER, src, asset, "Video", ["A"], "clip") == row
+    assert calls.count("item/addBookmark") == 1 and calls.count("item/thumbnail") == 2
     with pytest.raises(RuntimeError):
         library.deliver(tmp_path / "other", FOLDER, src, asset, "Video", ["A"], "clip")
 
