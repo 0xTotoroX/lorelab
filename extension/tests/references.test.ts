@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createReferences, rememberReference } from '../entrypoints/sidepanel/references';
 import { FRAME_MESSAGE_SOURCE, type ReferenceRequest, type ReferenceUpdate, type SummarySource } from '../shared/types';
 import { readPageText, readSelection } from '../shared/page-text';
-import { attachReference } from '../shared/reference-composer';
+import { attachReference, createReferenceComposer } from '../shared/reference-composer';
+import { findGeminiEditor, findGeminiSendButton, insertPromptIntoEditor, matchesPrompt } from '../shared/geminiDom';
 
 const url = 'https://example.org/article';
 const page: SummarySource = { kind: 'webpage', url, pageUrl: url, tabId: 1, title: '示例文章' };
@@ -39,6 +40,87 @@ afterEach(() => {
   document.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+const lexical = `<form>
+  <div role="textbox" contenteditable="true" data-test-id="prompt-input" data-lexical-editor="true"><p><br></p></div>
+  <button type="submit" data-test-id="send-button">发送</button>
+</form>`;
+
+it('mounts once above the active Gemini form, follows editor replacement and preserves the draft', async () => {
+  document.body.innerHTML = '<form><div role="textbox" contenteditable="true"></div><button aria-label="发送"></button></form>';
+  const post = vi.fn();
+  const composer = createReferenceComposer(post);
+  try {
+    expect(document.querySelector('.lorelab-reference')).toBeNull();
+    document.body.insertAdjacentHTML('beforeend', lexical);
+    await vi.waitFor(() => expect(document.querySelector('.lorelab-cite')?.textContent).toBe('引用当前页'));
+    const row = document.querySelector('.lorelab-reference')!;
+    const editor = findGeminiEditor(document)!;
+    expect(row.nextElementSibling?.querySelector('[data-test-id="prompt-input"]')).toBe(editor);
+    expect(findGeminiSendButton(document)).toBe(editor.closest('form')!.querySelector('button'));
+    editor.innerHTML = '<p><span data-lexical-text="true">保留的问题</span></p>';
+    editor.closest('form')!.hidden = true;
+    document.body.insertAdjacentHTML('beforeend', '<input-area-v2><rich-textarea><div contenteditable="true"></div></rich-textarea></input-area-v2>');
+    await vi.waitFor(() => expect(row.nextElementSibling?.localName).toBe('input-area-v2'));
+    expect(document.querySelectorAll('.lorelab-reference')).toHaveLength(1);
+    document.querySelector('input-area-v2')!.remove();
+    editor.closest('form')!.hidden = false;
+    await vi.waitFor(() => expect(row.nextElementSibling?.querySelector('[data-test-id="prompt-input"]')).toBe(editor));
+    expect(editor.textContent).toBe('保留的问题');
+    expect(post).not.toHaveBeenCalled();
+  } finally {
+    composer.destroy();
+  }
+  expect(document.querySelector('.lorelab-reference')).toBeNull();
+});
+
+it('uses Lexical plain-text paste for the question and a single appendix, checking lines and link targets', () => {
+  document.body.innerHTML = lexical;
+  const editor = findGeminiEditor(document)!;
+  const question = '请解释\n第二行';
+  const appendix = '引用资料\n' + url;
+  // Lexical 在 selectionchange 里记录选区，粘贴时使用记录下来的位置。
+  let appendAtEnd = false;
+  const onSelection = () => {
+    const selection = document.getSelection()!;
+    appendAtEnd = selection.isCollapsed && selection.anchorNode === editor
+      && selection.anchorOffset === editor.childNodes.length;
+  };
+  document.addEventListener('selectionchange', onSelection);
+  const paste = vi.fn((event: ClipboardEvent) => {
+    event.preventDefault();
+    const text = event.clipboardData!.getData('text/plain');
+    if (!appendAtEnd) editor.replaceChildren();
+    const lines = text.split('\n');
+    if (editor.textContent) lines.shift();
+    for (const line of lines) {
+      const p = document.createElement('p');
+      const node = document.createElement(!line ? 'br' : line === url ? 'a' : 'span');
+      if (node instanceof HTMLAnchorElement) node.href = url;
+      if (line) node.dataset.lexicalText = 'true';
+      node.textContent = line;
+      p.append(node);
+      editor.append(p);
+    }
+  });
+  editor.addEventListener('paste', paste);
+  try {
+    expect(insertPromptIntoEditor(document, editor, question)).toBe(true);
+    document.getSelection()!.collapse(editor.querySelector('span')!.firstChild, 1);
+    onSelection();
+    expect(attachReference(editor, appendix)).toBe(true);
+  } finally {
+    document.removeEventListener('selectionchange', onSelection);
+  }
+  expect(attachReference(editor, appendix)).toBe(true);
+  expect(paste).toHaveBeenCalledTimes(2);
+  expect(matchesPrompt(editor, question + '\n\n' + appendix)).toBe(true);
+  expect(matchesPrompt(editor, question + '\n' + appendix)).toBe(false);
+  editor.querySelector('a')!.href = url + '/other';
+  expect(matchesPrompt(editor, question + '\n\n' + appendix)).toBe(false);
+  expect(attachReference(editor, appendix)).toBe(false);
+  expect(paste).toHaveBeenCalledTimes(2);
 });
 
 it('adds a single appendix to the existing question and leaves other attachments alone', () => {

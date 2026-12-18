@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 网页、站点显示偏好和按视频分 P 匹配的侧栏状态
  * [OUTPUT]: 固定三球、吸附时的鼠标跟随与短时任务反馈，按需读取当前页面或选区
- * [POS]: 顶层网页的隔离控件，只响应用户操作
+ * [POS]: 顶层网页的封闭 Shadow DOM，内部浮层与网页及其他扩展的堆叠顺序隔离
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { initDockGaze, initDockPosition } from '../shared/dock-position';
@@ -25,7 +25,9 @@ export default defineContentScript({
     if (ctx.isInvalid) return;
 
     const host = document.createElement('lorelab-page-dock');
-    const root = host.attachShadow({ mode: 'open' });
+    host.translate = false;
+    host.className = 'notranslate';
+    const root = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(style);
     root.adoptedStyleSheets = [sheet];
@@ -34,6 +36,7 @@ export default defineContentScript({
     root.append(template.content);
     root.querySelector<HTMLImageElement>('[data-soot-mark]')!.src = chrome.runtime.getURL('icon/soot-mark.png');
 
+    const layer = root.getElementById('dock-layer')!;
     const dock = root.getElementById('floating-dock')!;
     const trigger = root.getElementById('dock-trigger')!;
     const bar = root.getElementById('dock-bar')!;
@@ -72,7 +75,6 @@ export default defineContentScript({
       dock.dataset.expanded = String(expanded);
       trigger.setAttribute('aria-expanded', String(expanded));
       bar.inert = !expanded;
-      placeDock();
     }
 
     function clearFeedback() {
@@ -140,7 +142,19 @@ export default defineContentScript({
         host.remove();
         return;
       }
-      if (!host.isConnected) document.documentElement.append(host);
+      if (!host.isConnected) {
+        document.documentElement.append(host);
+        // 手动浮层不抢焦点、不随外部点击关闭。旧浏览器保留固定定位。
+        if (layer.showPopover) {
+          layer.popover = 'manual';
+          try {
+            layer.showPopover();
+          } catch {
+            // 文档暂时不活跃时浏览器会拒绝弹出，不能把入口留在隐藏状态。
+            layer.removeAttribute('popover');
+          }
+        }
+      }
       register ??= chrome.runtime.sendMessage({ type: 'REGISTER_VIDEO_PANEL' } satisfies RuntimeMessage)
         .catch(() => {});
       setState('idle');

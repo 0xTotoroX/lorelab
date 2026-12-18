@@ -1,12 +1,28 @@
 /* Styles live inside the webpage dock shadow root. */
 :host {
-  all: initial;
+  all: initial !important;
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  pointer-events: none !important;
+  contain: strict !important;
+}
+#dock-layer {
   position: fixed;
   inset: 0;
-  z-index: 2147483647;
-  overflow: clip;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
   pointer-events: none;
+  overflow: clip;
+  contain: strict;
 }
+#dock-layer::backdrop { pointer-events: none; background: transparent; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -15,7 +31,7 @@
   --ink: #222321;
   --focus: #346bb0;
   --rule: #dedfda;
-  --dock-surface: #fafaf8e6;
+  --dock-surface: #fafaf8;
   --dock-hover: #eeeee9;
   --dock-shadow: 0 2px 10px #12171e18;
   --menu-background: #222321;
@@ -28,7 +44,7 @@
     --ink: #f1f1ee;
     --focus: #9bc6ff;
     --rule: #3b3c3e;
-    --dock-surface: #2c2d2feb;
+    --dock-surface: #2c2d2f;
     --dock-hover: #414244;
     --dock-shadow: 0 2px 10px #0006;
     --menu-edge: #ffffff45;
@@ -58,7 +74,6 @@ svg {
 .dock-action, #dock-notice {
   border: 1px solid var(--rule);
   background: var(--dock-surface);
-  backdrop-filter: blur(16px);
   color: var(--ink);
   box-shadow: var(--dock-shadow);
 }
@@ -82,6 +97,11 @@ svg {
   --dock-button-size: clamp(0px, calc(100vw - 12px), 48px);
   --dock-icon-size: calc(var(--dock-button-size) / 2);
   --dock-peek-offset: calc(35% + var(--dock-edge-inset));
+  --dock-peek-x: 0px;
+  --dock-peek-y: 0px;
+  --face-x: 0px;
+  --face-y: 0px;
+  --look: .7px -.35px;
   position: absolute;
   pointer-events: auto;
   bottom: 16px;
@@ -103,7 +123,7 @@ svg {
 #floating-dock[data-edge="top"] { --dock-peek-y: calc(-1 * var(--dock-peek-offset)); }
 #floating-dock[data-edge="bottom"] { --dock-peek-y: var(--dock-peek-offset); }
 #floating-dock[data-edge][data-expanded="false"]:not([data-dragging], [data-reaction], [data-state="busy"], :active, :has(:focus-visible)) {
-  translate: var(--dock-peek-x, 0px) var(--dock-peek-y, 0px);
+  translate: var(--dock-peek-x) var(--dock-peek-y);
   &[data-edge="left"] { --face-x: 7px; }
   &[data-edge="right"] { --face-x: -6px; }
   &[data-edge="top"] { --face-y: 7px; }
@@ -181,31 +201,34 @@ svg {
   inset: -8px;
 }
 
-/* 只融合煤球背后的墨滴，保留绒毛、眼睛和按钮图标的清晰轮廓。 */
+/* 墨滴和尾部只做位移、缩放与淡出，避免逐帧模糊网页背景和整组 SVG。 */
 .dock-liquid {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: url(#dock-ink);
-  stroke: none;
   visibility: hidden;
   pointer-events: none;
 }
-@media (prefers-color-scheme: dark) {
-  /* 墨滴与浅色模式同色。只照亮外轮廓，不让回收过程变成白色。 */
-  .dock-liquid { filter: drop-shadow(0 0 1px #ffffff80); }
-}
 [data-direction="down"] .dock-liquid { transform: scaleY(-1); }
 .dock-drop {
-  --distance: calc(var(--steps, 1) * (var(--dock-button-size) + var(--dock-gap)));
-  transform-origin: center;
+  --steps: 1;
+  --distance: calc(var(--steps) * (var(--dock-button-size) + var(--dock-gap)));
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  background: linear-gradient(#343438, #0c0c0d);
+  box-shadow: inset 0 0 0 1px var(--menu-edge);
   translate: 0 0;
   scale: .36 .54;
 }
 .dock-drop-far { --steps: 2; }
-.dock-drop ellipse { transform-origin: center; }
+.dock-drop::after {
+  content: "";
+  position: absolute;
+  inset: 62% 28% -25%;
+  background: linear-gradient(#1b1b1d, #0c0c0d);
+  border-radius: 50%;
+  transform-origin: center top;
+}
 [data-expanded="false"] .dock-action { opacity: 0; }
 
 @keyframes dock-pop {
@@ -233,7 +256,7 @@ svg {
       transition: translate 240ms cubic-bezier(.56,0,.64,.82) var(--return),
                   scale 155ms ease-in var(--return), opacity 75ms linear calc(var(--return) - 30ms);
     }
-    & .dock-drop ellipse { transition: scale 90ms ease-in calc(var(--return) + 110ms); }
+    & .dock-drop::after { transition: scale 90ms ease-in calc(var(--return) + 110ms); }
     & .dock-bar { transition: visibility 0s 170ms; }
     & .dock-action {
       visibility: hidden;
@@ -257,7 +280,7 @@ svg {
                     scale 170ms cubic-bezier(.18,.85,.3,1.2) calc(var(--launch) + 115ms),
                     opacity 105ms ease-in calc(var(--launch) + 205ms);
       }
-      & .dock-drop ellipse {
+      & .dock-drop::after {
         scale: 0;
         transition: scale 65ms ease-out calc(var(--launch) + 100ms);
       }
@@ -284,7 +307,6 @@ svg {
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .dock-action, #dock-notice {
     background: var(--paper);
-    backdrop-filter: none;
     box-shadow: none;
   }
 }
@@ -310,7 +332,7 @@ svg {
   height: 27%;
   background: black;
   border-radius: 50%;
-  translate: var(--face-x, 0) var(--face-y, 0);
+  translate: var(--face-x) var(--face-y);
 }
 .eye + .eye { left: 50%; }
 .eye::before, .eye::after {
@@ -323,7 +345,7 @@ svg {
 .eye::after {
   inset: 32%;
   background: black;
-  translate: var(--look, .7px -.35px);
+  translate: var(--look);
 }
 #dock-more, #dock-tip {
   position: absolute;

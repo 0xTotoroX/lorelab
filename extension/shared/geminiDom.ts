@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖浏览器 DOM API（Document、MutationObserver、InputEvent、KeyboardEvent）
- * [OUTPUT]: 定位当前输入框、整段写入总结、编辑器重建后核对原文和自动链接并只提交一次
+ * [OUTPUT]: 定位 Quill / Lexical 输入框、写入总结或追加引用，复核文字和自动链接后只提交一次
  * [POS]: extension/shared 的 Gemini 页面 DOM 适配层，被 gemini.content 调用并由单元测试直接覆盖
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
 const EDITOR_SELECTORS = [
+  'form [data-test-id="prompt-input"][role="textbox"][contenteditable="true"]',
   'rich-textarea .ql-editor[contenteditable="true"]',
   'rich-textarea [role="textbox"][contenteditable="true"]',
   'div.ql-editor[contenteditable="true"]',
@@ -75,30 +76,35 @@ export function findGeminiEditor(doc: Document): HTMLElement | null {
   return null;
 }
 
-// Quill 把每行放进单独的 p，空行用 <p><br></p>。整框 textContent 会丢掉分段。
-export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
-  if (!prompt.trim()) return false;
+// 两版编辑器都用 p 分段，空行用 <p><br></p>。整框 textContent 会丢掉分段。
+function plainText(editor: HTMLElement): string | undefined {
   const lines: string[] = [];
   for (const node of editor.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (editor.childNodes.length !== 1) return false;
+      if (editor.childNodes.length !== 1) return;
     } else if (node instanceof HTMLParagraphElement) {
-      // Gemini 重建输入框时会把网址变成链接。只接受地址与原文字面一致的纯文本链接。
       for (const child of node.children) {
         if (child.tagName === 'BR' && node.childNodes.length === 1) continue;
+        if (editor.dataset.lexicalEditor === 'true' && child.matches('span[data-lexical-text="true"]')
+            && !child.childElementCount) continue;
+        // Gemini 会把网址变成链接。只接受地址与原文字面一致的纯文本链接。
         if (!(child instanceof HTMLAnchorElement) || child.childElementCount ||
-            !/^https?:\/\//i.test(child.textContent ?? '') || child.getAttribute('href') !== child.textContent) return false;
+            !/^https?:\/\//i.test(child.textContent ?? '') || child.getAttribute('href') !== child.textContent) return;
       }
-    } else return false;
+    } else return;
     lines.push(node.textContent ?? '');
   }
-  return lines.join('\n') === prompt.replace(/\r\n?/g, '\n');
+  return lines.join('\n');
+}
+
+export function matchesPrompt(editor: HTMLElement, prompt: string): boolean {
+  return !!prompt.trim() && plainText(editor) === prompt.replace(/\r\n?/g, '\n');
 }
 
 const previews = 'file-preview, uploader-file-preview, attachment-preview, [data-test-id="file-preview"]';
 
 function composerFor(editor: HTMLElement) {
-  return editor.closest('input-container') ?? editor.closest('input-area-v2, rich-textarea') ?? editor;
+  return editor.closest('input-container, form') ?? editor.closest('input-area-v2, rich-textarea') ?? editor;
 }
 
 export function hasAttachment(editor: HTMLElement): boolean {
@@ -135,7 +141,7 @@ export function isButtonActionable(btn: HTMLElement): boolean {
  * 查找 Gemini 页面中的发送按钮（兼容中英文 aria-label 与容器包裹结构）。
  */
 export function findGeminiSendButton(doc: Document, editor = findGeminiEditor(doc)): HTMLButtonElement | null {
-  const scope = editor?.closest('input-area-v2, input-container') ?? doc;
+  const scope = editor?.closest('input-area-v2, input-container, form') ?? doc;
   for (const selector of SEND_BUTTON_SELECTORS) {
     const matches = scope.querySelectorAll(selector);
     for (const el of matches) {
@@ -154,7 +160,7 @@ export function waitForGeminiEditor(
   doc: Document,
   timeoutMs = 10_000,
 ): Promise<HTMLElement | null> {
-  const readyEditor = () => doc.querySelector('bard-mode-switcher, h1, user-query, model-response, input-area-v2 .children-ready')
+  const readyEditor = () => doc.querySelector('bard-mode-switcher, [data-test-id="bard-mode-menu-button"], h1, user-query, model-response, input-area-v2 .children-ready')
     ? findGeminiEditor(doc) : null;
   const immediate = readyEditor();
   if (immediate) {
@@ -219,8 +225,38 @@ function dispatchInputEvents(editor: HTMLElement, prompt: string): void {
   editor.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+// Lexical 自己管理编辑状态。只派发纯文本粘贴，不读写系统剪贴板，也不直接修改它的 DOM。
+function pasteLexical(editor: HTMLElement, text: string, append: boolean) {
+  const selection = editor.ownerDocument.getSelection();
+  if (!selection) return false;
+  const data = new DataTransfer();
+  data.setData('text/plain', text);
+  selection.selectAllChildren(editor);
+  if (append) selection.collapseToEnd();
+  // 浏览器稍后才通知选区变化。先让 Lexical 同步光标，避免把引用粘进问题中间。
+  editor.ownerDocument.dispatchEvent(new Event('selectionchange'));
+  editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  return true;
+}
+
+export function appendLexicalReference(editor: HTMLElement, text: string) {
+  const original = plainText(editor);
+  if (!original?.trim() || !text.trim()) return false;
+  const extra = '\n\n' + text;
+  if (original.endsWith(extra)) return true;
+  return pasteLexical(editor, extra, true) && matchesPrompt(editor, original + extra);
+}
+
 // 多行 insertText 会让 Quill 逐段触发 input。一次装入纯文本段落，保留空行和缩进。
 function replaceEditorText(doc: Document, editor: HTMLElement, prompt: string) {
+  if (editor.dataset.lexicalEditor === 'true') {
+    writing.add(editor);
+    try {
+      return pasteLexical(editor, prompt, false) && matchesPrompt(editor, prompt);
+    } finally {
+      writing.delete(editor);
+    }
+  }
   const fragment = doc.createDocumentFragment();
   for (const line of prompt.split(/\r\n?|\n/)) {
     const paragraph = doc.createElement('p');
@@ -289,7 +325,7 @@ export async function sendSummaryPrompt(
   const restored = !hasAttachment(editor) && matchesPrompt(editor, prompt);
   if (!restored) {
     editor.focus();
-    if (editor.textContent || editor.querySelector('img, [contenteditable="false"]')) {
+    if (editor.dataset.lexicalEditor !== 'true' && (editor.textContent || editor.querySelector('img, [contenteditable="false"]'))) {
       // 给 Quill 一轮处理删除的机会，避免对两篇长文直接求差异，长时间阻塞发送。
       replaceEditorText(doc, editor, '');
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -373,7 +409,7 @@ export async function triggerSend(
     }
     button.click();
   } else {
-    const scope = editor.closest('input-area-v2, input-container') ?? doc;
+    const scope = editor.closest('input-area-v2, input-container, form') ?? doc;
     if (scope.querySelector(SEND_BUTTON_SELECTORS.join(',') + ', button[aria-label*="停止"], button[aria-label*="Stop" i]')) {
       return { ok: false, reason: 'Gemini 的发送按钮暂不可用，请检查输入框或等待当前回答结束。' };
     }

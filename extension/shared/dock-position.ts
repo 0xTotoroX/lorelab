@@ -32,12 +32,14 @@ export function initDockGaze(dock: HTMLElement, signal: AbortSignal) {
   const [left, right] = trigger.querySelectorAll<HTMLElement>('.eye');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let pointer: Point | undefined;
+  let center: Point | undefined;
   let frame: number | undefined;
 
   function reset() {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
     pointer = undefined;
+    center = undefined;
     trigger.style.removeProperty('--look');
     delete trigger.dataset.tracking;
   }
@@ -45,10 +47,14 @@ export function initDockGaze(dock: HTMLElement, signal: AbortSignal) {
   function update() {
     frame = undefined;
     if (!pointer || !dock.isConnected || dock.dataset.dragging || reduced.matches) return reset();
-    const a = left.getBoundingClientRect();
-    const b = right.getBoundingClientRect();
-    const x = pointer.x - (a.left + b.right) / 2;
-    const y = pointer.y - (a.top + b.bottom) / 2;
+    // 鼠标移动不改变眼位。只在换位置或收展结束后测量，避免每帧同步网页布局。
+    if (!center) {
+      const a = left.getBoundingClientRect();
+      const b = right.getBoundingClientRect();
+      center = { x: (a.left + b.right) / 2, y: (a.top + b.bottom) / 2 };
+    }
+    const x = pointer.x - center.x;
+    const y = pointer.y - center.y;
     const scale = 2.6 / Math.max(20, Math.hypot(x, y));
     const look = `${(x * scale).toFixed(1)}px ${(y * scale).toFixed(1)}px`;
     if (trigger.style.getPropertyValue('--look') !== look) trigger.style.setProperty('--look', look);
@@ -57,6 +63,11 @@ export function initDockGaze(dock: HTMLElement, signal: AbortSignal) {
 
   function schedule() {
     if (pointer && frame === undefined) frame = requestAnimationFrame(update);
+  }
+
+  function reposition() {
+    center = undefined;
+    schedule();
   }
 
   window.addEventListener('pointermove', event => {
@@ -69,9 +80,12 @@ export function initDockGaze(dock: HTMLElement, signal: AbortSignal) {
     schedule();
   }, { capture: true, passive: true, signal });
   dock.addEventListener('transitionend', event => {
-    if (event.target === dock && event.propertyName === 'translate') schedule();
+    if (event.target === dock && event.propertyName === 'translate') reposition();
   }, { signal });
-  window.addEventListener('resize', schedule, { signal });
+  const position = new MutationObserver(reposition);
+  position.observe(dock, { attributeFilter: ['style', 'data-edge'] });
+  signal.addEventListener('abort', () => position.disconnect(), { once: true });
+  window.addEventListener('resize', reposition, { signal });
   window.addEventListener('blur', reset, { signal });
   document.addEventListener('mouseleave', reset, { signal });
   document.addEventListener('visibilitychange', reset, { signal });

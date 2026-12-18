@@ -34,6 +34,11 @@ it('follows the mouse beyond the collapsed dock without opening it and stops on 
     move(184);
     frames.shift()!(1);
     expect(look()).toBe('-1.8px 1.8px');
+    expect(left.getBoundingClientRect).toHaveBeenCalledOnce();
+    expect(right.getBoundingClientRect).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event('resize'));
+    frames.shift()!(2);
+    expect(left.getBoundingClientRect).toHaveBeenCalledTimes(2);
     expect(dock.dataset.expanded).toBe('false');
     window.dispatchEvent(new Event('blur'));
     expect(look()).toBe('');
@@ -48,6 +53,47 @@ it('follows the mouse beyond the collapsed dock without opening it and stops on 
     expect(look()).toBe('');
   } finally {
     lifetime.abort();
+  }
+});
+
+it('uses a closed, untranslated top layer and restores it when re-enabled on this site', async () => {
+  vi.stubGlobal('defineContentScript', (script: unknown) => script);
+  const listeners = () => ({ addListener: vi.fn(), removeListener: vi.fn() });
+  const onChanged = listeners();
+  const get = vi.fn().mockResolvedValue({});
+  vi.stubGlobal('chrome', {
+    storage: { local: { get }, onChanged },
+    runtime: {
+      id: 'lorelab', getURL: (path: string) => 'chrome-extension://lorelab/' + path,
+      sendMessage: vi.fn().mockResolvedValue({}), onConnect: listeners(), onMessage: listeners(),
+    },
+  });
+  const show = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', { configurable: true, value: show });
+  const invalidate = vi.fn<(cleanup: () => void) => void>();
+  try {
+    const { default: script } = await import('../entrypoints/page-dock.content');
+    await script.main({ isValid: true, addEventListener: vi.fn(), onInvalidated: invalidate } as unknown as
+      import('wxt/utils/content-script-context').ContentScriptContext);
+    const host = document.querySelector<HTMLElement>('lorelab-page-dock')!;
+    expect(host.shadowRoot).toBeNull();
+    expect(host.translate).toBe(false);
+    expect(host.classList.contains('notranslate')).toBe(true);
+    expect(show).toHaveBeenCalledOnce();
+    expect(show.mock.contexts[0]).toHaveProperty('popover', 'manual');
+    const site = get.mock.calls[0][0];
+    const change = (hidden: boolean) => onChanged.addListener.mock.calls.forEach(([fn]) =>
+      fn({ [site]: { newValue: hidden } }, 'local'));
+    change(true);
+    expect(host.isConnected).toBe(false);
+    change(false);
+    expect(host.isConnected).toBe(true);
+    expect(show).toHaveBeenCalledTimes(2);
+  } finally {
+    invalidate.mock.calls[0]?.[0]();
+    if (original) Object.defineProperty(HTMLElement.prototype, 'showPopover', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
   }
 });
 

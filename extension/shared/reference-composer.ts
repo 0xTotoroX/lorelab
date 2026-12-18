@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 内嵌 Gemini 的编辑器、用户点击或回车、来自侧栏的引用状态
+ * [INPUT]: 内嵌 Gemini 的 Quill / Lexical 编辑器、用户点击或回车、来自侧栏的引用状态
  * [OUTPUT]: 输入框旁的引用标签，用户提交时一次性附加资料
  * [POS]: 未引用时不接管发消息。用户问题始终留在 Gemini 编辑器内
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import { findGeminiEditor, findGeminiSendButton, hasAttachment, triggerSend } from './geminiDom';
+import { appendLexicalReference, findGeminiEditor, findGeminiSendButton, hasAttachment, triggerSend } from './geminiDom';
 import { FRAME_MESSAGE_SOURCE, type ReferenceRequest, type ReferenceUpdate } from './types';
 
 const currentRoute = () => location.origin + location.pathname;
@@ -12,11 +12,12 @@ const currentRoute = () => location.origin + location.pathname;
 export function attachReference(editor: HTMLElement, text: string) {
   const doc = editor.ownerDocument;
   const original = editor.textContent ?? '';
-  if (!original.trim() || hasAttachment(editor)) return false;
+  if (!original.trim() || !text.trim() || hasAttachment(editor)) return false;
+  editor.focus();
+  if (editor.textContent !== original || hasAttachment(editor)) return false;
+  if (editor.dataset.lexicalEditor === 'true') return appendLexicalReference(editor, text);
   const normalize = (s: string) => s.replace(/[\r\n]/g, '').replace(/\u00a0/g, ' ');
   if (normalize(original).endsWith(normalize(text))) return true;
-  editor.focus();
-  if (editor.textContent !== original) return false;
   const range = doc.createRange();
   range.selectNodeContents(editor);
   range.collapse(false);
@@ -72,9 +73,13 @@ export function createReferenceComposer(post: (request: ReferenceRequest) => voi
   }
   reset();
 
+  let mountedEditor: HTMLElement | null = null;
   function mount() {
-    const area = findGeminiEditor(document)?.closest('input-area-v2');
-    if (area && area.previousElementSibling !== row) area.before(row);
+    // 新版把输入框和发送按钮放进 form。引用放在表单外，避免变成提交控件。
+    mountedEditor = findGeminiEditor(document);
+    const area = mountedEditor?.closest('input-area-v2, form') ?? mountedEditor?.closest('rich-textarea');
+    if (!area) row.remove();
+    else if (area.previousElementSibling !== row) area.before(row);
   }
 
   function pick() {
@@ -142,6 +147,7 @@ export function createReferenceComposer(post: (request: ReferenceRequest) => voi
 
   function routeChanged() {
     if (phase === 'error' || (id && phase !== 'sending' && route !== currentRoute())) reset();
+    mount();
   }
 
   const capture = { capture: true, signal: lifetime.signal };
@@ -170,8 +176,14 @@ export function createReferenceComposer(post: (request: ReferenceRequest) => voi
     if (!event.repeat) submit();
   }, capture);
 
-  const observer = new MutationObserver(() => { if (!row.isConnected) mount(); });
-  observer.observe(document.body, { childList: true, subtree: true });
+  const observer = new MutationObserver(records => {
+    if (!row.isConnected || !mountedEditor?.isConnected || records.some(record =>
+      record.type === 'attributes' && (record.target as Element).contains(mountedEditor))) mount();
+  });
+  observer.observe(document.body, { childList: true, subtree: true,
+    attributeFilter: ['contenteditable', 'hidden', 'inert', 'aria-hidden'] });
+  window.addEventListener('resize', mount, { signal: lifetime.signal });
+  document.addEventListener('visibilitychange', mount, { signal: lifetime.signal });
   mount();
   return { receive, routeChanged, destroy() {
     lifetime.abort();
