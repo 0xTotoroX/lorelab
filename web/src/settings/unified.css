@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Obsidian 语义主题变量、配置台 DOM 与 lorelab-mark.svg 品牌轮廓。
- * [OUTPUT]: 完整侧栏、品牌、三列布局与共享控件样式，不使用内容横向分隔线。
+ * [OUTPUT]: 侧栏、品牌、三列布局、窄屏保存区与共享控件样式。
  * [POS]: 当前配置台统一样式层，品牌颜色跟随页面主题。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -285,6 +285,7 @@ input { caret-color: var(--caret-color); }
   .style-unified .save-status { font-size: 12px; }
   .style-unified .save-status strong { font-size: 12px; }
   .style-unified .save-actions { display: grid; grid-template-columns: .7fr 1fr 1.1fr; gap: 8px; width: 100%; }
+  .style-unified .save-actions:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; }
   .style-unified .save-actions .button { padding: 8px 4px; font-size: 12px; gap: 6px; }
   .service-health .section-heading, .task-section .section-heading { flex-wrap: nowrap; gap: 8px; }
   .service-health .section-heading .button { padding-inline: 8px; font-size: 12px; }

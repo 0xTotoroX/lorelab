@@ -33,7 +33,7 @@ function monitorFixture(id = firstRun) {
       { id: 'content', step: 'content', message: complete ? '原文采集完成' : '正文请求超时', detail: '项目：one\n执行器：http', status }],
     eventCount: 2, recordPath: '/test-only/jobs/one.json', historyAvailable: false };
 }
-let settingsOnline=true, rejectSave=false, settingsRevision=1;
+let settingsOnline=true, rejectSave=false, dropReceipt=false, settingsRevision=1;
 const settingsWrites=[];
 const field=(key,label,group,page,kind,value,locked='')=>({key,label,group,page,kind,value,locked,options:[],note:'',source:'/test-only/config.json'});
 let savedSettings={version:1,revision:'1',token:'local-session',workspaceReady:true,
@@ -98,6 +98,7 @@ const options = {
             return {...node,original_name:node.name,authenticated:raw.clear_auth?false:!!raw.auth||raw.authenticated};})};
           return {...f,value};
         })};
+        if(dropReceipt) throw new w.TypeError('Response interrupted after commit');
         return response(savedSettings);
       }
       assert.equal(request?.method, 'GET');
@@ -131,6 +132,8 @@ const tab = async name => user.click(doc.getByRole('tab', { name, exact: true })
 const edge = id => w.document.querySelector(`[data-flow-edge="${id}"]`);
 try {
   await wait(()=>assert(doc.getByText('本机真实配置')));
+  const savedIcon=()=>w.document.querySelector('.save-status .lucide-check');
+  assert(!savedIcon());
   const expand=async name=>{ const section=doc.getByRole('region',{name,exact:true}), detail=section.querySelector('.settings-disclosure'); if(detail&&!detail.open) await user.click(detail.querySelector('summary')); return within(section); };
   await check('实际知识、资料和配置目录，无重复目录、阅读器与自动授权开关',async()=>{
     assert.equal(w.document.querySelectorAll('.category-navigation button').length,4);
@@ -145,10 +148,12 @@ try {
   await check('目录检查与打开调用本机接口，保存经服务返回并可重新读取',async()=>{
     await click('打开知识目录'); await wait(()=>assert(doc.getByText('已打开所在文件夹。')));
     const section=await expand('调整保存位置'); await input(section.getByRole('textbox',{name:'知识子目录'}),'articles');
+    assert(!savedIcon()); assert(w.document.querySelector('.save-status .lucide-file-pen-line'));
     await click('检查设置'); await wait(()=>assert(doc.getByText('设置和目录检查通过；尚未保存。')));
     assert.equal(savedSettings.fields.find(f=>f.key==='subdir').value,'knowledge');
     await click('查看修改'); assert(dialog().getByText('articles')); await close();
     await click('保存配置'); await wait(()=>assert(button('保存配置').disabled));
+    await wait(()=>assert(savedIcon()));
     assert.equal(savedSettings.fields.find(f=>f.key==='subdir').value,'articles');
     await click('重新读取'); await wait(()=>assert.equal(section.getByRole('textbox',{name:'知识子目录'}).value,'articles'));
   });
@@ -192,11 +197,39 @@ try {
     await wait(()=>assert(doc.getByRole('alert').textContent.includes('暂时无法确认配置是否已保存')));
     assert(doc.getByRole('alert').textContent.includes('重新读取'));
     assert.equal(field.value,'等待读回');
-    settingsOnline=true; await click('重新读取');
+    assert(!savedIcon()); assert(w.document.querySelector('.save-status .lucide-circle-alert'));
+    assert(!doc.queryByRole('button',{name:'保存配置'}));
+    await click('重新核对');
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('无法连接本机配置服务')));
+    await click('撤销');
+    assert(button('重新核对')); assert(!savedIcon());
+    await input(field,'仍需核对');
+    await click('查看修改');
+    assert(!dialog().queryByRole('button',{name:'保存配置'}));
+    assert(button('重新读取',dialog()));
+    await click('继续编辑',dialog());
+    await input(field,'等待读回'); await click('采集与费用');
+    assert(!dialog().queryByRole('button',{name:'保存后切换'}));
+    settingsOnline=true; await click('重新读取',dialog());
+    await wait(()=>assert(!doc.queryByRole('dialog')));
+    assert(!button('保存配置').disabled);
     await wait(()=>assert(!button('重新读取').disabled && !doc.queryByRole('alert')));
     assert.equal(field.value,'等待读回');
     assert.equal(writes(),before+1);
     await click('撤销'); assert.equal(field.value,original);
+  });
+  await check('回执丢失但已写入时只读核对，草稿与本机一致后不再提交',async()=>{
+    const field=(await expand('个人要求')).getByRole('textbox',{name:'个人提炼要求'});
+    const before=settingsWrites.length;
+    await input(field,'写入成功，回执丢失');
+    dropReceipt=true; await click('查看修改'); await click('保存配置',dialog());
+    await wait(()=>assert(dialog().getByRole('alert').textContent.includes('暂时无法确认')));
+    assert(!dialog().queryByRole('button',{name:'保存配置'}));
+    dropReceipt=false; await click('重新读取',dialog());
+    await wait(()=>assert(!doc.queryByRole('dialog')));
+    assert.equal(field.value,'写入成功，回执丢失');
+    assert(button('保存配置').disabled); assert(!savedIcon());
+    assert.equal(settingsWrites.length,before+1);
   });
   await check('连接概览恢复：点选真实字段，草稿同步完整表单，保存与撤销反映到连线', async()=>{
     await click('连接与服务'); assert.equal(doc.getByRole('tab',{name:'连接概览'}).getAttribute('aria-selected'),'true');
@@ -358,9 +391,17 @@ try {
   await check('断线明确显示旧记录，恢复后可显示真实空态', async()=>{
     monitorOnline=false; await click('刷新');
     await wait(()=>assert(doc.getByRole('alert').textContent.includes('未能读取最新记录')));
-    assert(doc.getByRole('alert').textContent.includes('当前保留上次读取的记录'));
+    const hint=doc.getByRole('alert').textContent;
+    const recordTime=new Date(monitorFixture().updatedAt).toLocaleString('zh-CN',{hour12:false});
+    assert(hint.includes('当前保留上次读取的记录（'));
+    assert(!hint.includes(recordTime));
+    assert(w.document.querySelector('.run-updated').textContent.includes('记录更新于 '+recordTime));
     assert(!doc.getByRole('alert').textContent.includes('Failed to fetch'));
     assert(button('采集原文，已完成'));
+    await select('选择任务','采集任务 B');
+    await wait(()=>assert(doc.getByRole('alert').textContent.includes('未能读取最新记录')));
+    assert(!doc.getByRole('alert').textContent.includes('上次读取'));
+    assert(!w.document.querySelector('.run-pipeline'));
     monitorOnline=true; monitorEmpty=true; await click('刷新');
     await wait(()=>assert(doc.getByText('还没有运行记录')));
     assert(!w.document.querySelector('.run-pipeline')); assert(!doc.queryByRole('alert'));

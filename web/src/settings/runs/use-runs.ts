@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 同源只读 API 与观测视图的可见状态。
- * [OUTPUT]: 每两秒刷新的真实记录，断线时保留并明确标记上次结果。
+ * [OUTPUT]: 每两秒刷新的真实记录，按任务记录成功读取时间，断线后标出旧结果。
  * [POS]: SettingsApp 持有；切页、后台及任务切换取消旧请求，不改变脚本状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -10,7 +10,7 @@ import type { RunDetail, RunIndex } from './model';
 export function useRuns(visible: boolean) {
   const [index, setIndex] = useState<RunIndex>({ runs: [], unreadable: 0, readOnly: true });
   const [taskId, setTaskId] = useState('');
-  const [task, setTask] = useState<RunDetail | null>(null);
+  const [reading, setReading] = useState<{ task: RunDetail; readAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -33,7 +33,9 @@ export function useRuns(visible: boolean) {
         const selected = latest.runs.find(run => run.id === taskId)?.id ?? latest.runs[0]?.id;
         const detail = selected ? await loadRun(selected, controller.signal) : null;
         if (stopped) return;
-        setIndex(latest); setTask(detail); setTaskId(selected ?? ''); setError(null); setLoaded(true);
+        setIndex(latest);
+        setReading(detail ? { task: detail, readAt: new Date().toISOString() } : null);
+        setTaskId(selected ?? ''); setError(null); setLoaded(true);
       } catch (cause) {
         if (stopped) return;
         setError(controller.signal.aborted ? '读取超时，请检查本机观测服务。'
@@ -46,8 +48,9 @@ export function useRuns(visible: boolean) {
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); controller?.abort(); };
   }, [visible, hidden, taskId, refresh]);
+  const shown = reading?.task.id === taskId ? reading : null;
   return {
-    ...index, task: taskId && task?.id !== taskId ? null : task, taskId, error, loaded,
+    ...index, task: shown?.task ?? null, readAt: shown?.readAt ?? null, taskId, error, loaded,
     select: (id: string) => { setTaskId(id); setError(null); }, reload: () => setRefresh(value => value + 1),
   };
 }

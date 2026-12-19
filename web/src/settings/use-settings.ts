@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 本机配置快照和用户草稿。
- * [OUTPUT]: 真实加载、校验、保存、外部修改冲突和未保存保护。
+ * [OUTPUT]: 加载、校验、保存、未确认写入的核对与草稿保护。
  * [POS]: 设置唯一状态源；失败保留草稿，不用示例兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { checkSettings, openLocation, readSettings, saveSettings, type SettingField, type Snapshot, type Value } from './api';
+import { SaveNeedsRead, checkSettings, openLocation, readSettings, saveSettings, type SettingField, type Snapshot, type Value } from './api';
 import { proxyPayload, type ProxyDraft } from './proxy-model';
 export type DraftValue = string | boolean | string[] | ProxyDraft;
 const inputValue = (field: SettingField): DraftValue => field.kind === 'proxy' ? field.value as ProxyDraft
@@ -18,6 +18,9 @@ export function useSettings() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [readRequired, setReadRequired] = useState('');
+  const saving = useRef(false);
   const dirtyRef = useRef<Record<string, DraftValue>>({});
   const changes = data?.fields.filter(field => !same(inputValue(field), draft[field.key])).map(field => ({
     field, before: inputValue(field), after: draft[field.key],
@@ -31,10 +34,18 @@ export function useSettings() {
     setData(value); setDraft(next);
   };
   const reload = async (signal?: AbortSignal) => {
-    setBusy(true); setError(''); setMessage('');
-    try { const value = await readSettings(signal); if (!signal?.aborted) adopt(value, true); }
-    catch (e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : '无法读取本机配置。'); }
-    finally { if (!signal?.aborted) setBusy(false); }
+    if (saving.current) return false;
+    setBusy(true); setError(''); setMessage(''); setSaved(false);
+    try {
+      const value = await readSettings(signal);
+      if (signal?.aborted) return false;
+      adopt(value, true);
+      setReadRequired('');
+      return true;
+    } catch (e) {
+      if (!signal?.aborted) setError(e instanceof Error ? e.message : '无法读取本机配置。');
+      return false;
+    } finally { if (!signal?.aborted) setBusy(false); }
   };
   useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort(); }, []);
   useEffect(() => {
@@ -55,15 +66,22 @@ export function useSettings() {
     return [field.key, value];
   }));
   const save = async () => {
-    if (!data || busy || !changes.length) return false;
-    setBusy(true); setError(''); setMessage('');
-    try { adopt(await saveSettings(data, payload())); setMessage('已保存到本机，后续任务使用新设置。'); return true; }
-    catch (e) { setError(e instanceof Error ? e.message : '保存失败，草稿已保留。'); return false; }
-    finally { setBusy(false); }
+    if (!data || busy || saving.current || readRequired || !changes.length) return false;
+    saving.current = true;
+    setBusy(true); setError(''); setMessage(''); setSaved(false);
+    try {
+      adopt(await saveSettings(data, payload()));
+      setSaved(true);
+      return true;
+    } catch (e) {
+      if (e instanceof SaveNeedsRead) setReadRequired(e.message);
+      else setError(e instanceof Error ? e.message : '保存失败，草稿已保留。');
+      return false;
+    } finally { saving.current = false; setBusy(false); }
   };
   const check = async () => {
-    if (!data || busy) return;
-    setBusy(true); setError(''); setMessage('');
+    if (!data || busy || readRequired) return;
+    setBusy(true); setError(''); setMessage(''); setSaved(false);
     try {
       const result = await checkSettings(data, changes.length ? payload() : Object.fromEntries(data.fields
         .filter(f => ['workspace', 'vault', 'subdir'].includes(f.key) && !f.locked).map(f => [f.key, f.value])));
@@ -73,12 +91,13 @@ export function useSettings() {
   };
   const open = async (key: string) => {
     if (!data) return;
+    setSaved(false);
     try { const result = await openLocation(data, key); setMessage(result.message); }
     catch (e) { setError(e instanceof Error ? e.message : '无法打开文件夹。'); }
   };
-  return { data, draft, busy, error, message, changes, reload, save, check, open,
-    update: (key: string, value: DraftValue) => { setDraft(previous => ({ ...previous, [key]: value })); setError(''); setMessage(''); },
-    undo: () => { if (data) adopt(data); setError(''); setMessage(''); },
+  return { data, draft, busy, error: error || readRequired, message, saved, needsRead: !!readRequired, changes, reload, save, check, open,
+    update: (key: string, value: DraftValue) => { setDraft(previous => ({ ...previous, [key]: value })); setSaved(false); setError(''); setMessage(''); },
+    undo: () => { if (data) adopt(data); setSaved(false); setError(''); setMessage(''); },
   };
 }
 export type SettingsStore = ReturnType<typeof useSettings>;

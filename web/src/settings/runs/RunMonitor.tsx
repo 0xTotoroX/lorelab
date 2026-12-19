@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实只读任务、步骤与原始执行记录。
- * [OUTPUT]: 任务选择、连线流程与记录联动；按需详情，不提供脚本操作。
+ * [OUTPUT]: 按身份选择任务、分别显示记录更新和读取时间，联动流程与记录；按需详情，不提供脚本操作。
  * [POS]: 正式运行观测页面；原版设计 Demo 保留在独立历史分支。
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -65,19 +65,28 @@ function Records({ task }: { task: RunDetail }) {
   </div>;
 }
 export function RunMonitor({ store }: { store: RunStore }) {
-  const { task, runs, loaded, error, unreadable } = store;
+  const { task, runs, loaded, error, unreadable, readAt } = store;
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const run of runs) {
+    if (names.has(run.name)) duplicates.add(run.name);
+    names.add(run.name);
+  }
+  const options = runs.map(run => ({
+    value: run.id,
+    label: duplicates.has(run.name) ? run.name + ' · ' + run.id.slice(-6) : run.name,
+  }));
   return <div className="run-workspace">
     <div className="run-summary">
       <div className="run-task-heading">{runs.length > 0 && <SelectField label="选择任务"
-        className="run-task-picker" value={runs.find(run => run.id === store.taskId)?.name ?? task?.name ?? ''} options={runs.map(run => run.name)}
-        onChange={name => { const found = runs.find(run => run.name === name); if (found) store.select(found.id); }} />}
+        className="run-task-picker" value={store.taskId} options={options} onChange={store.select} />}
         {task && <span className={`run-status is-${task.status}`}><StatusMark status={task.status} />{task.statusLabel}</span>}
       </div>
       <Button variant="ghost" onClick={store.reload}><RefreshCw size={16} />刷新</Button>
     </div>
-    {error && <p className="run-connection-error" role="alert">{error}{task ? ' 当前保留上次读取的记录。' : ''}</p>}
+    {error && <p className="run-connection-error" role="alert">{error}{task && readAt && <span> 当前保留上次读取的记录（{formatTime(readAt)}）。</span>}</p>}
     {unreadable > 0 && <p className="run-connection-error" role="status">{unreadable} 条记录暂时无法读取。</p>}
-    {task ? <><p className="run-updated">{task.itemCount > 0 ? `${task.itemCount} 项 · ` : ''}更新于 {formatTime(task.updatedAt)}</p><Records key={task.id} task={task} /></>
+    {task ? <><p className="run-updated">{task.itemCount > 0 ? `${task.itemCount} 项 · ` : ''}记录更新于 {formatTime(task.updatedAt)}</p><Records key={task.id} task={task} /></>
       : !error && <p className="run-empty" role="status">{loaded && runs.length === 0 ? '还没有运行记录' : '正在读取运行记录…'}</p>}
   </div>;
 }
