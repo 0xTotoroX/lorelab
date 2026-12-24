@@ -17,6 +17,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -29,14 +30,14 @@ jobs:
       group: ${{ matrix.component }}-distribution
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: matrix.component == 'cubox'
         with:
           go-version-file: modules/cubox-cli/go.mod
@@ -76,7 +77,7 @@ jobs:
       - name: Remove temporary deployment credentials
         if: always()
         run: rm -f "$RUNNER_TEMP/component-sync.key" "$RUNNER_TEMP/component-sync.known_hosts"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ${{ matrix.component }}-sync-receipt

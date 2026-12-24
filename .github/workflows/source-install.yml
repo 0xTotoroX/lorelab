@@ -2,11 +2,29 @@ name: Source installation
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    paths-ignore:
+      - 'web/**'
+      - 'extension/**'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/sync-components.yml'
+      - '.github/workflows/sync-soota.yml'
   pull_request:
+    paths-ignore:
+      - 'web/**'
+      - 'extension/**'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/sync-components.yml'
+      - '.github/workflows/sync-soota.yml'
+concurrency:
+  group: source-install-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   native-install:
+    if: matrix.os != 'macos-15' || github.event_name != 'push'
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -19,13 +37,15 @@ jobs:
             arguments: --system-path --windows-code-page 936
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Fresh install, repository update and data preservation
         run: python tests/integration_source_install.py --workdir acceptance ${{ matrix.arguments }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: installation-${{ matrix.os }}

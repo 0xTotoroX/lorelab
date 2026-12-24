@@ -92,6 +92,6 @@ python3 packaging/build_plugin.py --output-dir dist
 
 运行依赖锁采用 `uv pip compile --universal --generate-hashes --python-version 3.12`，输入为产品 pyproject、Soota pyproject 与幕布 requirements.in，并 `--no-emit-package soota`，产品和 Soota 另从源码构建。具体安装、重复执行、升级和数据保留须通过独立用户目录验证；单元测试不代表账号或真实云端交付。
 
-独立用户目录验收入口为 `python tests/integration_source_install.py --workdir acceptance --system-path`；Windows 可再加 `--windows-code-page 936`。它保留系统工具和 Git，排除预装 uv / Go，以包含中文、空格和特殊字符的路径实跑安装、重复执行、本地 context、Git 升级与失败恢复，并比较配置和任务文件。输出留在指定的新目录，不操作真实账号。`.github/workflows/source-install.yml` 在 macOS、Linux 和 Windows 运行此流程；未实际运行的 CI 不作为通过证据。
+独立用户目录验收入口为 `python tests/integration_source_install.py --workdir acceptance --system-path`；Windows 可再加 `--windows-code-page 936`。它保留系统工具和 Git，排除预装 uv / Go，以包含中文、空格和特殊字符的路径实跑安装、重复执行、本地 context、Git 升级与失败恢复，并比较配置和任务文件。输出留在指定的新目录，不操作真实账号。`.github/workflows/source-install.yml` 在 `main` 日常推送运行 Linux 和 Windows，并在 Pull Request 与手动触发时补齐 macOS 完整三平台运行；跳过仅修改 `web/`、`extension/` 或其他工作流的无关变更。未实际运行的 CI 不作为通过证据。
 
 实现依据：[uv 私有安装](https://docs.astral.sh/uv/reference/installer/)、[Python venv 平台布局](https://docs.python.org/3.12/library/venv.html)、[Windows 文件锁](https://docs.python.org/3.12/library/msvcrt.html)、[Go 官方安装](https://go.dev/doc/install)。
