@@ -23,15 +23,12 @@ permissions:
   contents: read
 jobs:
   native-install:
-    if: matrix.os != 'macos-15' || github.event_name != 'push'
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            arguments: --system-path
-          - os: macos-15
             arguments: --system-path
           - os: windows-latest
             arguments: --system-path --windows-code-page 936
@@ -49,6 +46,28 @@ jobs:
         if: always()
         with:
           name: installation-${{ matrix.os }}
+          path: |
+            acceptance/*.json
+            acceptance/*.stdout
+            acceptance/*.stderr
+
+  native-install-macos:
+    if: github.event_name != 'push'
+    timeout-minutes: 20
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Fresh install, repository update and data preservation
+        run: python tests/integration_source_install.py --workdir acceptance --system-path
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installation-macos-15
           path: |
             acceptance/*.json
             acceptance/*.stdout
