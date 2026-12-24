@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/OLCUBO/cubox-cli/internal/client"
@@ -127,5 +128,48 @@ func TestProtectedMixedBatchAndIndirectTag(t *testing.T) {
 	defer updateCmd.Flags().Set("allow-protected", "false")
 	if guard, err := writeProtection(updateCmd, c, "example.org"); err != nil || guard != nil {
 		t.Fatal("manual override blocked", err)
+	}
+}
+
+func TestSaveIgnoresProtectedDuplicatesAndUsesOnlyNewCards(t *testing.T) {
+	const protectedURL = "https://example.org/protected-copy"
+	const regularURL = "https://example.org/regular-copy"
+	protectedFolder := &client.Folder{ID: "protected-child"}
+	regularFolder := &client.Folder{ID: "regular"}
+	p := &protection{
+		folders: map[string]client.Folder{protectedFolder.ID: *protectedFolder, regularFolder.ID: *regularFolder},
+		covered: map[string]bool{protectedFolder.ID: true},
+	}
+	var includeNew atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req client.CardFilterRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		matches := []client.Card{{ID: "protected-original", URL: protectedURL, Folder: protectedFolder}}
+		if req.UrlFilter == "" {
+			matches = append(matches, client.Card{ID: "regular-duplicate", URL: regularURL, Folder: regularFolder})
+		}
+		if includeNew.Load() {
+			matches = append(matches, client.Card{ID: "new-card", URL: protectedURL, Folder: regularFolder})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": matches})
+	}))
+	defer server.Close()
+	c := client.New(server.URL, "test")
+	kept, skipped, err := filterExisting(c, p, []client.SaveCardEntry{{URL: protectedURL}, {URL: regularURL}})
+	if err != nil || skipped != 1 || len(kept) != 1 || kept[0].URL != protectedURL {
+		t.Fatalf("kept %v, skipped %d, error %v", kept, skipped, err)
+	}
+	before, err := savedURLMatches(c, protectedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := newBookmarkIDs(c, p, protectedURL, before, 1); err == nil || len(ids) != 0 {
+		t.Fatalf("an existing protected bookmark counted as saved: %v, %v", ids, err)
+	}
+	includeNew.Store(true)
+	if ids, err := newBookmarkIDs(c, p, protectedURL, before, 1); err != nil || len(ids) != 1 || ids[0] != "new-card" {
+		t.Fatalf("unexpected new bookmark: %v, %v", ids, err)
 	}
 }

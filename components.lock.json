@@ -14,7 +14,7 @@
         "name": "cubox",
         "path": "modules/cubox-cli/skills/cubox"
       },
-      "tree_sha256": "27afa03411a666a5751c50fc7d31b6fe0fa73c1db86e1c7de258423b2e316aeb",
+      "tree_sha256": "8d1be3054c5c2e098e13590e11ddb1296fa16e51505bf732e55953d445b3d0ee",
       "import_version": "1.0.10+fork.d9e6edb"
     },
     "soota": {

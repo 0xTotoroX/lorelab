@@ -219,15 +219,12 @@ func (p *protection) checkTags(c *client.Client, ids []string) error {
 	return nil
 }
 
-// A save may reuse an existing URL. Check every match, including archived cards.
+// Check every card carrying an affected tag, including archived cards.
 func (p *protection) checkMatches(c *client.Client, req client.CardFilterRequest) error {
 	req.Limit = 50
 	for _, archived := range []bool{false, true} {
 		req.Archived = &archived
 		req.LastCardID = ""
-		if req.UrlFilter != "" {
-			req.Page = 1
-		}
 		seen := map[string]bool{}
 		for {
 			cards, err := c.FilterCards(&req)
@@ -246,11 +243,7 @@ func (p *protection) checkMatches(c *client.Client, req client.CardFilterRequest
 			if len(cards) < req.Limit {
 				break
 			}
-			if req.UrlFilter != "" {
-				req.Page++
-			} else {
-				req.LastCardID = cards[len(cards)-1].ID
-			}
+			req.LastCardID = cards[len(cards)-1].ID
 		}
 	}
 	return nil

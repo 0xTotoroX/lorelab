@@ -27,7 +27,7 @@ Compared with the official CLI (v1.0.10), this fork **unlocks the full web/app A
 | Import | ✗ | + `import bookmarks --file` (official task pipeline, no 20-item truncation) |
 | Account | ✗ | + `account apikey / settings / sync / mail / insight / insight-state / more-qas` |
 | AI | ✗ | + `ai generate` (SSE streaming), `ai ask` (experimental, Pro+AI) |
-| `save` | basic | + `--skip-existing` dedup, `--verify` audit, nested `--folder`, batched ≤20/req |
+| `save` | basic | + `--skip-existing` dedup outside protected folders, `--verify` audit, nested `--folder`, batched ≤20/req |
 
 **Safety built in** (after a real incident): system-group guard ("未分类" is undeletable), global 500ms request throttle, 3-error circuit breaker, safe-delete + `--dry-run`.
 

@@ -11,13 +11,13 @@ import (
 )
 
 var (
-	saveFolder      string
-	saveTags        []string
-	saveTitle       string
-	saveDesc        string
-	saveJSON        string
-	saveSkipExist   bool
-	saveVerify      bool
+	saveFolder    string
+	saveTags      []string
+	saveTitle     string
+	saveDesc      string
+	saveJSON      string
+	saveSkipExist bool
+	saveVerify    bool
 )
 
 // saveBatchSize is the server-side batch cap: the /c/api/cli/cards/save
@@ -59,7 +59,7 @@ func init() {
 	saveCmd.Flags().StringVar(&saveTitle, "title", "", "title for the saved page (single URL mode)")
 	saveCmd.Flags().StringVar(&saveDesc, "desc", "", "description for the saved page (single URL mode)")
 	saveCmd.Flags().StringVar(&saveJSON, "json", "", `batch card entries as JSON array: [{"url":"...","title":"...","description":"..."}]`)
-	saveCmd.Flags().BoolVar(&saveSkipExist, "skip-existing", false, "skip URLs that are already saved (full-library URL diff before saving)")
+	saveCmd.Flags().BoolVar(&saveSkipExist, "skip-existing", false, "skip URLs already saved outside protected folders")
 	saveCmd.Flags().BoolVar(&saveVerify, "verify", false, "after saving, audit every URL to confirm it actually landed (slower)")
 
 	rootCmd.AddCommand(saveCmd)
@@ -77,9 +77,26 @@ func runSave(cmd *cobra.Command, args []string) error {
 	}
 	c := client.New(cfg.BaseURL(), cfg.Token)
 
+	protection, err := writeProtection(cmd, c, cfg.Server)
+	if err != nil {
+		return err
+	}
+	nested := strings.Contains(saveFolder, "/")
+	if protection != nil {
+		if err := protection.checkPath(saveFolder); err != nil {
+			return err
+		}
+		if nested {
+			// The API stages saves to nested destinations in Uncategorized.
+			if err := protection.checkPath(""); err != nil {
+				return err
+			}
+		}
+	}
+
 	if saveSkipExist {
 		var skipped int
-		cards, skipped, err = filterExisting(c, cards)
+		cards, skipped, err = filterExisting(c, protection, cards)
 		if err != nil {
 			return err
 		}
@@ -90,18 +107,21 @@ func runSave(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	protection, err := writeProtection(cmd, c, cfg.Server)
-	if err != nil {
-		return err
-	}
-	if protection != nil {
-		if err := protection.checkPath(saveFolder); err != nil {
-			return err
-		}
+	// Track cards already present so readback and nested moves only use new IDs.
+	var before map[string]map[string]client.Card
+	expected := make(map[string]int)
+	if nested || saveVerify {
+		before = make(map[string]map[string]client.Card)
 		for _, card := range cards {
-			if err := protection.checkMatches(c, client.CardFilterRequest{UrlFilter: card.URL}); err != nil {
-				return err
+			expected[card.URL]++
+			if _, ok := before[card.URL]; ok {
+				continue
 			}
+			matches, err := savedURLMatches(c, card.URL)
+			if err != nil {
+				return fmt.Errorf("check existing bookmarks for %q: %w", card.URL, err)
+			}
+			before[card.URL] = matches
 		}
 	}
 
@@ -115,7 +135,7 @@ func runSave(cmd *cobra.Command, args []string) error {
 	// folders), save without a folder, then move the saved cards into the
 	// deepest folder. For large batches prefer `cubox-cli import bookmarks`.
 	nestedTarget := ""
-	if saveFolder != "" && strings.Contains(saveFolder, "/") {
+	if nested {
 		web, err := webClient(cfg)
 		if err != nil {
 			return err
@@ -145,58 +165,43 @@ func runSave(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if saveVerify && nestedTarget == "" {
-		// URL-level audit: confirm every card actually landed.
-		missing := 0
-		for _, card := range cards {
-			found, err := c.FilterCards(&client.CardFilterRequest{UrlFilter: card.URL, Limit: 1})
-			if err != nil || len(found) == 0 {
-				missing++
-				fmt.Printf("  WARNING unresolved: %s\n", card.URL)
-			}
-		}
-		if missing > 0 {
-			fmt.Printf("Saved %d card(s); %d UNRESOLVED after verify (parsing may be async — re-run with --skip-existing to retry).\n", saved, missing)
-		} else {
-			fmt.Printf("Saved %d card(s); verify passed — all %d URLs resolved.\n", saved, len(cards))
-		}
-		return nil
-	}
-
-	if nestedTarget == "" {
+	if nestedTarget == "" && !saveVerify {
 		fmt.Printf("Saved %d card(s) successfully.\n", len(cards))
 		return nil
 	}
 
-	// Resolve each saved card by its URL and move it into the target folder.
-	web, err := webClient(cfg)
-	if err != nil {
-		return err
+	var web *client.Client
+	if nestedTarget != "" {
+		web, err = webClient(cfg)
+		if err != nil {
+			return err
+		}
 	}
-	moved, unresolved := 0, []string{}
+	resolved, missing := 0, 0
 	for _, card := range cards {
-		found, err := c.FilterCards(&client.CardFilterRequest{UrlFilter: card.URL, Limit: 1})
-		if err != nil || len(found) == 0 {
-			unresolved = append(unresolved, card.URL)
+		old, ok := before[card.URL]
+		if !ok {
 			continue
 		}
-		if protection != nil {
-			if err := protection.checkCard(found[0].ID, found[0].Folder); err != nil {
-				return fmt.Errorf("saved, stopped before moving: %w", err)
-			}
+		delete(before, card.URL)
+		ids, err := newBookmarkIDs(c, protection, card.URL, old, expected[card.URL])
+		if err == nil && web != nil {
+			_, err = web.WebCardsMove(ids, nestedTarget)
 		}
-		if _, err := web.WebCardsMove([]string{found[0].ID}, nestedTarget); err != nil {
-			unresolved = append(unresolved, card.URL)
+		if err != nil {
+			missing += expected[card.URL]
+			fmt.Printf("  WARNING unresolved: %s (%v)\n", card.URL, err)
 			continue
 		}
-		moved++
+		resolved += len(ids)
 	}
-	fmt.Printf("Saved %d card(s) successfully; moved %d into %q.\n", saved, moved, saveFolder)
-	if len(unresolved) > 0 {
-		fmt.Printf("WARNING: %d card(s) could not be resolved/moved yet (parsing is async) — re-run the same command with --skip-existing to retry, or move them manually.\n", len(unresolved))
-		for _, u := range unresolved {
-			fmt.Printf("  unresolved: %s\n", u)
-		}
+	if web != nil {
+		fmt.Printf("Saved %d card(s); moved %d into %q.\n", saved, resolved, saveFolder)
+	} else {
+		fmt.Printf("Saved %d card(s); verified %d.\n", saved, resolved)
+	}
+	if missing > 0 {
+		fmt.Printf("WARNING: %d card(s) could not be resolved or moved. Check Cubox before retrying to avoid duplicates.\n", missing)
 	}
 	return nil
 }
@@ -247,7 +252,7 @@ func buildSaveCards(args []string) ([]client.SaveCardEntry, error) {
 // filterExisting removes entries whose URL is already saved. It pages through
 // the whole library once (cursor pagination) and builds a URL set locally —
 // the server has no batch URL lookup and no dedup of its own.
-func filterExisting(c *client.Client, cards []client.SaveCardEntry) ([]client.SaveCardEntry, int, error) {
+func filterExisting(c *client.Client, protection *protection, cards []client.SaveCardEntry) ([]client.SaveCardEntry, int, error) {
 	seen := map[string]bool{}
 	last := ""
 	for {
@@ -259,8 +264,11 @@ func filterExisting(c *client.Client, cards []client.SaveCardEntry) ([]client.Sa
 			break
 		}
 		for _, fc := range found {
-			seen[fc.URL] = true
 			last = fc.ID
+			if protection != nil && fc.Folder != nil && protection.covered[fc.Folder.ID] {
+				continue
+			}
+			seen[fc.URL] = true
 		}
 		if len(found) < 50 {
 			break
@@ -276,4 +284,50 @@ func filterExisting(c *client.Client, cards []client.SaveCardEntry) ([]client.Sa
 		kept = append(kept, card)
 	}
 	return kept, skipped, nil
+}
+
+func savedURLMatches(c *client.Client, url string) (map[string]client.Card, error) {
+	const limit = 50
+	matches := make(map[string]client.Card)
+	for page := 1; ; page++ {
+		cards, err := c.FilterCards(&client.CardFilterRequest{UrlFilter: url, Limit: limit, Page: page})
+		if err != nil {
+			return nil, err
+		}
+		for _, card := range cards {
+			if card.URL != url {
+				continue
+			}
+			if _, seen := matches[card.ID]; card.ID == "" || seen {
+				return nil, fmt.Errorf("URL lookup returned a missing or repeated card ID")
+			}
+			matches[card.ID] = card
+		}
+		if len(cards) < limit {
+			return matches, nil
+		}
+	}
+}
+
+func newBookmarkIDs(c *client.Client, protection *protection, url string, before map[string]client.Card, expected int) ([]string, error) {
+	matches, err := savedURLMatches(c, url)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, expected)
+	for id, match := range matches {
+		if _, old := before[id]; old {
+			continue
+		}
+		if protection != nil {
+			if err := protection.checkCard(id, match.Folder); err != nil {
+				return nil, err
+			}
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) != expected {
+		return nil, fmt.Errorf("found %d new bookmarks, expected %d", len(ids), expected)
+	}
+	return ids, nil
 }
